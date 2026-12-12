@@ -1,8 +1,6 @@
 package dev.okami.luma.domain.model
 
 import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -42,33 +40,6 @@ class TransactionAnalyticsTest {
         assertThrows(ArithmeticException::class.java) {
             calculateRunningBalances(transactions)
         }
-    }
-
-    /**
-     * Comprueba que una serie mensual parte del saldo histórico anterior al mes.
-     *
-     * Verificación: el primer punto incluye enero y aplica después el gasto de febrero.
-     */
-    @Test
-    fun `monthly series carries historical balance and filters currency`() {
-        val transactions = listOf(
-            transaction("income", TransactionType.INCOME, 1_000, "EUR", "2026-01-15T00:00:00Z"),
-            transaction("expense", TransactionType.EXPENSE, 250, "EUR", "2026-02-02T00:00:00Z"),
-            transaction("usd", TransactionType.EXPENSE, 900, "USD", "2026-02-02T00:00:00Z"),
-        )
-
-        val series = calculateBalanceSeries(
-            transactions,
-            "EUR",
-            StatisticsPeriod.MONTH,
-            LocalDate.of(2026, 2, 10),
-            ZoneOffset.UTC,
-        )
-
-        assertEquals(LocalDate.of(2026, 2, 1), series.rangeStart)
-        assertEquals(1_000L, series.points.first().balanceMinor)
-        assertEquals(750L, series.points[1].balanceMinor)
-        assertEquals(750L, series.points.last().balanceMinor)
     }
 
     /**

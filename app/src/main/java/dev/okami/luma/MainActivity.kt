@@ -25,7 +25,6 @@ import dev.okami.luma.ui.theme.LumaTheme
 import dev.okami.luma.ui.transactions.TransactionsViewModel
 import dev.okami.luma.ui.categories.CategoriesViewModel
 import dev.okami.luma.ui.recurring.RecurringExpensesViewModel
-import dev.okami.luma.ui.statistics.StatisticsViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext

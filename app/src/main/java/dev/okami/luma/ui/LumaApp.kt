@@ -29,8 +29,6 @@ import dev.okami.luma.ui.explorer.ExplorerCategoriesContent
 import dev.okami.luma.ui.explorer.ExplorerMovements
 import dev.okami.luma.ui.recurring.RecurringExpensesRoute
 import dev.okami.luma.ui.recurring.RecurringExpensesViewModel
-import dev.okami.luma.ui.statistics.StatisticsRoute
-import dev.okami.luma.ui.statistics.StatisticsViewModel
 import dev.okami.luma.ui.transactions.TransactionsRoute
 import dev.okami.luma.ui.transactions.TransactionsViewModel
 
