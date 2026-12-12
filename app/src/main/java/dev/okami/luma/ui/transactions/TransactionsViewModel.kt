@@ -12,6 +12,7 @@ import dev.okami.luma.domain.repository.RecurringExpenseRepository
 import dev.okami.luma.domain.repository.TransactionRepository
 import dev.okami.luma.domain.validation.TransactionValidationResult
 import dev.okami.luma.domain.validation.TransactionValidator
+import dev.okami.luma.ui.common.formatMinorForInput
 import java.time.Clock
 import java.time.LocalDate
 import dev.okami.luma.domain.validation.TransactionDateCodec

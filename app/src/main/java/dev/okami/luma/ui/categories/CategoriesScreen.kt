@@ -3,6 +3,7 @@
 package dev.okami.luma.ui.categories
 
 import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,7 +24,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -42,24 +42,53 @@ import dev.okami.luma.ui.theme.LumaTheme
 private val COMMON_EMOJIS = listOf("🍎", "💻", "🍽️", "⛽", "🏠", "🚗", "💊", "🎮", "📦")
 
 /**
+ * Acciones de una categoría que la pantalla entrega a un contenido alternativo.
+ *
+ * Permite que quien compone la app (p. ej. el explorador) dibuje la lista sin depender del ViewModel.
+ */
+class CategoryContentActions(
+    val onSelect: (Category) -> Unit,
+    val onEdit: (Category) -> Unit,
+    val onDelete: (Category) -> Unit,
+)
+
+/**
  * Recoge el estado de categorías y conecta lista, detalle y operaciones de gestión.
  *
- * Entrada: ViewModel retenido por la Activity.
- * Salida: superficie Compose reactiva y lifecycle-aware.
+ * Entradas: ViewModel retenido por la sesión, modificador y, opcionalmente, ganchos que aporta quien
+ * compone la app: avisos al abrir/cerrar un detalle, diálogos adicionales y un contenido alternativo.
+ * Salida: superficie Compose reactiva y lifecycle-aware sin dependencia de otras pantallas.
+ * Pasos: 1) abrir y cerrar notifican al exterior y después al ViewModel; 2) atrás cierra el detalle;
+ * 3) los diálogos externos se componen junto a la pantalla.
  */
 @Composable
-fun CategoriesRoute(viewModel: CategoriesViewModel, modifier: Modifier = Modifier,
-    explorer: dev.okami.luma.ui.explorer.ExplorerViewModel? = null,
-    editor: dev.okami.luma.ui.transactions.TransactionsViewModel? = null) {
+fun CategoriesRoute(
+    viewModel: CategoriesViewModel,
+    modifier: Modifier = Modifier,
+    onCategoryOpened: (String) -> Unit = {},
+    onCategoryClosed: () -> Unit = {},
+    dialogs: @Composable () -> Unit = {},
+    content: (@Composable (CategoriesUiState, CategoryContentActions) -> Unit)? = null,
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var previousFilter by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<dev.okami.luma.domain.model.TransactionFilter?>(null) }
+    // 1. El exterior se entera antes que el ViewModel para acotar o restaurar su propio contexto.
+    val open: (Category) -> Unit = { category ->
+        onCategoryOpened(category.id)
+        viewModel.openDetails(category.id)
+    }
     val close: () -> Unit = {
-        previousFilter?.let { explorer?.apply(it) }
-        previousFilter = null
+        onCategoryClosed()
         viewModel.closeDetails()
     }
-    androidx.activity.compose.BackHandler(state.selectedCategoryId != null, onBack = close)
-    if (editor != null) dev.okami.luma.ui.transactions.TransactionsRoute(editor, dialogsOnly = true)
+    // 2. Atrás vuelve al resumen en lugar de abandonar la pantalla.
+    BackHandler(state.selectedCategoryId != null, onBack = close)
+    // 3. Diálogos aportados desde fuera, como el editor de movimientos del detalle.
+    dialogs()
+    val actions = CategoryContentActions(
+        onSelect = open,
+        onEdit = viewModel::edit,
+        onDelete = { viewModel.requestDelete(it.id) },
+    )
     CategoriesScreen(
         state = state,
         onAdd = viewModel::showAddForm,
@@ -75,16 +104,7 @@ fun CategoriesRoute(viewModel: CategoriesViewModel, modifier: Modifier = Modifie
         onConfirmDelete = viewModel::confirmDelete,
         onDismissError = viewModel::dismissError,
         modifier = modifier,
-        contentOverride = if (explorer != null && editor != null) {
-            {
-                dev.okami.luma.ui.explorer.ExplorerCategoriesContent(explorer, editor, state,
-                    onSelect = { category ->
-                        previousFilter = explorer.filter.value
-                        explorer.category(category.id)
-                        viewModel.openDetails(category.id)
-                    }, onEdit = viewModel::edit, onDelete = { viewModel.requestDelete(it.id) })
-            }
-        } else null,
+        contentOverride = content?.let { slot -> { slot(state, actions) } },
     )
 }
 

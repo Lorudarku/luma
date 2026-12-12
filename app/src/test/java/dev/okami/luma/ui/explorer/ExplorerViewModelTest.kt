@@ -85,6 +85,19 @@ class ExplorerViewModelTest {
         assertFalse(model.filter.value.uncategorized)
     }
 
+    /** Cerrar el detalle restaura la selección previa aunque se abran varias categorías seguidas. */
+    @Test fun categoryFocusRestoresPreviousSelection() = runTest {
+        val model = ExplorerViewModel(Queries(), Categories(), clock)
+        val original = model.filter.value
+        model.focusCategory("food")
+        model.focusCategory("home")
+        assertEquals(setOf("home"), model.filter.value.categoryIds)
+        model.clearCategoryFocus()
+        assertEquals(original, model.filter.value)
+        model.clearCategoryFocus()
+        assertEquals(original, model.filter.value)
+    }
+
     private class Queries : ExplorerRepository {
         val savedWrites = mutableListOf<SavedFilter>()
         var failRead = false

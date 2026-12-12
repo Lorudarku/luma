@@ -25,6 +25,8 @@ import androidx.annotation.StringRes
 import dev.okami.luma.R
 import dev.okami.luma.ui.categories.CategoriesRoute
 import dev.okami.luma.ui.categories.CategoriesViewModel
+import dev.okami.luma.ui.explorer.ExplorerCategoriesContent
+import dev.okami.luma.ui.explorer.ExplorerMovements
 import dev.okami.luma.ui.recurring.RecurringExpensesRoute
 import dev.okami.luma.ui.recurring.RecurringExpensesViewModel
 import dev.okami.luma.ui.statistics.StatisticsRoute
@@ -99,11 +101,24 @@ fun LumaApp(
             }
             if (destination != AppDestination.RECURRING) dev.okami.luma.ui.explorer.FilterBar(explorer)
             when (destination) {
-                AppDestination.TRANSACTIONS -> TransactionsRoute(transactionsViewModel, Modifier.weight(1f), explorer)
+                AppDestination.TRANSACTIONS -> TransactionsRoute(
+                    transactionsViewModel,
+                    Modifier.weight(1f),
+                    listContent = { ExplorerMovements(explorer, transactionsViewModel) },
+                )
                 AppDestination.RECURRING -> RecurringExpensesRoute(recurringExpensesViewModel, Modifier.weight(1f))
                 AppDestination.STATISTICS -> dev.okami.luma.ui.explorer.ExplorerStatistics(explorer,
                     onDrillDown = { destinationName = AppDestination.TRANSACTIONS.name }, Modifier.weight(1f))
-                AppDestination.CATEGORIES -> CategoriesRoute(categoriesViewModel, Modifier.weight(1f), explorer, transactionsViewModel)
+                AppDestination.CATEGORIES -> CategoriesRoute(
+                    categoriesViewModel,
+                    Modifier.weight(1f),
+                    onCategoryOpened = explorer::focusCategory,
+                    onCategoryClosed = explorer::clearCategoryFocus,
+                    dialogs = { TransactionsRoute(transactionsViewModel, dialogsOnly = true) },
+                    content = { state, actions ->
+                        ExplorerCategoriesContent(explorer, transactionsViewModel, state, actions)
+                    },
+                )
             }
         }
     }

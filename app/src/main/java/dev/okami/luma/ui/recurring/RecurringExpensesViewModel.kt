@@ -12,8 +12,8 @@ import dev.okami.luma.domain.validation.AmountInputError
 import dev.okami.luma.domain.validation.TransactionDateCodec
 import dev.okami.luma.domain.validation.TransactionValidationResult
 import dev.okami.luma.domain.validation.TransactionValidator
-import dev.okami.luma.ui.transactions.DEFAULT_CURRENCY_CODE
-import dev.okami.luma.ui.transactions.formatMinorForInput
+import dev.okami.luma.ui.common.DEFAULT_CURRENCY_CODE
+import dev.okami.luma.ui.common.formatMinorForInput
 import java.time.Clock
 import java.time.LocalDate
 import java.util.UUID

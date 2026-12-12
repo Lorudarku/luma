@@ -61,12 +61,13 @@ import java.time.Instant
 /**
  * Recoge el estado del ViewModel respetando el ciclo de vida y conecta cada acción de usuario.
  *
- * Entrada: ViewModel de movimientos y modificador opcional.
- * Salida: árbol Compose reactivo sin acceso directo a Room.
+ * Entradas: ViewModel de movimientos, modificador, lista alternativa opcional que aporta quien
+ * compone la app (p. ej. la lista paginada del explorador) y si solo deben mostrarse los diálogos.
+ * Salida: árbol Compose reactivo sin acceso directo a Room ni dependencia de otras pantallas.
  */
 @Composable
 fun TransactionsRoute(viewModel: TransactionsViewModel, modifier: Modifier = Modifier,
-    explorer: dev.okami.luma.ui.explorer.ExplorerViewModel? = null, dialogsOnly: Boolean = false) {
+    listContent: (@Composable () -> Unit)? = null, dialogsOnly: Boolean = false) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     TransactionsScreen(
         state = state,
@@ -90,7 +91,7 @@ fun TransactionsRoute(viewModel: TransactionsViewModel, modifier: Modifier = Mod
         onConfirmRecurrence = viewModel::confirmRecurrenceChange,
         onDismissError = viewModel::dismissError,
         modifier = modifier,
-        listContent = explorer?.let { model -> { dev.okami.luma.ui.explorer.ExplorerMovements(model, viewModel) } },
+        listContent = listContent,
         showContent = !dialogsOnly,
     )
 }

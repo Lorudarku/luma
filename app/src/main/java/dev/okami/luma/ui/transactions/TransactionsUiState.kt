@@ -1,5 +1,6 @@
 package dev.okami.luma.ui.transactions
 
+import dev.okami.luma.ui.common.DEFAULT_CURRENCY_CODE
 import dev.okami.luma.domain.model.CurrencyTotals
 import dev.okami.luma.domain.model.Category
 import dev.okami.luma.domain.model.Transaction
@@ -50,5 +51,3 @@ data class TransactionsUiState(
     val isUpdatingRecurrence: Boolean = false,
     val error: TransactionsUiError? = null,
 )
-
-const val DEFAULT_CURRENCY_CODE = "EUR"

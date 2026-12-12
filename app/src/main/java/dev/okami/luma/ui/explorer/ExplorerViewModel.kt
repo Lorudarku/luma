@@ -27,6 +27,8 @@ class ExplorerViewModel(private val repository: ExplorerRepository, categories: 
     val filter = mutableFilter.asStateFlow()
     val today: LocalDate get() = LocalDate.now(clock)
     private val mutableError = MutableStateFlow(false)
+    /** Selección vigente antes de abrir el detalle de una categoría; se restaura al cerrarlo. */
+    private var filterBeforeCategoryFocus: TransactionFilter? = null
     val error = mutableError.asStateFlow()
     val catalog = categories.observeCategories().recoverReadError().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val currencies = repository.currencies().recoverReadError().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -152,6 +154,28 @@ class ExplorerViewModel(private val repository: ExplorerRepository, categories: 
     fun drillDownToCategory(currency: String, categoryId: String?) {
         apply(filter.value.copy(currencies = setOf(currency), categoryIds = setOfNotNull(categoryId),
             uncategorized = categoryId == null, types = setOf(TransactionType.EXPENSE)))
+    }
+
+    /**
+     * Abre el contexto de una categoría recordando la selección anterior.
+     *
+     * Entrada: categoría elegida en el resumen.
+     * Efectos: guarda el filtro vigente solo la primera vez y acota a esa categoría. Al vivir en el
+     * ViewModel, la selección anterior sobrevive a rotaciones.
+     */
+    fun focusCategory(id: String) {
+        if (filterBeforeCategoryFocus == null) filterBeforeCategoryFocus = filter.value
+        category(id)
+    }
+
+    /**
+     * Cierra el contexto de categoría y restaura la selección guardada, si existe.
+     *
+     * Efectos: publica el filtro anterior y olvida la copia guardada.
+     */
+    fun clearCategoryFocus() {
+        filterBeforeCategoryFocus?.let { apply(it) }
+        filterBeforeCategoryFocus = null
     }
 
     /** Desplaza un rango completo manteniendo su longitud; rechaza todo avance al futuro. */
