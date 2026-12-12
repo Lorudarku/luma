@@ -166,14 +166,6 @@
     <string name="statistics_title">Estadísticas</string>
     <string name="previous_period">Anterior</string>
     <string name="next_period">Siguiente</string>
-    <string name="statistics_error">No se pudo calcular la gráfica.</string>
-    <string name="statistics_empty">Añade movimientos para ver estadísticas.</string>
-    <string name="chart_description">Balance de %1$s desde %2$s hasta %3$s</string>
-    <string name="chart_swipe_hint">Desliza la gráfica para cambiar de periodo.</string>
-    <string name="chart_legend">Verde: sube · Rojo: baja · Dorado: se mantiene</string>
-    <string name="period_week">Semana</string>
-    <string name="period_month">Mes</string>
-    <string name="period_year">Año</string>
     <string name="accept">Aceptar</string>
     <string name="no_category">Sin categoría</string>
     <string name="optional_category">Categoría opcional</string>

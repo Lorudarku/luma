@@ -4,32 +4,39 @@ import android.app.KeyguardManager
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.biometric.BiometricManager.Authenticators
 import androidx.biometric.BiometricPrompt
-import androidx.core.content.ContextCompat
-import androidx.fragment.app.FragmentActivity
-import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.ViewModelProvider
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
+import dev.okami.luma.security.EncryptedBackupRepository
+import dev.okami.luma.security.VaultSession
 import dev.okami.luma.security.VaultSessionManager
 import dev.okami.luma.security.VaultStatus
 import dev.okami.luma.ui.LumaApp
+import dev.okami.luma.ui.categories.CategoriesViewModel
+import dev.okami.luma.ui.explorer.ExplorerViewModel
+import dev.okami.luma.ui.recurring.RecurringExpensesViewModel
 import dev.okami.luma.ui.security.LockedScreen
+import dev.okami.luma.ui.security.SecurityScreen
+import dev.okami.luma.ui.security.SecurityViewModel
 import dev.okami.luma.ui.theme.LumaTheme
 import dev.okami.luma.ui.transactions.TransactionsViewModel
-import dev.okami.luma.ui.categories.CategoriesViewModel
-import dev.okami.luma.ui.recurring.RecurringExpensesViewModel
-import dev.okami.luma.ui.statistics.StatisticsViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.CancellationException
 
 class MainActivity : FragmentActivity() {
     private val vault: VaultSessionManager by viewModels()
@@ -43,7 +50,7 @@ class MainActivity : FragmentActivity() {
     }
     private val credential = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         authenticating = false
-        if (result.resultCode == RESULT_OK && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) vault.authenticated()
+        if (result.resultCode == RESULT_OK && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) vault.authenticated()
     }
 
     /** Protege la ventana antes de montar Compose; crea los ViewModels solo tras desbloquear. */
@@ -59,42 +66,66 @@ class MainActivity : FragmentActivity() {
                 val session = vault.session
                 if (status == VaultStatus.OPEN && session != null) {
                     key(session) {
-                        val container = session.container
-                        val transactions = ViewModelProvider(session, TransactionsViewModel.factory(container.transactionRepository, container.categoryRepository, container.recurringExpenseRepository, paged = true))[TransactionsViewModel::class.java]
-                        val categories = ViewModelProvider(session, CategoriesViewModel.factory(container.categoryRepository, container.transactionRepository, paged = true))[CategoriesViewModel::class.java]
-                        val recurring = ViewModelProvider(session, RecurringExpensesViewModel.factory(container.recurringExpenseRepository, container.categoryRepository))[RecurringExpensesViewModel::class.java]
-                        val explorer = ViewModelProvider(session, object : androidx.lifecycle.ViewModelProvider.Factory {
-                            /** Construye el explorador dentro del propietario de sesión; no conserva datos tras bloquear. */
-                            @Suppress("UNCHECKED_CAST")
-                            override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T =
-                                dev.okami.luma.ui.explorer.ExplorerViewModel(container.explorerRepository, container.categoryRepository) as T
-                        })[dev.okami.luma.ui.explorer.ExplorerViewModel::class.java]
-                        val security = ViewModelProvider(session,
-                            dev.okami.luma.ui.security.SecurityViewModel.factory(
-                                dev.okami.luma.security.EncryptedBackupRepository(applicationContext, session.database)
-                            ))[dev.okami.luma.ui.security.SecurityViewModel::class.java]
-                        if (vault.recovering) {
-                            androidx.activity.compose.BackHandler { vault.cancelRecovery() }
-                            dev.okami.luma.ui.security.SecurityScreen(
-                                security,
-                                vault.document, onConsumed = { vault.document = null }, onExport = {},
-                                onImport = { importDocument.launch(arrayOf("*/*")) }, onBack = vault::cancelRecovery,
-                                onErase = {}, recoveryOnly = true, onRestored = vault::completeRecovery)
-                        } else LumaApp(transactions, recurring, explorer, categories,
-                            securityContent = { onBack ->
-                                dev.okami.luma.ui.security.SecurityScreen(
-                                    security,
-                                    vault.document, onConsumed = { vault.document = null },
-                                    onExport = { exportDocument.launch("luma.lumabackup") },
-                                    onImport = { vault.beginRecovery(); importDocument.launch(arrayOf("application/octet-stream", "*/*")) },
-                                    onBack = onBack, onErase = vault::erase)
-                            }, showSecurityInitially = vault.document != null)
+                        SessionContent(session)
                     }
                 } else LockedScreen(status, ::authenticate, onRecover = {
                     if (!vault.recovering) vault.beginRecovery()
                     importDocument.launch(arrayOf("*/*"))
                 })
             }
+        }
+    }
+
+    /**
+     * Monta la app desbloqueada con ViewModels ligados al propietario de la sesión.
+     *
+     * Entrada: sesión abierta; al bloquear, su almacén de ViewModels se limpia con ella.
+     * Efectos: compone la recuperación pendiente o la app completa con su pantalla de seguridad.
+     * Pasos: 1) obtiene cada ViewModel con su factory; 2) si hay recuperación en curso solo muestra
+     * esa pantalla; 3) en otro caso compone [LumaApp] con la seguridad accesible desde la cabecera.
+     */
+    @Composable
+    private fun SessionContent(session: VaultSession) {
+        // 1. Las factories reciben repositorios de esta sesión; nada queda en ámbito global.
+        val container = session.container
+        val transactions = ViewModelProvider(session, TransactionsViewModel.factory(
+            container.transactionRepository, container.categoryRepository,
+            container.recurringExpenseRepository, paged = true,
+        ))[TransactionsViewModel::class.java]
+        val categories = ViewModelProvider(session, CategoriesViewModel.factory(
+            container.categoryRepository, container.transactionRepository, paged = true,
+        ))[CategoriesViewModel::class.java]
+        val recurring = ViewModelProvider(session, RecurringExpensesViewModel.factory(
+            container.recurringExpenseRepository, container.categoryRepository,
+        ))[RecurringExpensesViewModel::class.java]
+        val explorer = ViewModelProvider(session, ExplorerViewModel.factory(
+            container.explorerRepository, container.categoryRepository,
+        ))[ExplorerViewModel::class.java]
+        val security = ViewModelProvider(session, SecurityViewModel.factory(
+            EncryptedBackupRepository(applicationContext, session.database),
+        ))[SecurityViewModel::class.java]
+
+        if (vault.recovering) {
+            // 2. Una recuperación iniciada desde el bloqueo no da acceso al resto de la app.
+            BackHandler { vault.cancelRecovery() }
+            SecurityScreen(
+                security,
+                vault.document, onConsumed = { vault.document = null }, onExport = {},
+                onImport = { importDocument.launch(arrayOf("*/*")) }, onBack = vault::cancelRecovery,
+                onErase = {}, recoveryOnly = true, onRestored = vault::completeRecovery,
+            )
+        } else {
+            // 3. Exportar, importar y borrar pasan siempre por la pantalla de seguridad.
+            LumaApp(transactions, recurring, explorer, categories,
+                securityContent = { onBack ->
+                    SecurityScreen(
+                        security,
+                        vault.document, onConsumed = { vault.document = null },
+                        onExport = { exportDocument.launch("luma.lumabackup") },
+                        onImport = { vault.beginRecovery(); importDocument.launch(arrayOf("application/octet-stream", "*/*")) },
+                        onBack = onBack, onErase = vault::erase,
+                    )
+                }, showSecurityInitially = vault.document != null)
         }
     }
 
@@ -106,7 +137,7 @@ class MainActivity : FragmentActivity() {
             try {
                 // 1. Se exige una credencial configurada, no una gama de hardware determinada.
                 withContext(Dispatchers.IO) { vault.keyManager.prepare() }
-                if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                     authenticating = false
                     return@launch
                 }
@@ -120,7 +151,7 @@ class MainActivity : FragmentActivity() {
                         /** Autoriza una apertura después de la confirmación del sistema. */
                         override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                             authenticating = false
-                            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) vault.authenticated()
+                            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) vault.authenticated()
                         }
                         /** Una cancelación conserva el bloqueo y los archivos actuales. */
                         override fun onAuthenticationError(errorCode: Int, errString: CharSequence) { authenticating = false }

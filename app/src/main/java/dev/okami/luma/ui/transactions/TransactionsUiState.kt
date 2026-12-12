@@ -1,11 +1,13 @@
 package dev.okami.luma.ui.transactions
 
-import dev.okami.luma.domain.model.CurrencyTotals
 import dev.okami.luma.domain.model.Category
+import dev.okami.luma.domain.model.CurrencyTotals
+import dev.okami.luma.domain.model.RecurringExpense
 import dev.okami.luma.domain.model.Transaction
 import dev.okami.luma.domain.model.TransactionType
-import dev.okami.luma.domain.model.RecurringExpense
 import dev.okami.luma.domain.validation.AmountInputError
+import dev.okami.luma.ui.common.DEFAULT_CURRENCY_CODE
+import java.time.LocalDate
 
 data class TransactionFormState(
     val editingId: String? = null,
@@ -17,7 +19,7 @@ data class TransactionFormState(
     val categoryId: String? = null,
     val repeatMonthly: Boolean = false,
     val recurringExpenseId: String? = null,
-    val recurrenceDate: java.time.LocalDate? = null,
+    val recurrenceDate: LocalDate? = null,
     val amountError: AmountInputError? = null,
     val invalidDate: Boolean = false,
     val futureDate: Boolean = false,
@@ -39,7 +41,7 @@ data class TransactionsUiState(
     val categories: List<Category> = emptyList(),
     val recurringRules: List<RecurringExpense> = emptyList(),
     val form: TransactionFormState,
-    val today: java.time.LocalDate = java.time.LocalDate.now(),
+    val today: LocalDate = LocalDate.now(),
     val isLoading: Boolean = true,
     val isFormVisible: Boolean = false,
     val isSaving: Boolean = false,
@@ -50,5 +52,3 @@ data class TransactionsUiState(
     val isUpdatingRecurrence: Boolean = false,
     val error: TransactionsUiError? = null,
 )
-
-const val DEFAULT_CURRENCY_CODE = "EUR"

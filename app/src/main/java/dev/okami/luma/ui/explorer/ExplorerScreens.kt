@@ -1,9 +1,10 @@
 @file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 package dev.okami.luma.ui.explorer
 
+import android.content.res.Configuration
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -11,14 +12,16 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
@@ -26,15 +29,15 @@ import androidx.paging.compose.itemKey
 import dev.okami.luma.R
 import dev.okami.luma.domain.model.*
 import dev.okami.luma.ui.common.formatMoneyDisplay
-import dev.okami.luma.ui.transactions.TransactionsViewModel
+import dev.okami.luma.ui.theme.LumaTheme
+import dev.okami.luma.ui.theme.LumaThemeTokens
 import dev.okami.luma.ui.transactions.TransactionRow
-import dev.okami.luma.ui.theme.IncomeGreenLight
-import dev.okami.luma.ui.theme.ExpenseRedLight
-import dev.okami.luma.ui.theme.IncomeGreenDark
-import dev.okami.luma.ui.theme.ExpenseRedDark
+import dev.okami.luma.ui.transactions.TransactionsViewModel
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import kotlin.math.abs
 
 /** Lista paginada reutilizada en movimientos y detalle: todas las acciones conservan confirmaciones. */
 @Composable
@@ -78,7 +81,7 @@ private fun TotalsCard(data: ExplorerDashboard) {
             Text(pluralStringResource(R.plurals.explore_results, if (data.count == 1L) 1 else 0, data.count))
             Text("${stringResource(R.string.income)}: ${formatMoneyDisplay(data.income, data.currency)}")
             Text("${stringResource(R.string.expenses)}: ${formatMoneyDisplay(data.expense, data.currency)}")
-            Text("${stringResource(R.string.explore_net)}: ${formatMoneyDisplay(Math.subtractExact(data.income, data.expense), data.currency)}", style = MaterialTheme.typography.titleMedium)
+            Text("${stringResource(R.string.explore_net)}: ${formatMoneyDisplay(data.net, data.currency)}", style = MaterialTheme.typography.titleMedium)
         }
     }
 }
@@ -113,9 +116,7 @@ fun ExplorerStatistics(explorer: ExplorerViewModel, onDrillDown: () -> Unit, mod
             item {
                 Text("${stringResource(R.string.income)} / ${stringResource(R.string.expenses)}", style = MaterialTheme.typography.titleLarge)
                 FlowBars(selected, onSelect = { date ->
-                    val index = selected.flow.indexOfFirst { it.date == date }
-                    val start = if (index > 0) selected.flow[index - 1].date.plusDays(1) else filter.start ?: selected.flow.first().date
-                    explorer.apply(filter.copy(start = start, end = date, currencies = setOf(selected.currency), period = null))
+                    explorer.drillDownToInterval(selected, date)
                     onDrillDown()
                 })
             }
@@ -124,7 +125,7 @@ fun ExplorerStatistics(explorer: ExplorerViewModel, onDrillDown: () -> Unit, mod
                 val category = categories.firstOrNull { it.id == id }
                 val label = category?.let { "${it.emoji} ${it.name}" } ?: stringResource(R.string.explore_uncategorized)
                 Card(onClick = {
-                    explorer.apply(filter.copy(currencies = setOf(selected.currency), categoryIds = setOfNotNull(id), uncategorized = id == null, types = setOf(TransactionType.EXPENSE)))
+                    explorer.drillDownToCategory(selected.currency, id)
                     onDrillDown()
                 }) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -154,9 +155,8 @@ private fun BalancePlot(points: List<BalancePoint>, currency: String, title: Str
     val low = points.minOf { it.balanceMinor }
     val high = points.maxOf { it.balanceMinor }
     val range = BigDecimal.valueOf(high).subtract(BigDecimal.valueOf(low))
-    val dark = androidx.compose.foundation.isSystemInDarkTheme()
-    val green = if (dark) IncomeGreenDark else IncomeGreenLight
-    val red = if (dark) ExpenseRedDark else ExpenseRedLight
+    val green = LumaThemeTokens.financeColors.income
+    val red = LumaThemeTokens.financeColors.expense
     val neutral = MaterialTheme.colorScheme.primary
     val grid = MaterialTheme.colorScheme.outlineVariant
     var selected by remember(points) { mutableIntStateOf(points.lastIndex) }
@@ -178,7 +178,7 @@ private fun BalancePlot(points: List<BalancePoint>, currency: String, title: Str
                     .pointerInput(points) {
                         var drag = 0f
                         detectHorizontalDragGestures(onDragStart = { drag = 0f }, onDragCancel = { drag = 0f },
-                            onDragEnd = { if (kotlin.math.abs(drag) > 56.dp.toPx()) onShift(if (drag < 0) 1 else -1) }) { change, amount -> change.consume(); drag += amount }
+                            onDragEnd = { if (abs(drag) > 56.dp.toPx()) onShift(if (drag < 0) 1 else -1) }) { change, amount -> change.consume(); drag += amount }
                     }) {
                     repeat(5) { index -> val y = size.height * index / 4; drawLine(grid, Offset(0f, y), Offset(size.width, y), 1.dp.toPx()) }
                     if (low < 0 && high > 0) {
@@ -209,12 +209,11 @@ private fun BalancePlot(points: List<BalancePoint>, currency: String, title: Str
 
 /** Barras accesibles por intervalo; tocar abre la lista exacta que compone ese intervalo. */
 @Composable
-private fun FlowBars(data: ExplorerDashboard, onSelect: (java.time.LocalDate) -> Unit) {
+private fun FlowBars(data: ExplorerDashboard, onSelect: (LocalDate) -> Unit) {
     val max = data.flow.maxOfOrNull { maxOf(it.income, it.expense) }?.coerceAtLeast(1) ?: 1
     var table by remember { mutableStateOf(false) }
-    val dark = androidx.compose.foundation.isSystemInDarkTheme()
-    val green = if (dark) IncomeGreenDark else IncomeGreenLight
-    val red = if (dark) ExpenseRedDark else ExpenseRedLight
+    val green = LumaThemeTokens.financeColors.income
+    val red = LumaThemeTokens.financeColors.expense
     Canvas(Modifier.fillMaxWidth().height(170.dp).pointerInput(data.flow) {
         detectTapGestures { offset ->
             if (data.flow.isNotEmpty()) onSelect(data.flow[((offset.x / size.width) * data.flow.size).toInt().coerceIn(data.flow.indices)].date)
@@ -224,7 +223,7 @@ private fun FlowBars(data: ExplorerDashboard, onSelect: (java.time.LocalDate) ->
         data.flow.forEachIndexed { index, point ->
             listOf(point.income to green, point.expense to red).forEachIndexed { side, (amount, color) ->
                 val height = BigDecimal.valueOf(amount).divide(BigDecimal.valueOf(max), 12, RoundingMode.HALF_UP).toFloat() * size.height
-                drawRect(color, Offset(index * width + side * width / 2, size.height - height), androidx.compose.ui.geometry.Size(width * 0.4f, height))
+                drawRect(color, Offset(index * width + side * width / 2, size.height - height), Size(width * 0.4f, height))
             }
         }
     }
@@ -243,14 +242,14 @@ private fun FlowBars(data: ExplorerDashboard, onSelect: (java.time.LocalDate) ->
 }
 
 /** Preview ficticia con saldos negativos y grandes para revisar ejes, tema oscuro y texto ampliado. */
-@androidx.compose.ui.tooling.preview.Preview(name = "Gráfica clara", widthDp = 360)
-@androidx.compose.ui.tooling.preview.Preview(name = "Gráfica estrecha", widthDp = 320, fontScale = 1.5f)
-@androidx.compose.ui.tooling.preview.Preview(name = "Gráfica oscura", widthDp = 360, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Gráfica clara", widthDp = 360)
+@Preview(name = "Gráfica estrecha", widthDp = 320, fontScale = 1.5f)
+@Preview(name = "Gráfica oscura", widthDp = 360, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun BalancePlotPreview() {
-    dev.okami.luma.ui.theme.LumaTheme {
-        BalancePlot(listOf(BalancePoint(java.time.LocalDate.of(2026, 9, 1), -120_000),
-            BalancePoint(java.time.LocalDate.of(2026, 9, 2), 240_000),
-            BalancePoint(java.time.LocalDate.of(2026, 9, 3), 180_000)), "EUR", "Saldo ficticio", {})
+    LumaTheme {
+        BalancePlot(listOf(BalancePoint(LocalDate.of(2026, 9, 1), -120_000),
+            BalancePoint(LocalDate.of(2026, 9, 2), 240_000),
+            BalancePoint(LocalDate.of(2026, 9, 3), 180_000)), "EUR", "Saldo ficticio", {})
     }
 }

@@ -1,33 +1,40 @@
 package dev.okami.luma.ui
 
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.annotation.DrawableRes
-import androidx.annotation.StringRes
 import dev.okami.luma.R
 import dev.okami.luma.ui.categories.CategoriesRoute
 import dev.okami.luma.ui.categories.CategoriesViewModel
+import dev.okami.luma.ui.explorer.ExplorerCategoriesContent
+import dev.okami.luma.ui.explorer.ExplorerMovements
+import dev.okami.luma.ui.explorer.ExplorerStatistics
+import dev.okami.luma.ui.explorer.ExplorerViewModel
+import dev.okami.luma.ui.explorer.FilterBar
 import dev.okami.luma.ui.recurring.RecurringExpensesRoute
 import dev.okami.luma.ui.recurring.RecurringExpensesViewModel
-import dev.okami.luma.ui.statistics.StatisticsRoute
-import dev.okami.luma.ui.statistics.StatisticsViewModel
 import dev.okami.luma.ui.transactions.TransactionsRoute
 import dev.okami.luma.ui.transactions.TransactionsViewModel
 
@@ -52,13 +59,13 @@ private enum class AppDestination(
 fun LumaApp(
     transactionsViewModel: TransactionsViewModel,
     recurringExpensesViewModel: RecurringExpensesViewModel,
-    explorer: dev.okami.luma.ui.explorer.ExplorerViewModel,
+    explorer: ExplorerViewModel,
     categoriesViewModel: CategoriesViewModel,
     securityContent: (@Composable (() -> Unit) -> Unit)? = null,
     showSecurityInitially: Boolean = false,
 ) {
-    var security by androidx.compose.runtime.remember { mutableStateOf(showSecurityInitially) }
-    androidx.activity.compose.BackHandler(security) { security = false }
+    var security by remember { mutableStateOf(showSecurityInitially) }
+    BackHandler(security) { security = false }
     if (security && securityContent != null) {
         securityContent { security = false }
         return
@@ -89,18 +96,33 @@ fun LumaApp(
         },
     ) { padding ->
         // Una única rama visible conserva ownership claro y evita navegación en composables hoja.
-        val modifier = Modifier.padding(padding)
+        // consumeWindowInsets evita que los Scaffold de cada pantalla vuelvan a sumar la barra de
+        // navegación del sistema que la NavigationBar inferior ya ocupa.
+        val modifier = Modifier.padding(padding).consumeWindowInsets(padding)
         Column(modifier.fillMaxSize().statusBarsPadding()) {
-            if (securityContent != null) androidx.compose.material3.TextButton(onClick = { security = true }) {
+            if (securityContent != null) TextButton(onClick = { security = true }) {
                 Text(stringResource(R.string.explore_security))
             }
-            if (destination != AppDestination.RECURRING) dev.okami.luma.ui.explorer.FilterBar(explorer)
+            if (destination != AppDestination.RECURRING) FilterBar(explorer)
             when (destination) {
-                AppDestination.TRANSACTIONS -> TransactionsRoute(transactionsViewModel, Modifier.weight(1f), explorer)
+                AppDestination.TRANSACTIONS -> TransactionsRoute(
+                    transactionsViewModel,
+                    Modifier.weight(1f),
+                    listContent = { ExplorerMovements(explorer, transactionsViewModel) },
+                )
                 AppDestination.RECURRING -> RecurringExpensesRoute(recurringExpensesViewModel, Modifier.weight(1f))
-                AppDestination.STATISTICS -> dev.okami.luma.ui.explorer.ExplorerStatistics(explorer,
+                AppDestination.STATISTICS -> ExplorerStatistics(explorer,
                     onDrillDown = { destinationName = AppDestination.TRANSACTIONS.name }, Modifier.weight(1f))
-                AppDestination.CATEGORIES -> CategoriesRoute(categoriesViewModel, Modifier.weight(1f), explorer, transactionsViewModel)
+                AppDestination.CATEGORIES -> CategoriesRoute(
+                    categoriesViewModel,
+                    Modifier.weight(1f),
+                    onCategoryOpened = explorer::focusCategory,
+                    onCategoryClosed = explorer::clearCategoryFocus,
+                    dialogs = { TransactionsRoute(transactionsViewModel, dialogsOnly = true) },
+                    content = { state, actions ->
+                        ExplorerCategoriesContent(explorer, transactionsViewModel, state, actions)
+                    },
+                )
             }
         }
     }

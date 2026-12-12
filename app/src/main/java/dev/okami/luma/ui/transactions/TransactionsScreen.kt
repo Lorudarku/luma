@@ -3,10 +3,9 @@
 package dev.okami.luma.ui.transactions
 
 import android.content.res.Configuration
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,13 +35,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okami.luma.R
 import dev.okami.luma.domain.model.Category
@@ -55,22 +54,21 @@ import dev.okami.luma.ui.common.CategorySelector
 import dev.okami.luma.ui.common.PastDatePickerField
 import dev.okami.luma.ui.common.formatDateDisplay
 import dev.okami.luma.ui.common.formatMoneyDisplay
-import dev.okami.luma.ui.theme.ExpenseRedDark
-import dev.okami.luma.ui.theme.ExpenseRedLight
-import dev.okami.luma.ui.theme.IncomeGreenDark
-import dev.okami.luma.ui.theme.IncomeGreenLight
 import dev.okami.luma.ui.theme.LumaTheme
+import dev.okami.luma.ui.theme.LumaThemeTokens
 import java.time.Instant
+import java.time.LocalDate
 
 /**
  * Recoge el estado del ViewModel respetando el ciclo de vida y conecta cada acción de usuario.
  *
- * Entrada: ViewModel de movimientos y modificador opcional.
- * Salida: árbol Compose reactivo sin acceso directo a Room.
+ * Entradas: ViewModel de movimientos, modificador, lista alternativa opcional que aporta quien
+ * compone la app (p. ej. la lista paginada del explorador) y si solo deben mostrarse los diálogos.
+ * Salida: árbol Compose reactivo sin acceso directo a Room ni dependencia de otras pantallas.
  */
 @Composable
 fun TransactionsRoute(viewModel: TransactionsViewModel, modifier: Modifier = Modifier,
-    explorer: dev.okami.luma.ui.explorer.ExplorerViewModel? = null, dialogsOnly: Boolean = false) {
+    listContent: (@Composable () -> Unit)? = null, dialogsOnly: Boolean = false) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     TransactionsScreen(
         state = state,
@@ -94,7 +92,7 @@ fun TransactionsRoute(viewModel: TransactionsViewModel, modifier: Modifier = Mod
         onConfirmRecurrence = viewModel::confirmRecurrenceChange,
         onDismissError = viewModel::dismissError,
         modifier = modifier,
-        listContent = explorer?.let { model -> { dev.okami.luma.ui.explorer.ExplorerMovements(model, viewModel) } },
+        listContent = listContent,
         showContent = !dialogsOnly,
     )
 }
@@ -345,11 +343,8 @@ fun TransactionRow(
     onRecurrenceChange: (Boolean) -> Unit,
 ) {
     val isIncome = transaction.type == TransactionType.INCOME
-    val amountColor = if (isSystemInDarkTheme()) {
-        if (isIncome) IncomeGreenDark else ExpenseRedDark
-    } else {
-        if (isIncome) IncomeGreenLight else ExpenseRedLight
-    }
+    val financeColors = LumaThemeTokens.financeColors
+    val amountColor = if (isIncome) financeColors.income else financeColors.expense
     val signedAmount = if (isIncome) transaction.money.amountMinor else -transaction.money.amountMinor
     val typeLabel = stringResource(
         if (isIncome) R.string.income_singular else R.string.expense
@@ -479,7 +474,7 @@ private fun RecurrenceConfirmationDialog(
 private fun TransactionFormDialog(
     form: TransactionFormState,
     categories: List<Category>,
-    today: java.time.LocalDate,
+    today: LocalDate,
     onDismiss: () -> Unit,
     onTypeChange: (TransactionType) -> Unit,
     onAmountChange: (String) -> Unit,

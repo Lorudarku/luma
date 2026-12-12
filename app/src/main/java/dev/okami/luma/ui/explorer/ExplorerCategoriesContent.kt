@@ -12,13 +12,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okami.luma.R
 import dev.okami.luma.domain.model.Category
 import dev.okami.luma.ui.categories.CategoriesUiState
+import dev.okami.luma.ui.categories.CategoryContentActions
 import dev.okami.luma.ui.common.formatMoneyDisplay
 import dev.okami.luma.ui.transactions.TransactionsViewModel
 
 /** Resúmenes derivados del mismo conjunto filtrado; edición y borrado aparecen solo en el detalle. */
 @Composable
 fun ExplorerCategoriesContent(explorer: ExplorerViewModel, editor: TransactionsViewModel, state: CategoriesUiState,
-    onSelect: (Category) -> Unit, onEdit: (Category) -> Unit, onDelete: (Category) -> Unit) {
+    actions: CategoryContentActions) {
+    val onSelect = actions.onSelect
+    val onEdit = actions.onEdit
+    val onDelete = actions.onDelete
     val summary by explorer.summary.collectAsStateWithLifecycle()
     val selected = state.categories.firstOrNull { it.id == state.selectedCategoryId }
     if (selected != null) {

@@ -5,7 +5,6 @@ import dev.okami.luma.domain.model.currencyScale
 import dev.okami.luma.domain.validation.AmountParseResult
 import dev.okami.luma.domain.validation.MoneyInputParser
 import dev.okami.luma.domain.validation.TransactionDateCodec
-import dev.okami.luma.ui.transactions.formatMinorForInput
 import java.math.BigDecimal
 import java.text.DecimalFormat
 import java.text.NumberFormat
