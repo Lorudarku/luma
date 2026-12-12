@@ -4,6 +4,8 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.okami.luma.R
 import dev.okami.luma.security.BackupRepository
 import dev.okami.luma.security.BackupSummary
@@ -114,14 +116,14 @@ class SecurityViewModel(private val repository: BackupRepository) : ViewModel() 
     override fun onCleared() { discardPreview() }
 
     companion object {
-        /** Construye el propietario con el repositorio de esta sesión; salida factory sin referencias globales. */
-        fun factory(repository: BackupRepository) = object : ViewModelProvider.Factory {
-            /** Crea exclusivamente el coordinador de copias; entrada clase solicitada; salida ViewModel de sesión. */
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                require(modelClass.isAssignableFrom(SecurityViewModel::class.java))
-                return SecurityViewModel(repository) as T
-            }
+        /**
+         * Construye el propietario de copias con el repositorio de esta sesión.
+         *
+         * Entrada: repositorio de copias ligado a la base abierta.
+         * Salida: factory sin referencias globales que solo construye [SecurityViewModel].
+         */
+        fun factory(repository: BackupRepository): ViewModelProvider.Factory = viewModelFactory {
+            initializer { SecurityViewModel(repository) }
         }
     }
 }

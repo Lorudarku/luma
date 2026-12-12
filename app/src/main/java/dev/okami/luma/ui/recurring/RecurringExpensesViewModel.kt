@@ -3,6 +3,8 @@ package dev.okami.luma.ui.recurring
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.okami.luma.domain.model.Category
 import dev.okami.luma.domain.model.RecurringExpense
 import dev.okami.luma.domain.model.TransactionType
@@ -325,22 +327,13 @@ class RecurringExpensesViewModel(
          * Construye la factory manual del gestor de recurrencias.
          *
          * Entradas: repositorios de reglas y categorías.
+         * Salida: factory que solo construye [RecurringExpensesViewModel]; rechaza otras clases.
          */
         fun factory(
             repository: RecurringExpenseRepository,
             categoryRepository: CategoryRepository,
-        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
-            /**
-             * Crea el ViewModel solicitado por el ciclo de vida Android.
-             *
-             * Entrada: clase solicitada.
-             * Salida: [RecurringExpensesViewModel].
-             */
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                require(modelClass.isAssignableFrom(RecurringExpensesViewModel::class.java))
-                return RecurringExpensesViewModel(repository, categoryRepository) as T
-            }
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer { RecurringExpensesViewModel(repository, categoryRepository) }
         }
     }
 }

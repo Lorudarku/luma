@@ -3,6 +3,8 @@ package dev.okami.luma.ui.categories
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.okami.luma.domain.model.Category
 import dev.okami.luma.domain.model.CategorySpendingSummary
 import dev.okami.luma.domain.model.MAX_CATEGORY_EMOJI_CODE_POINTS
@@ -291,24 +293,15 @@ class CategoriesViewModel(
         /**
          * Crea la factory de categorías para la composición manual de dependencias.
          *
-         * Entradas: repositorios local de categorías y movimientos.
+         * Entradas: repositorios local de categorías y movimientos, y si el detalle es paginado.
+         * Salida: factory que solo construye [CategoriesViewModel]; rechaza otras clases.
          */
         fun factory(
             categoryRepository: CategoryRepository,
             transactionRepository: TransactionRepository,
             paged: Boolean = false,
-        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
-            /**
-             * Construye el ViewModel compatible solicitado por Android.
-             *
-             * Entrada: clase de ViewModel.
-             * Salida: instancia de [CategoriesViewModel].
-             */
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                require(modelClass.isAssignableFrom(CategoriesViewModel::class.java))
-                return CategoriesViewModel(categoryRepository, transactionRepository, paged = paged) as T
-            }
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer { CategoriesViewModel(categoryRepository, transactionRepository, paged = paged) }
         }
     }
 }

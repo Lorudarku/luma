@@ -26,13 +26,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okami.luma.R
 import dev.okami.luma.domain.model.Category
+import dev.okami.luma.domain.model.CategoryCurrencySpending
 import dev.okami.luma.domain.model.CategorySpendingSummary
 import dev.okami.luma.domain.model.Transaction
 import dev.okami.luma.ui.common.formatDateDisplay
@@ -407,7 +408,7 @@ private fun CategoriesScreenPreview() {
                 summaries = mapOf(
                     category.id to CategorySpendingSummary(
                         category.id,
-                        listOf(dev.okami.luma.domain.model.CategoryCurrencySpending("EUR", 12_345, 98_765)),
+                        listOf(CategoryCurrencySpending("EUR", 12_345, 98_765)),
                         emptyList(),
                     )
                 ),

@@ -1,7 +1,10 @@
 package dev.okami.luma.ui.explorer
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.cachedIn
@@ -9,8 +12,11 @@ import dev.okami.luma.domain.model.*
 import dev.okami.luma.domain.repository.CategoryRepository
 import dev.okami.luma.domain.repository.ExplorerRepository
 import dev.okami.luma.domain.repository.SavedFilter
+import java.math.BigDecimal
 import java.time.Clock
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.ResolverStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -74,7 +80,7 @@ class ExplorerViewModel(private val repository: ExplorerRepository, categories: 
 
     /** Valida fechas e importes del borrador; devuelve false sin alterar la selección ante error. */
     fun applyDraft(draft: TransactionFilter, start: String, end: String, min: String, max: String): Boolean = try {
-        val formatter = java.time.format.DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(java.time.format.ResolverStyle.STRICT)
+        val formatter = DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(ResolverStyle.STRICT)
         val currency = draft.currencies.singleOrNull()
         apply(draft.copy(start = start.takeIf { it.isNotBlank() }?.let { LocalDate.parse(it, formatter) },
             end = end.takeIf { it.isNotBlank() }?.let { LocalDate.parse(it, formatter) },
@@ -87,7 +93,7 @@ class ExplorerViewModel(private val repository: ExplorerRepository, categories: 
         if (text.isBlank()) return null
         require(text.trim().matches(Regex("[0-9]+([.,][0-9]+)?")))
         val digits = currencyScale(requireNotNull(currency))
-        val decimal = java.math.BigDecimal(text.trim().replace(',', '.'))
+        val decimal = BigDecimal(text.trim().replace(',', '.'))
         require(digits in 0..9 && decimal.scale() <= digits)
         return decimal.movePointRight(digits).longValueExact().also { require(it >= 0) }
     }
@@ -183,5 +189,16 @@ class ExplorerViewModel(private val repository: ExplorerRepository, categories: 
         val f = filter.value
         val next = shiftedRange(f, direction, today)
         if (next.first <= today) apply(f.copy(start = next.first, end = next.second.coerceAtMost(today)))
+    }
+
+    companion object {
+        /**
+         * Crea la factory del explorador para el propietario de ViewModels de la sesión.
+         *
+         * Entradas: repositorios de consultas del explorador y de categorías.
+         * Salida: factory que solo construye [ExplorerViewModel]; no conserva datos tras bloquear.
+         */
+        fun factory(repository: ExplorerRepository, categories: CategoryRepository): ViewModelProvider.Factory =
+            viewModelFactory { initializer { ExplorerViewModel(repository, categories) } }
     }
 }
