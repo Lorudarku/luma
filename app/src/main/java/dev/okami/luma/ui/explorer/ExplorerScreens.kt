@@ -28,10 +28,7 @@ import dev.okami.luma.domain.model.*
 import dev.okami.luma.ui.common.formatMoneyDisplay
 import dev.okami.luma.ui.transactions.TransactionsViewModel
 import dev.okami.luma.ui.transactions.TransactionRow
-import dev.okami.luma.ui.theme.IncomeGreenLight
-import dev.okami.luma.ui.theme.ExpenseRedLight
-import dev.okami.luma.ui.theme.IncomeGreenDark
-import dev.okami.luma.ui.theme.ExpenseRedDark
+import dev.okami.luma.ui.theme.LumaThemeTokens
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.format.DateTimeFormatter
@@ -78,7 +75,7 @@ private fun TotalsCard(data: ExplorerDashboard) {
             Text(pluralStringResource(R.plurals.explore_results, if (data.count == 1L) 1 else 0, data.count))
             Text("${stringResource(R.string.income)}: ${formatMoneyDisplay(data.income, data.currency)}")
             Text("${stringResource(R.string.expenses)}: ${formatMoneyDisplay(data.expense, data.currency)}")
-            Text("${stringResource(R.string.explore_net)}: ${formatMoneyDisplay(Math.subtractExact(data.income, data.expense), data.currency)}", style = MaterialTheme.typography.titleMedium)
+            Text("${stringResource(R.string.explore_net)}: ${formatMoneyDisplay(data.net, data.currency)}", style = MaterialTheme.typography.titleMedium)
         }
     }
 }
@@ -113,9 +110,7 @@ fun ExplorerStatistics(explorer: ExplorerViewModel, onDrillDown: () -> Unit, mod
             item {
                 Text("${stringResource(R.string.income)} / ${stringResource(R.string.expenses)}", style = MaterialTheme.typography.titleLarge)
                 FlowBars(selected, onSelect = { date ->
-                    val index = selected.flow.indexOfFirst { it.date == date }
-                    val start = if (index > 0) selected.flow[index - 1].date.plusDays(1) else filter.start ?: selected.flow.first().date
-                    explorer.apply(filter.copy(start = start, end = date, currencies = setOf(selected.currency), period = null))
+                    explorer.drillDownToInterval(selected, date)
                     onDrillDown()
                 })
             }
@@ -124,7 +119,7 @@ fun ExplorerStatistics(explorer: ExplorerViewModel, onDrillDown: () -> Unit, mod
                 val category = categories.firstOrNull { it.id == id }
                 val label = category?.let { "${it.emoji} ${it.name}" } ?: stringResource(R.string.explore_uncategorized)
                 Card(onClick = {
-                    explorer.apply(filter.copy(currencies = setOf(selected.currency), categoryIds = setOfNotNull(id), uncategorized = id == null, types = setOf(TransactionType.EXPENSE)))
+                    explorer.drillDownToCategory(selected.currency, id)
                     onDrillDown()
                 }) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -154,9 +149,8 @@ private fun BalancePlot(points: List<BalancePoint>, currency: String, title: Str
     val low = points.minOf { it.balanceMinor }
     val high = points.maxOf { it.balanceMinor }
     val range = BigDecimal.valueOf(high).subtract(BigDecimal.valueOf(low))
-    val dark = androidx.compose.foundation.isSystemInDarkTheme()
-    val green = if (dark) IncomeGreenDark else IncomeGreenLight
-    val red = if (dark) ExpenseRedDark else ExpenseRedLight
+    val green = LumaThemeTokens.financeColors.income
+    val red = LumaThemeTokens.financeColors.expense
     val neutral = MaterialTheme.colorScheme.primary
     val grid = MaterialTheme.colorScheme.outlineVariant
     var selected by remember(points) { mutableIntStateOf(points.lastIndex) }
@@ -212,9 +206,8 @@ private fun BalancePlot(points: List<BalancePoint>, currency: String, title: Str
 private fun FlowBars(data: ExplorerDashboard, onSelect: (java.time.LocalDate) -> Unit) {
     val max = data.flow.maxOfOrNull { maxOf(it.income, it.expense) }?.coerceAtLeast(1) ?: 1
     var table by remember { mutableStateOf(false) }
-    val dark = androidx.compose.foundation.isSystemInDarkTheme()
-    val green = if (dark) IncomeGreenDark else IncomeGreenLight
-    val red = if (dark) ExpenseRedDark else ExpenseRedLight
+    val green = LumaThemeTokens.financeColors.income
+    val red = LumaThemeTokens.financeColors.expense
     Canvas(Modifier.fillMaxWidth().height(170.dp).pointerInput(data.flow) {
         detectTapGestures { offset ->
             if (data.flow.isNotEmpty()) onSelect(data.flow[((offset.x / size.width) * data.flow.size).toInt().coerceIn(data.flow.indices)].date)

@@ -33,6 +33,7 @@ class ExplorerAnalyticsTest {
         val history = listOf(row("2026-08-01", "INCOME", 1000)) + selected
         val data = calculateExplorerDashboard(selected, history, emptyList(), filter, "EUR", today)
         assertEquals(250L, data.expense)
+        assertEquals(-250L, data.net)
         assertEquals(-250L, data.points.last().balanceMinor)
         assertEquals(0L, data.points.first().balanceMinor)
         assertEquals(1000L, data.realPoints.first().balanceMinor)
@@ -48,6 +49,7 @@ class ExplorerAnalyticsTest {
         val prior = listOf(row("2026-08-02", "EXPENSE", 100))
         val data = calculateExplorerDashboard(rows, rows, prior, filter, "EUR", today)
         assertEquals(50L, data.categoryExpenses["food"])
+        assertEquals(50L, data.net)
         assertEquals(150L, data.difference)
         assertEquals("150.00", data.percentage.toString())
     }

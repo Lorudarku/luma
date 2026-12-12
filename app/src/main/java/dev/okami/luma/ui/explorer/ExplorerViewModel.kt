@@ -125,6 +125,35 @@ class ExplorerViewModel(private val repository: ExplorerRepository, categories: 
     /** Acota el contexto a una categoría; los demás criterios continúan activos. */
     fun category(id: String?) { apply(filter.value.copy(categoryIds = setOfNotNull(id), uncategorized = id == null, types = setOf(TransactionType.EXPENSE))) }
 
+    /**
+     * Acota la selección al intervalo representado por una barra de flujo.
+     *
+     * Entradas: panel de la moneda mostrada y fecha final de la barra elegida.
+     * Efectos: publica un filtro de rango personalizado en esa moneda, compartido por todas las pantallas.
+     * Pasos: 1) localiza la barra; 2) su inicio es el día siguiente a la barra anterior o, para la
+     * primera, el inicio del filtro actual; 3) aplica el rango sin periodo natural.
+     */
+    fun drillDownToInterval(dashboard: ExplorerDashboard, date: LocalDate) {
+        val current = filter.value
+        // 1-2. Las barras son cierres consecutivos: cada una cubre desde el cierre anterior.
+        val index = dashboard.flow.indexOfFirst { it.date == date }
+        val start = if (index > 0) dashboard.flow[index - 1].date.plusDays(1)
+        else current.start ?: dashboard.flow.firstOrNull()?.date ?: date
+        // 3. Un rango explícito deja de desplazarse como semana, mes o año.
+        apply(current.copy(start = start, end = date, currencies = setOf(dashboard.currency), period = null))
+    }
+
+    /**
+     * Acota la selección a los gastos de una categoría en una moneda.
+     *
+     * Entradas: moneda mostrada y categoría, o `null` para los gastos sin categoría.
+     * Efectos: conserva fechas y demás criterios, y publica el filtro resultante.
+     */
+    fun drillDownToCategory(currency: String, categoryId: String?) {
+        apply(filter.value.copy(currencies = setOf(currency), categoryIds = setOfNotNull(categoryId),
+            uncategorized = categoryId == null, types = setOf(TransactionType.EXPENSE)))
+    }
+
     /** Desplaza un rango completo manteniendo su longitud; rechaza todo avance al futuro. */
     fun shift(direction: Int) {
         val f = filter.value

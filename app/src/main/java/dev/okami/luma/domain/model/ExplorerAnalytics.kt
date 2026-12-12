@@ -8,7 +8,13 @@ import java.time.temporal.ChronoUnit
 data class AggregateRow(val day: String, val currencyCode: String, val type: String,
     val categoryId: String?, val amountMinor: Long, val count: Long)
 data class FlowPoint(val date: LocalDate, val income: Long, val expense: Long)
-data class ExplorerDashboard(val currency: String, val income: Long, val expense: Long,
+/**
+ * Cifras exactas de una moneda para el conjunto filtrado.
+ *
+ * [net] se calcula una sola vez con aritmética comprobada al construir el panel, de modo que la UI
+ * nunca repite la resta ni puede fallar por overflow durante la composición.
+ */
+data class ExplorerDashboard(val currency: String, val income: Long, val expense: Long, val net: Long,
     val count: Long, val points: List<BalancePoint>, val realPoints: List<BalancePoint>,
     val flow: List<FlowPoint>, val categoryExpenses: Map<String?, Long>, val previousNet: Long,
     val difference: Long, val percentage: BigDecimal?,
@@ -84,7 +90,7 @@ fun calculateExplorerDashboard(rows: List<AggregateRow>, history: List<Aggregate
     }
     val percentage = if (previousNet == 0L) null else BigDecimal.valueOf(difference).multiply(BigDecimal(100))
         .divide(BigDecimal.valueOf(previousNet).abs(), 2, RoundingMode.HALF_UP)
-    return ExplorerDashboard(currency, income, expense, selected.fold(0L) { total, row -> Math.addExact(total, row.count) },
+    return ExplorerDashboard(currency, income, expense, net, selected.fold(0L) { total, row -> Math.addExact(total, row.count) },
         points, realPoints, flow, categoryExpenses, previousNet, difference, percentage,
         categoryAmounts(selected.filter { LocalDate.parse(it.day) >= today.withDayOfMonth(1) }),
         categoryAmounts(selected.filter { LocalDate.parse(it.day) >= today.withDayOfYear(1) }),

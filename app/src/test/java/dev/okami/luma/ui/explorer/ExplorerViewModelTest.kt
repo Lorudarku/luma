@@ -53,6 +53,38 @@ class ExplorerViewModelTest {
         assertTrue(model.error.value)
     }
 
+    /** Tocar una barra acota a su intervalo exacto; la primera parte del inicio del filtro actual. */
+    @Test fun drillDownToIntervalUsesPreviousBarAsBoundary() = runTest {
+        val model = ExplorerViewModel(Queries(), Categories(), clock)
+        val flow = listOf(LocalDate.of(2026, 9, 2), LocalDate.of(2026, 9, 4)).map { FlowPoint(it, 0, 0) }
+        val dashboard = ExplorerDashboard("USD", 0, 0, 0, 0, emptyList(), emptyList(), flow, emptyMap(), 0, 0, null)
+        model.drillDownToInterval(dashboard, LocalDate.of(2026, 9, 4))
+        assertEquals(LocalDate.of(2026, 9, 3), model.filter.value.start)
+        assertEquals(LocalDate.of(2026, 9, 4), model.filter.value.end)
+        assertEquals(setOf("USD"), model.filter.value.currencies)
+        assertNull(model.filter.value.period)
+        model.apply(model.filter.value.copy(start = LocalDate.of(2026, 9, 1)))
+        model.drillDownToInterval(dashboard, LocalDate.of(2026, 9, 2))
+        assertEquals(LocalDate.of(2026, 9, 1), model.filter.value.start)
+        assertEquals(LocalDate.of(2026, 9, 2), model.filter.value.end)
+    }
+
+    /** Una categoría nula significa «sin categoría»; las fechas seleccionadas se conservan. */
+    @Test fun drillDownToCategoryKeepsDatesAndLimitsToExpenses() = runTest {
+        val model = ExplorerViewModel(Queries(), Categories(), clock)
+        val original = model.filter.value
+        model.drillDownToCategory("EUR", null)
+        val filter = model.filter.value
+        assertEquals(original.start, filter.start)
+        assertEquals(original.end, filter.end)
+        assertTrue(filter.uncategorized)
+        assertTrue(filter.categoryIds.isEmpty())
+        assertEquals(setOf(TransactionType.EXPENSE), filter.types)
+        model.drillDownToCategory("EUR", "food")
+        assertEquals(setOf("food"), model.filter.value.categoryIds)
+        assertFalse(model.filter.value.uncategorized)
+    }
+
     private class Queries : ExplorerRepository {
         val savedWrites = mutableListOf<SavedFilter>()
         var failRead = false

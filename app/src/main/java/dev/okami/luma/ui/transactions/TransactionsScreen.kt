@@ -3,7 +3,6 @@
 package dev.okami.luma.ui.transactions
 
 import android.content.res.Configuration
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
@@ -55,11 +54,8 @@ import dev.okami.luma.ui.common.CategorySelector
 import dev.okami.luma.ui.common.PastDatePickerField
 import dev.okami.luma.ui.common.formatDateDisplay
 import dev.okami.luma.ui.common.formatMoneyDisplay
-import dev.okami.luma.ui.theme.ExpenseRedDark
-import dev.okami.luma.ui.theme.ExpenseRedLight
-import dev.okami.luma.ui.theme.IncomeGreenDark
-import dev.okami.luma.ui.theme.IncomeGreenLight
 import dev.okami.luma.ui.theme.LumaTheme
+import dev.okami.luma.ui.theme.LumaThemeTokens
 import java.time.Instant
 
 /**
@@ -345,11 +341,8 @@ fun TransactionRow(
     onRecurrenceChange: (Boolean) -> Unit,
 ) {
     val isIncome = transaction.type == TransactionType.INCOME
-    val amountColor = if (isSystemInDarkTheme()) {
-        if (isIncome) IncomeGreenDark else ExpenseRedDark
-    } else {
-        if (isIncome) IncomeGreenLight else ExpenseRedLight
-    }
+    val financeColors = LumaThemeTokens.financeColors
+    val amountColor = if (isIncome) financeColors.income else financeColors.expense
     val signedAmount = if (isIncome) transaction.money.amountMinor else -transaction.money.amountMinor
     val typeLabel = stringResource(
         if (isIncome) R.string.income_singular else R.string.expense

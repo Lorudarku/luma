@@ -3,6 +3,7 @@ package dev.okami.luma.ui
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.NavigationBar
@@ -89,7 +90,9 @@ fun LumaApp(
         },
     ) { padding ->
         // Una única rama visible conserva ownership claro y evita navegación en composables hoja.
-        val modifier = Modifier.padding(padding)
+        // consumeWindowInsets evita que los Scaffold de cada pantalla vuelvan a sumar la barra de
+        // navegación del sistema que la NavigationBar inferior ya ocupa.
+        val modifier = Modifier.padding(padding).consumeWindowInsets(padding)
         Column(modifier.fillMaxSize().statusBarsPadding()) {
             if (securityContent != null) androidx.compose.material3.TextButton(onClick = { security = true }) {
                 Text(stringResource(R.string.explore_security))
