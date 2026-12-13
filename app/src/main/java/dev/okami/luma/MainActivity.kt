@@ -1,9 +1,11 @@
 package dev.okami.luma
 
 import android.app.KeyguardManager
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -11,10 +13,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.biometric.BiometricManager.Authenticators
 import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
@@ -32,6 +39,7 @@ import dev.okami.luma.ui.security.LockedScreen
 import dev.okami.luma.ui.security.SecurityScreen
 import dev.okami.luma.ui.security.SecurityViewModel
 import dev.okami.luma.ui.theme.LumaTheme
+import dev.okami.luma.ui.theme.ThemePreferenceStore
 import dev.okami.luma.ui.transactions.TransactionsViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +49,7 @@ import kotlinx.coroutines.withContext
 class MainActivity : FragmentActivity() {
     private val vault: VaultSessionManager by viewModels()
     private var authenticating = false
+    private val themePreference by lazy { ThemePreferenceStore(applicationContext) }
     private val exportDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) vault.document = uri to true
     }
@@ -53,20 +62,40 @@ class MainActivity : FragmentActivity() {
         if (result.resultCode == RESULT_OK && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) vault.authenticated()
     }
 
-    /** Protege la ventana antes de montar Compose; crea los ViewModels solo tras desbloquear. */
+    /**
+     * Protege la ventana antes de montar Compose; crea los ViewModels solo tras desbloquear.
+     *
+     * Pasos: 1) protege la ventana; 2) resuelve el tema elegido (o el del sistema) y ajusta el
+     * contraste de las barras del sistema; 3) compone el bloqueo o la sesión abierta.
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 1. Sin capturas ni superposiciones mientras hay datos financieros en pantalla.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (Build.VERSION.SDK_INT >= 31) window.setHideOverlayWindows(true)
         enableEdgeToEdge()
         setContent {
-            // El bloqueo debe desmontar también los secretos de Compose cuando la Activity está parada.
+            // 2. La elección explícita prevalece; sin ella, Luma sigue al sistema.
+            var darkOverride by remember { mutableStateOf(themePreference.readDarkTheme()) }
+            val darkTheme = darkOverride ?: isSystemInDarkTheme()
+            DisposableEffect(darkTheme) {
+                // Los iconos de las barras del sistema siguen al tema de la app, no solo al del sistema.
+                val style = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { darkTheme }
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                onDispose {}
+            }
+            val toggleTheme = {
+                val next = !darkTheme
+                darkOverride = next
+                themePreference.writeDarkTheme(next)
+            }
+            // 3. El bloqueo debe desmontar también los secretos de Compose cuando la Activity está parada.
             val status by vault.status.collectAsState()
-            LumaTheme {
+            LumaTheme(darkTheme = darkTheme) {
                 val session = vault.session
                 if (status == VaultStatus.OPEN && session != null) {
                     key(session) {
-                        SessionContent(session)
+                        SessionContent(session, darkTheme, toggleTheme)
                     }
                 } else LockedScreen(status, ::authenticate, onRecover = {
                     if (!vault.recovering) vault.beginRecovery()
@@ -79,13 +108,14 @@ class MainActivity : FragmentActivity() {
     /**
      * Monta la app desbloqueada con ViewModels ligados al propietario de la sesión.
      *
-     * Entrada: sesión abierta; al bloquear, su almacén de ViewModels se limpia con ella.
+     * Entradas: sesión abierta (al bloquear, su almacén de ViewModels se limpia con ella), tema
+     * aplicado y acción para alternarlo.
      * Efectos: compone la recuperación pendiente o la app completa con su pantalla de seguridad.
      * Pasos: 1) obtiene cada ViewModel con su factory; 2) si hay recuperación en curso solo muestra
      * esa pantalla; 3) en otro caso compone [LumaApp] con la seguridad accesible desde la cabecera.
      */
     @Composable
-    private fun SessionContent(session: VaultSession) {
+    private fun SessionContent(session: VaultSession, darkTheme: Boolean, onToggleTheme: () -> Unit) {
         // 1. Las factories reciben repositorios de esta sesión; nada queda en ámbito global.
         val container = session.container
         val transactions = ViewModelProvider(session, TransactionsViewModel.factory(
@@ -117,6 +147,7 @@ class MainActivity : FragmentActivity() {
         } else {
             // 3. Exportar, importar y borrar pasan siempre por la pantalla de seguridad.
             LumaApp(transactions, recurring, explorer, categories,
+                darkTheme = darkTheme, onToggleTheme = onToggleTheme,
                 securityContent = { onBack ->
                     SecurityScreen(
                         security,

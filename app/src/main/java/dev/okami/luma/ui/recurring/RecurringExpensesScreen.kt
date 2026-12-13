@@ -2,7 +2,12 @@
 
 package dev.okami.luma.ui.recurring
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,16 +22,18 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
@@ -36,6 +43,7 @@ import dev.okami.luma.domain.model.Category
 import dev.okami.luma.domain.model.RecurringExpense
 import dev.okami.luma.domain.validation.AmountInputError
 import dev.okami.luma.ui.common.CategorySelector
+import dev.okami.luma.ui.common.LumaCard
 import dev.okami.luma.ui.common.PastDatePickerField
 import dev.okami.luma.ui.common.formatMoneyDisplay
 import java.time.LocalDate
@@ -95,13 +103,18 @@ fun RecurringExpensesScreen(
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        topBar = { TopAppBar(title = { Text(stringResource(R.string.recurring_title)) }) },
+        // El título lo aporta la pestaña de Planificar; los márgenes de sistema, la app.
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
-            ExtendedFloatingActionButton(onClick = onAdd) { Text(stringResource(R.string.new_rule)) }
+            ExtendedFloatingActionButton(
+                onClick = onAdd,
+                icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
+                text = { Text(stringResource(R.string.new_rule)) },
+            )
         },
     ) { padding ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp).padding(top = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (state.error) {
@@ -118,7 +131,7 @@ fun RecurringExpensesScreen(
             when {
                 state.isLoading -> CircularProgressIndicator()
                 state.rules.isEmpty() -> Text(stringResource(R.string.recurring_empty))
-                else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 96.dp)) {
                     items(state.rules, key = RecurringExpense::id) { rule ->
                         RecurringRuleRow(
                             rule = rule,
@@ -165,7 +178,7 @@ fun RecurringExpensesScreen(
  * Resume una regla mensual y expone sus acciones seguras.
  *
  * Entradas: regla, categoría resuelta y callbacks.
- * Salida: tarjeta de gestión.
+ * Salida: tarjeta con el día del mes destacado, importe, categoría, estado y acciones.
  */
 @Composable
 private fun RecurringRuleRow(
@@ -174,25 +187,26 @@ private fun RecurringRuleRow(
     onEdit: () -> Unit,
     onDeactivate: () -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                rule.description ?: stringResource(R.string.monthly_expense),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Text(formatMoneyDisplay(-rule.money.amountMinor, rule.money.currencyCode))
-            Text(stringResource(R.string.monthly_day, rule.dayOfMonth), style = MaterialTheme.typography.bodySmall)
-            category?.let { Text("${it.emoji} ${it.name}", style = MaterialTheme.typography.bodySmall) }
-            Text(
-                stringResource(if (rule.active) R.string.active else R.string.inactive),
-                style = MaterialTheme.typography.labelMedium,
-            )
-            Row(modifier = Modifier.align(Alignment.End)) {
-                if (rule.active) {
-                    TextButton(onClick = onEdit) { Text(stringResource(R.string.edit)) }
-                    TextButton(onClick = onDeactivate) { Text(stringResource(R.string.deactivate)) }
-                }
+    LumaCard(modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(
+                Modifier.size(44.dp).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainer),
+                contentAlignment = Alignment.Center,
+            ) { Text(rule.dayOfMonth.toString(), style = MaterialTheme.typography.titleMedium) }
+            Column(Modifier.weight(1f)) {
+                Text(rule.description ?: stringResource(R.string.monthly_expense), style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    listOfNotNull(category?.let { "${it.emoji} ${it.name}" }, stringResource(R.string.monthly_day, rule.dayOfMonth),
+                        stringResource(if (rule.active) R.string.active else R.string.inactive)).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
+            Text(formatMoneyDisplay(-rule.money.amountMinor, rule.money.currencyCode), style = MaterialTheme.typography.titleSmall)
+        }
+        if (rule.active) Row(modifier = Modifier.align(Alignment.End)) {
+            TextButton(onClick = onEdit) { Text(stringResource(R.string.edit)) }
+            TextButton(onClick = onDeactivate) { Text(stringResource(R.string.deactivate)) }
         }
     }
 }

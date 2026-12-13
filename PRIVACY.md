@@ -1,6 +1,6 @@
 # Privacidad de Luma
 
-Luma registra los movimientos, cantidades, monedas, fechas, descripciones, categorías, reglas mensuales y filtros que introduces. Se usan para mostrar tus finanzas y generar mensualidades locales. Se almacenan cifrados en el espacio privado de la app.
+Luma registra los movimientos, cantidades, monedas, fechas, descripciones, categorías, reglas mensuales y filtros que introduces. Se usan para mostrar tus finanzas y generar mensualidades locales. Se almacenan cifrados en el espacio privado de la app. Aparte, y sin cifrar, se guarda únicamente si elegiste tema claro u oscuro, para aplicarlo también en la pantalla de bloqueo; no contiene datos financieros ni personales.
 
 No hay cuentas, publicidad, analítica, identificadores publicitarios, servidores propios ni permiso de Internet. Android realiza la autenticación: Luma no recibe tu PIN ni las plantillas biométricas.
 

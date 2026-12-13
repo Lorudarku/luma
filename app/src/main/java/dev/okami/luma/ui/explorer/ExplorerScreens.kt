@@ -2,23 +2,16 @@
 package dev.okami.luma.ui.explorer
 
 import android.content.res.Configuration
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -28,216 +21,238 @@ import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
 import dev.okami.luma.R
 import dev.okami.luma.domain.model.*
+import dev.okami.luma.ui.common.LumaCard
+import dev.okami.luma.ui.common.Trend
+import dev.okami.luma.ui.common.TrendPill
 import dev.okami.luma.ui.common.formatMoneyDisplay
+import dev.okami.luma.ui.common.formatPercentDisplay
+import dev.okami.luma.ui.common.formatSignedMoney
+import dev.okami.luma.ui.common.lumaCardColor
 import dev.okami.luma.ui.theme.LumaTheme
 import dev.okami.luma.ui.theme.LumaThemeTokens
-import dev.okami.luma.ui.transactions.TransactionRow
+import dev.okami.luma.ui.transactions.DayHeader
+import dev.okami.luma.ui.transactions.TransactionDetailSheet
+import dev.okami.luma.ui.transactions.TransactionListItem
 import dev.okami.luma.ui.transactions.TransactionsViewModel
-import java.math.BigDecimal
-import java.math.RoundingMode
+import dev.okami.luma.ui.transactions.groupItemShape
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import kotlin.math.abs
+import java.time.ZoneId
 
-/** Lista paginada reutilizada en movimientos y detalle: todas las acciones conservan confirmaciones. */
+/**
+ * Lista paginada reutilizada en movimientos y en el detalle de categoría, agrupada por día.
+ *
+ * Entradas: explorador (filtro y páginas), editor de movimientos y modificador.
+ * Salida: resumen de resultados por moneda, grupos por día y hoja de detalle al tocar una fila.
+ * Pasos: 1) resumen y estados de carga/error/vacío; 2) cada fila consulta a su vecina ya cargada
+ * (sin forzar cargas) para abrir o cerrar su grupo; 3) las acciones conservan sus confirmaciones.
+ */
 @Composable
 fun ExplorerMovements(explorer: ExplorerViewModel, editor: TransactionsViewModel, modifier: Modifier = Modifier) {
     val rows = explorer.pages.collectAsLazyPagingItems()
     val state by editor.uiState.collectAsStateWithLifecycle()
     val summary by explorer.summary.collectAsStateWithLifecycle()
-    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Solo el id vive en memoria: el movimiento se busca en la página cargada al mostrar la hoja.
+    var detailId by remember { mutableStateOf<String?>(null) }
+    val zone = remember { ZoneId.systemDefault() }
+    val activeRules = remember(state.recurringRules) { state.recurringRules.filter { it.active }.mapTo(mutableSetOf()) { it.id } }
+    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
+        // 1. Resumen exacto de todos los resultados, no solo de lo cargado.
         if (summary.error) item { Text(stringResource(R.string.explore_error), color = MaterialTheme.colorScheme.error) }
-        items(summary.dashboards, key = { it.currency }) { data -> TotalsCard(data) }
-        if (rows.loadState.refresh is LoadState.Loading) item { CircularProgressIndicator() }
+        items(summary.dashboards.size, key = { "summary-${summary.dashboards[it].currency}" }) { index ->
+            ResultsStrip(summary.dashboards[index], Modifier.padding(bottom = 8.dp))
+        }
+        if (rows.loadState.refresh is LoadState.Loading) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp)) }
         if (rows.loadState.refresh is LoadState.Error || rows.loadState.append is LoadState.Error) item {
             Text(stringResource(R.string.explore_error))
             TextButton(onClick = rows::retry) { Text(stringResource(R.string.explore_retry)) }
         }
-        if (rows.loadState.refresh is LoadState.NotLoading && rows.itemCount == 0) item { Text(stringResource(R.string.explore_no_results)) }
+        if (rows.loadState.refresh is LoadState.NotLoading && rows.itemCount == 0) item {
+            Text(stringResource(R.string.explore_no_results), style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 24.dp))
+        }
+        // 2. peek no dispara cargas: los vecinos solo deciden la forma del grupo.
         items(rows.itemCount, key = rows.itemKey { it.transaction.id }) { index ->
             rows[index]?.let { row ->
                 val transaction = row.transaction
-                Card(Modifier.fillMaxWidth()) {
-                    Box(Modifier.padding(horizontal = 12.dp)) {
-                        TransactionRow(transaction, row.runningBalance,
-                            state.categories.firstOrNull { it.id == transaction.categoryId },
-                            state.recurringRules.any { it.id == transaction.recurringExpenseId && it.active },
-                            onEdit = { editor.edit(transaction) }, onDelete = { editor.requestDelete(transaction.id) },
-                            onRecurrenceChange = { editor.requestRecurrenceChange(transaction, it) })
+                val day = transaction.occurredAt.atZone(zone).toLocalDate()
+                val previousDay = if (index > 0) rows.peek(index - 1)?.transaction?.occurredAt?.atZone(zone)?.toLocalDate() else null
+                val nextDay = if (index + 1 < rows.itemCount) rows.peek(index + 1)?.transaction?.occurredAt?.atZone(zone)?.toLocalDate() else null
+                Column {
+                    if (day != previousDay) DayHeader(day, explorer.today)
+                    Surface(shape = groupItemShape(day != previousDay, day != nextDay), color = lumaCardColor()) {
+                        TransactionListItem(transaction, state.categories.firstOrNull { it.id == transaction.categoryId },
+                            row.runningBalance, transaction.recurringExpenseId in activeRules, onClick = { detailId = transaction.id })
                     }
                 }
             }
         }
-        if (rows.loadState.append is LoadState.Loading) item { CircularProgressIndicator() }
+        if (rows.loadState.append is LoadState.Loading) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp)) }
+    }
+    // 3. Cada acción cierra la hoja antes de pasar por la confirmación del editor.
+    rows.itemSnapshotList.items.firstOrNull { it.transaction.id == detailId }?.transaction?.let { transaction ->
+        TransactionDetailSheet(transaction, state.categories.firstOrNull { it.id == transaction.categoryId },
+            transaction.recurringExpenseId in activeRules,
+            onDismiss = { detailId = null },
+            onEdit = { detailId = null; editor.edit(transaction) },
+            onDelete = { detailId = null; editor.requestDelete(transaction.id) },
+            onRecurrenceChange = { detailId = null; editor.requestRecurrenceChange(transaction, it) })
     }
 }
 
-/** Resumen de resultados exactos; la variación filtrada no se etiqueta como saldo de cuenta. */
+/**
+ * Franja con el número de resultados y su variación neta en una moneda.
+ *
+ * Entradas: panel de la moneda y modificador.
+ * Salida: tarjeta compacta; la variación filtrada no se etiqueta como saldo de cuenta.
+ */
 @Composable
-private fun TotalsCard(data: ExplorerDashboard) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(data.currency, style = MaterialTheme.typography.titleLarge)
-            Text(pluralStringResource(R.plurals.explore_results, if (data.count == 1L) 1 else 0, data.count))
-            Text("${stringResource(R.string.income)}: ${formatMoneyDisplay(data.income, data.currency)}")
-            Text("${stringResource(R.string.expenses)}: ${formatMoneyDisplay(data.expense, data.currency)}")
-            Text("${stringResource(R.string.explore_net)}: ${formatMoneyDisplay(data.net, data.currency)}", style = MaterialTheme.typography.titleMedium)
+private fun ResultsStrip(data: ExplorerDashboard, modifier: Modifier = Modifier) {
+    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(pluralStringResource(R.plurals.explore_results, if (data.count == 1L) 1 else 0, data.count),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            Text(formatSignedMoney(data.net, data.currency), style = MaterialTheme.typography.titleSmall)
         }
     }
 }
 
-/** Panel por moneda con saldo, flujos, categoría y comparación; cambios de periodo pasan al ViewModel. */
+/**
+ * Pantalla de análisis: escala, periodo, comparación, saldo, flujo y reparto por categoría.
+ *
+ * Entradas: explorador compartido, acción tras acotar (abre Movimientos), apertura de filtros y modificador.
+ * Salida: lista desplazable de tarjetas; tocar barras o categorías acota la selección común.
+ * Pasos: 1) escala y periodo; 2) moneda si hay varias; 3) tarjetas del panel elegido.
+ */
 @Composable
-fun ExplorerStatistics(explorer: ExplorerViewModel, onDrillDown: () -> Unit, modifier: Modifier = Modifier) {
+fun ExplorerStatistics(explorer: ExplorerViewModel, onDrillDown: () -> Unit, onOpenFilters: () -> Unit, modifier: Modifier = Modifier) {
     val summary by explorer.summary.collectAsStateWithLifecycle()
     val filter by explorer.filter.collectAsStateWithLifecycle()
     val categories by explorer.catalog.collectAsStateWithLifecycle()
     var currency by remember { mutableStateOf<String?>(null) }
     val selected = summary.dashboards.firstOrNull { it.currency == currency } ?: summary.dashboards.firstOrNull()
+    val uncategorized = stringResource(R.string.explore_uncategorized)
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { Text(stringResource(R.string.statistics_title), style = MaterialTheme.typography.headlineMedium) }
-        item { FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            summary.dashboards.forEach { data -> FilterChip(data == selected, { currency = data.currency }, label = { Text(data.currency) }) }
-        } }
-        if (summary.loading) item { CircularProgressIndicator() }
-        if (summary.error) item { Text(stringResource(R.string.explore_error)) }
-        if (!summary.loading && selected == null) item { Text(stringResource(R.string.explore_no_results)) }
+        // 1. La escala cambia la longitud del periodo; la cabecera lo desplaza.
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.analysis_title), style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.padding(top = 16.dp).semantics { heading() })
+                ScaleSelector(filter, explorer::selectScale)
+                PeriodHeader(explorer, onOpenFilters)
+                ActiveFilterChips(explorer)
+            }
+        }
+        // 2. Nunca se mezclan monedas: se elige cuál mostrar.
+        if (summary.dashboards.size > 1) item {
+            CurrencySelector(summary.dashboards.map { it.currency }, selected?.currency) { currency = it }
+        }
+        if (summary.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+        if (summary.error) item { Text(stringResource(R.string.explore_error), color = MaterialTheme.colorScheme.error) }
+        if (!summary.loading && selected == null) item {
+            Text(stringResource(R.string.explore_no_results), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        // 3. Tarjetas del panel.
         if (selected != null) {
-            item { TotalsCard(selected) }
-            item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = { explorer.shift(-1) }) { Text(stringResource(R.string.previous_period)) }
-                TextButton(onClick = { explorer.shift(1) }, enabled = shiftedRange(filter, 1, explorer.today).first <= explorer.today) { Text(stringResource(R.string.next_period)) }
-            } }
-            if (filter.isSelection) item { BalancePlot(selected.points, selected.currency, stringResource(R.string.explore_selection_curve), explorer::shift) }
-            item {
-                BalancePlot(selected.realPoints, selected.currency, stringResource(R.string.explore_real_balance), explorer::shift)
-                Text(stringResource(R.string.explore_balance_hint), style = MaterialTheme.typography.bodySmall)
+            item { PeriodBalanceCard(selected) }
+            if (filter.isSelection) item {
+                BalanceChartCard(selected.points, selected.currency, stringResource(R.string.explore_selection_curve), null, explorer::shift)
             }
             item {
-                Text("${stringResource(R.string.income)} / ${stringResource(R.string.expenses)}", style = MaterialTheme.typography.titleLarge)
-                FlowBars(selected, onSelect = { date ->
+                BalanceChartCard(selected.realPoints, selected.currency, stringResource(R.string.explore_real_balance),
+                    stringResource(R.string.explore_balance_hint), explorer::shift)
+            }
+            item {
+                FlowBarsCard(selected) { date ->
                     explorer.drillDownToInterval(selected, date)
                     onDrillDown()
-                })
+                }
             }
-            item { Text(stringResource(R.string.explore_category_spending), style = MaterialTheme.typography.titleLarge) }
-            items(selected.categoryExpenses.entries.sortedByDescending { it.value }) { (id, amount) ->
-                val category = categories.firstOrNull { it.id == id }
-                val label = category?.let { "${it.emoji} ${it.name}" } ?: stringResource(R.string.explore_uncategorized)
-                Card(onClick = {
+            item {
+                CategoryDonutCard(selected, labelOf = { id ->
+                    categories.firstOrNull { it.id == id }?.let { "${it.emoji} ${it.name}" } ?: uncategorized
+                }) { id ->
                     explorer.drillDownToCategory(selected.currency, id)
                     onDrillDown()
-                }) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text(label)
-                        Text(formatMoneyDisplay(amount, selected.currency))
-                        val percent = selected.categoryPercentages.getValue(id)
-                        Text("$percent %")
-                        LinearProgressIndicator(progress = { percent.divide(BigDecimal(100)).toFloat() }, modifier = Modifier.fillMaxWidth())
-                    }
                 }
             }
-            item { Card {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.explore_comparison), style = MaterialTheme.typography.titleMedium)
-                    Text("Δ ${formatMoneyDisplay(selected.difference, selected.currency)}")
-                    Text(selected.percentage?.let { "$it %" } ?: stringResource(R.string.explore_no_percentage))
-                }
-            } }
         }
     }
 }
 
-/** Dibuja ejes exactos, puntos seleccionables y gesto horizontal; Float se limita a coordenadas. */
+/**
+ * Botones segmentados Semana · Mes · Año · Todo para la escala del periodo.
+ *
+ * Entradas: filtro vigente (para marcar la escala) y acción de cambio.
+ * Salida: fila accesible; un rango personalizado no marca ninguna opción.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BalancePlot(points: List<BalancePoint>, currency: String, title: String, onShift: (Int) -> Unit) {
-    if (points.isEmpty()) return
-    val low = points.minOf { it.balanceMinor }
-    val high = points.maxOf { it.balanceMinor }
-    val range = BigDecimal.valueOf(high).subtract(BigDecimal.valueOf(low))
-    val green = LumaThemeTokens.financeColors.income
-    val red = LumaThemeTokens.financeColors.expense
-    val neutral = MaterialTheme.colorScheme.primary
-    val grid = MaterialTheme.colorScheme.outlineVariant
-    var selected by remember(points) { mutableIntStateOf(points.lastIndex) }
-    var table by remember { mutableStateOf(false) }
-    Card {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text("${points[selected].date.format(DateTimeFormatter.ofPattern("dd/MM/uuuu"))} · ${formatMoneyDisplay(points[selected].balanceMinor, currency)}")
-            Row(Modifier.height(210.dp)) {
-                Column(Modifier.fillMaxHeight().widthIn(max = 130.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                    repeat(5) { index ->
-                        val tick = BigDecimal.valueOf(high).subtract(range.multiply(BigDecimal(index)).divide(BigDecimal(4), 0, RoundingMode.HALF_UP)).longValueExact()
-                        Text(formatMoneyDisplay(tick, currency), style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-                Canvas(Modifier.weight(1f).fillMaxHeight().padding(8.dp)
-                    .semantics { contentDescription = title }
-                    .pointerInput(points) { detectTapGestures { offset -> selected = ((offset.x / size.width) * points.lastIndex).toInt().coerceIn(points.indices) } }
-                    .pointerInput(points) {
-                        var drag = 0f
-                        detectHorizontalDragGestures(onDragStart = { drag = 0f }, onDragCancel = { drag = 0f },
-                            onDragEnd = { if (abs(drag) > 56.dp.toPx()) onShift(if (drag < 0) 1 else -1) }) { change, amount -> change.consume(); drag += amount }
-                    }) {
-                    repeat(5) { index -> val y = size.height * index / 4; drawLine(grid, Offset(0f, y), Offset(size.width, y), 1.dp.toPx()) }
-                    if (low < 0 && high > 0) {
-                        val zeroY = BigDecimal.valueOf(high).divide(range, 12, RoundingMode.HALF_UP).toFloat() * size.height
-                        drawLine(neutral, Offset(0f, zeroY), Offset(size.width, zeroY), 1.5.dp.toPx())
-                    }
-                    val coordinates = points.mapIndexed { index, point ->
-                        val fraction = if (range.signum() == 0) 0.5f else BigDecimal.valueOf(point.balanceMinor).subtract(BigDecimal.valueOf(low)).divide(range, 12, RoundingMode.HALF_UP).toFloat()
-                        Offset(size.width * index / points.lastIndex.coerceAtLeast(1), size.height * (1f - fraction))
-                    }
-                    coordinates.zipWithNext().forEachIndexed { index, (a, b) ->
-                        val color = when { points[index + 1].balanceMinor > points[index].balanceMinor -> green; points[index + 1].balanceMinor < points[index].balanceMinor -> red; else -> neutral }
-                        drawLine(color, a, b, 2.dp.toPx(), StrokeCap.Round)
-                    }
-                    drawCircle(neutral, 4.dp.toPx(), coordinates[selected])
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(points.first().date.format(DateTimeFormatter.ofPattern("dd/MM/uuuu")), style = MaterialTheme.typography.labelSmall)
-                Text(points.last().date.format(DateTimeFormatter.ofPattern("dd/MM/uuuu")), style = MaterialTheme.typography.labelSmall)
-            }
-            Text(stringResource(R.string.explore_legend), style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { table = !table }) { Text(stringResource(R.string.explore_points)) }
-            if (table) points.forEach { Text("${it.date.format(DateTimeFormatter.ofPattern("dd/MM/uuuu"))} · ${formatMoneyDisplay(it.balanceMinor, currency)}") }
+fun ScaleSelector(filter: TransactionFilter, onSelect: (StatisticsPeriod?) -> Unit, modifier: Modifier = Modifier) {
+    val options = listOf(StatisticsPeriod.WEEK to R.string.explore_week, StatisticsPeriod.MONTH to R.string.explore_month,
+        StatisticsPeriod.YEAR to R.string.explore_year, null to R.string.analysis_all)
+    SingleChoiceSegmentedButtonRow(modifier.fillMaxWidth()) {
+        options.forEachIndexed { index, (period, label) ->
+            val isSelected = if (period == null) filter.start == null else filter.start != null && filter.period == period
+            SegmentedButton(selected = isSelected, onClick = { onSelect(period) },
+                shape = SegmentedButtonDefaults.itemShape(index, options.size)) { Text(stringResource(label)) }
         }
     }
 }
 
-/** Barras accesibles por intervalo; tocar abre la lista exacta que compone ese intervalo. */
+/**
+ * Chips para elegir la moneda mostrada cuando hay movimientos en varias.
+ *
+ * Entradas: monedas disponibles, la elegida y acción de cambio.
+ */
 @Composable
-private fun FlowBars(data: ExplorerDashboard, onSelect: (LocalDate) -> Unit) {
-    val max = data.flow.maxOfOrNull { maxOf(it.income, it.expense) }?.coerceAtLeast(1) ?: 1
-    var table by remember { mutableStateOf(false) }
-    val green = LumaThemeTokens.financeColors.income
-    val red = LumaThemeTokens.financeColors.expense
-    Canvas(Modifier.fillMaxWidth().height(170.dp).pointerInput(data.flow) {
-        detectTapGestures { offset ->
-            if (data.flow.isNotEmpty()) onSelect(data.flow[((offset.x / size.width) * data.flow.size).toInt().coerceIn(data.flow.indices)].date)
-        }
-    }) {
-        val width = size.width / data.flow.size.coerceAtLeast(1)
-        data.flow.forEachIndexed { index, point ->
-            listOf(point.income to green, point.expense to red).forEachIndexed { side, (amount, color) ->
-                val height = BigDecimal.valueOf(amount).divide(BigDecimal.valueOf(max), 12, RoundingMode.HALF_UP).toFloat() * size.height
-                drawRect(color, Offset(index * width + side * width / 2, size.height - height), Size(width * 0.4f, height))
-            }
+fun CurrencySelector(currencies: List<String>, selected: String?, onSelect: (String) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        currencies.forEach { code -> FilterChip(code == selected, { onSelect(code) }, label = { Text(code) }) }
+    }
+}
+
+/**
+ * Balance del periodo frente al anterior, con ingresos, gastos y número de movimientos.
+ *
+ * Entrada: panel de una moneda.
+ * Salida: tarjeta con la cifra principal y la variación en una píldora con flecha.
+ */
+@Composable
+private fun PeriodBalanceCard(data: ExplorerDashboard) {
+    val finance = LumaThemeTokens.financeColors
+    LumaCard(Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.analysis_balance_title), style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(formatSignedMoney(data.net, data.currency), style = MaterialTheme.typography.headlineMedium)
+        ComparisonPill(data)
+        HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            LabeledAmount(stringResource(R.string.income), formatMoneyDisplay(data.income, data.currency), finance.income)
+            LabeledAmount(stringResource(R.string.expenses), formatMoneyDisplay(data.expense, data.currency), MaterialTheme.colorScheme.onSurface)
+            LabeledAmount(stringResource(R.string.movements), data.count.toString(), MaterialTheme.colorScheme.onSurface)
         }
     }
-    Text("0 — ${formatMoneyDisplay(max, data.currency)}", style = MaterialTheme.typography.labelSmall)
-    if (data.flow.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(data.flow.first().date.format(DateTimeFormatter.ofPattern("dd/MM/uuuu")), style = MaterialTheme.typography.labelSmall)
-        Text(data.flow.last().date.format(DateTimeFormatter.ofPattern("dd/MM/uuuu")), style = MaterialTheme.typography.labelSmall)
-    }
-    Text(stringResource(R.string.explore_flow_legend), style = MaterialTheme.typography.bodySmall)
-    TextButton(onClick = { table = !table }) { Text(stringResource(R.string.explore_points)) }
-    if (table) data.flow.forEach { point ->
-        TextButton(onClick = { onSelect(point.date) }) {
-            Text("${point.date.format(DateTimeFormatter.ofPattern("dd/MM/uuuu"))}: +${formatMoneyDisplay(point.income, data.currency)} / −${formatMoneyDisplay(point.expense, data.currency)}")
-        }
+}
+
+/**
+ * Píldora con la diferencia frente al periodo anterior; sin porcentaje si el anterior es cero.
+ *
+ * Entrada: panel con diferencia y porcentaje exactos.
+ */
+@Composable
+fun ComparisonPill(data: ExplorerDashboard) {
+    val trend = when { data.difference > 0 -> Trend.UP; data.difference < 0 -> Trend.DOWN; else -> Trend.FLAT }
+    val change = data.percentage?.let { "${formatPercentDisplay(it.abs())} · ${formatSignedMoney(data.difference, data.currency)}" }
+        ?: formatSignedMoney(data.difference, data.currency)
+    TrendPill(stringResource(R.string.home_vs_previous, change), trend)
+}
+
+/** Etiqueta pequeña sobre un valor destacado. */
+@Composable
+private fun LabeledAmount(label: String, value: String, color: Color) {
+    Column {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.titleSmall, color = color)
     }
 }
 
@@ -246,10 +261,10 @@ private fun FlowBars(data: ExplorerDashboard, onSelect: (LocalDate) -> Unit) {
 @Preview(name = "Gráfica estrecha", widthDp = 320, fontScale = 1.5f)
 @Preview(name = "Gráfica oscura", widthDp = 360, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
-private fun BalancePlotPreview() {
+private fun BalanceChartPreview() {
     LumaTheme {
-        BalancePlot(listOf(BalancePoint(LocalDate.of(2026, 9, 1), -120_000),
+        BalanceChartCard(listOf(BalancePoint(LocalDate.of(2026, 9, 1), -120_000),
             BalancePoint(LocalDate.of(2026, 9, 2), 240_000),
-            BalancePoint(LocalDate.of(2026, 9, 3), 180_000)), "EUR", "Saldo ficticio", {})
+            BalancePoint(LocalDate.of(2026, 9, 3), 180_000)), "EUR", "Saldo ficticio", null, {})
     }
 }

@@ -5,6 +5,7 @@ package dev.okami.luma.ui.categories
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +17,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -26,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -136,24 +140,30 @@ fun CategoriesScreen(
     val selectedCategory = state.categories.firstOrNull { it.id == state.selectedCategoryId }
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        // En el resumen el título lo aporta la pestaña; el detalle muestra la categoría y «volver».
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            TopAppBar(
-                title = { Text(selectedCategory?.name ?: stringResource(R.string.categories_title)) },
+            if (selectedCategory != null) TopAppBar(
+                title = { Text("${selectedCategory.emoji} ${selectedCategory.name}") },
                 navigationIcon = {
-                    if (selectedCategory != null) {
-                        TextButton(onClick = onCloseDetails) { Text(stringResource(R.string.back_to_categories)) }
+                    IconButton(onClick = onCloseDetails) {
+                        Icon(painterResource(R.drawable.ic_chevron_left), contentDescription = stringResource(R.string.back_to_categories))
                     }
                 },
             )
         },
         floatingActionButton = {
             if (selectedCategory == null) {
-                ExtendedFloatingActionButton(onClick = onAdd) { Text(stringResource(R.string.new_category)) }
+                ExtendedFloatingActionButton(
+                    onClick = onAdd,
+                    icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
+                    text = { Text(stringResource(R.string.new_category)) },
+                )
             }
         },
     ) { padding ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp).padding(top = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (state.error) CategoryErrorCard(onDismissError)

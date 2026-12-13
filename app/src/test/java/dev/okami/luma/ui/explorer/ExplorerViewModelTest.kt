@@ -69,6 +69,28 @@ class ExplorerViewModelTest {
         assertEquals(LocalDate.of(2026, 9, 2), model.filter.value.end)
     }
 
+    /** Cambiar de escala parte del final visible, no supera hoy y conserva los demás criterios. */
+    @Test fun selectScaleAnchorsOnVisibleEndAndKeepsCriteria() = runTest {
+        val model = ExplorerViewModel(Queries(), Categories(), clock)
+        model.apply(model.filter.value.copy(types = setOf(TransactionType.EXPENSE)))
+        model.selectScale(StatisticsPeriod.WEEK)
+        assertEquals(LocalDate.of(2026, 8, 31), model.filter.value.start)
+        assertEquals(LocalDate.of(2026, 9, 5), model.filter.value.end)
+        assertEquals(StatisticsPeriod.WEEK, model.filter.value.period)
+        model.shift(-1); model.shift(-1)
+        model.selectScale(StatisticsPeriod.MONTH)
+        assertEquals(LocalDate.of(2026, 8, 1), model.filter.value.start)
+        assertEquals(LocalDate.of(2026, 8, 31), model.filter.value.end)
+        model.selectScale(StatisticsPeriod.YEAR)
+        assertEquals(LocalDate.of(2026, 1, 1), model.filter.value.start)
+        assertEquals(LocalDate.of(2026, 9, 5), model.filter.value.end)
+        model.selectScale(null)
+        assertNull(model.filter.value.start)
+        assertEquals(LocalDate.of(2026, 9, 5), model.filter.value.end)
+        assertNull(model.filter.value.period)
+        assertEquals(setOf(TransactionType.EXPENSE), model.filter.value.types)
+    }
+
     /** Una categoría nula significa «sin categoría»; las fechas seleccionadas se conservan. */
     @Test fun drillDownToCategoryKeepsDatesAndLimitsToExpenses() = runTest {
         val model = ExplorerViewModel(Queries(), Categories(), clock)

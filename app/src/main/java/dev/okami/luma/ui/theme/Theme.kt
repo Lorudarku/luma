@@ -13,41 +13,97 @@ import androidx.compose.ui.graphics.Color
 
 private val DarkColorScheme = darkColorScheme(
     primary = GoldPrimaryDark,
+    onPrimary = GoldOnPrimaryDark,
+    primaryContainer = GoldPrimaryContainerDark,
+    onPrimaryContainer = GoldOnPrimaryContainerDark,
     secondary = GoldSecondaryDark,
+    secondaryContainer = GoldSecondaryContainerDark,
+    onSecondaryContainer = GoldOnSecondaryContainerDark,
     tertiary = GoldTertiaryDark,
     error = ExpenseRedDark,
+    errorContainer = ExpenseRedContainerDark,
     background = WarmBackgroundDark,
-    surface = WarmSurfaceDark,
+    onBackground = InkDark,
+    surface = WarmBackgroundDark,
+    onSurface = InkDark,
     surfaceVariant = WarmSurfaceVariantDark,
+    onSurfaceVariant = InkVariantDark,
+    surfaceContainerLowest = WarmSurfaceLowestDark,
+    surfaceContainerLow = WarmSurfaceLowDark,
+    surfaceContainer = WarmSurfaceContainerDark,
+    surfaceContainerHigh = WarmSurfaceHighDark,
+    surfaceContainerHighest = WarmSurfaceHighestDark,
+    outline = OutlineDark,
+    outlineVariant = OutlineVariantDark,
 )
 
 private val LightColorScheme = lightColorScheme(
     primary = GoldPrimaryLight,
+    onPrimary = GoldOnPrimaryLight,
+    primaryContainer = GoldPrimaryContainerLight,
+    onPrimaryContainer = GoldOnPrimaryContainerLight,
     secondary = GoldSecondaryLight,
+    secondaryContainer = GoldSecondaryContainerLight,
+    onSecondaryContainer = GoldOnSecondaryContainerLight,
     tertiary = GoldTertiaryLight,
     error = ExpenseRedLight,
+    errorContainer = ExpenseRedContainerLight,
     background = WarmBackgroundLight,
-    surface = WarmSurfaceLight,
+    onBackground = InkLight,
+    surface = WarmBackgroundLight,
+    onSurface = InkLight,
     surfaceVariant = WarmSurfaceVariantLight,
+    onSurfaceVariant = InkVariantLight,
+    surfaceContainerLowest = WarmSurfaceLowestLight,
+    surfaceContainerLow = WarmSurfaceLowLight,
+    surfaceContainer = WarmSurfaceContainerLight,
+    surfaceContainerHigh = WarmSurfaceHighLight,
+    surfaceContainerHighest = WarmSurfaceHighestLight,
+    outline = OutlineLight,
+    outlineVariant = OutlineVariantLight,
 )
 
 /**
- * Colores semánticos de importes que Material 3 no modela: ingreso y gasto.
+ * Colores semánticos que Material 3 no modela: importes y series de gráficas.
  *
  * Se resuelven desde [LumaTheme] para que sigan el tema aplicado, no solo la preferencia del sistema.
+ * [chartSeries] asigna colores por posición; [chartRest] agrupa el resto de categorías.
  */
 @Immutable
-data class FinanceColors(val income: Color, val expense: Color)
+data class FinanceColors(
+    val income: Color,
+    val expense: Color,
+    val incomeContainer: Color,
+    val expenseContainer: Color,
+    val chartSeries: List<Color>,
+    val chartRest: Color,
+) {
+    /**
+     * Devuelve el color de una serie por su posición, repitiendo la paleta si hace falta.
+     *
+     * Entrada: índice no negativo de la serie.
+     * Salida: color estable para ese índice.
+     */
+    fun series(index: Int): Color = chartSeries[index.mod(chartSeries.size)]
+}
 
-private val LightFinanceColors = FinanceColors(income = IncomeGreenLight, expense = ExpenseRedLight)
-private val DarkFinanceColors = FinanceColors(income = IncomeGreenDark, expense = ExpenseRedDark)
+private val LightFinanceColors = FinanceColors(
+    income = IncomeGreenLight, expense = ExpenseRedLight,
+    incomeContainer = IncomeGreenContainerLight, expenseContainer = ExpenseRedContainerLight,
+    chartSeries = ChartSeriesLight, chartRest = ChartRestLight,
+)
+private val DarkFinanceColors = FinanceColors(
+    income = IncomeGreenDark, expense = ExpenseRedDark,
+    incomeContainer = IncomeGreenContainerDark, expenseContainer = ExpenseRedContainerDark,
+    chartSeries = ChartSeriesDark, chartRest = ChartRestDark,
+)
 
 private val LocalFinanceColors = staticCompositionLocalOf { LightFinanceColors }
 
 /** Acceso a los tokens propios de Luma, análogo a [MaterialTheme]. */
 object LumaThemeTokens {
     /**
-     * Devuelve los colores de ingreso y gasto del [LumaTheme] más cercano.
+     * Devuelve los colores de importes y gráficas del [LumaTheme] más cercano.
      *
      * Salida: paleta clara u oscura según el `darkTheme` con el que se aplicó el tema.
      */
@@ -58,12 +114,12 @@ object LumaThemeTokens {
 }
 
 /**
- * Aplica el sistema visual dorado estable de Luma en tema claro u oscuro.
+ * Aplica el sistema visual dorado de Luma en tema claro u oscuro.
  *
- * Entradas: preferencia de tema oscuro y contenido hijo.
+ * Entradas: si debe usarse el tema oscuro (por defecto, la preferencia del sistema) y contenido hijo.
  * Salida: contenido envuelto en [MaterialTheme] y con [FinanceColors] disponibles.
  * Pasos: elige la paleta dorada oscura/clara, publica los colores financieros y después
- * tipografía, colores y contenido.
+ * tipografía, formas, colores y contenido.
  */
 @Composable
 fun LumaTheme(
@@ -72,7 +128,6 @@ fun LumaTheme(
 ) {
     // 1. Una paleta propia evita que los colores dinámicos sustituyan el dorado por azul.
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
-
     val financeColors = if (darkTheme) DarkFinanceColors else LightFinanceColors
 
     // 2. Los tokens propios y MaterialTheme se publican juntos para que siempre coincidan.

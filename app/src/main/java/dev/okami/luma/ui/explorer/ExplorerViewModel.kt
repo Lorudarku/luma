@@ -184,6 +184,25 @@ class ExplorerViewModel(private val repository: ExplorerRepository, categories: 
         filterBeforeCategoryFocus = null
     }
 
+    /**
+     * Cambia la escala del periodo (semana, mes, año o todo el histórico) sin perder el contexto.
+     *
+     * Entrada: escala natural, o `null` para todo el histórico hasta hoy.
+     * Efectos: publica un rango que contiene el final de la selección actual (o hoy) y conserva
+     * los demás criterios; nunca termina después de hoy.
+     */
+    fun selectScale(period: StatisticsPeriod?) {
+        val current = filter.value
+        if (period == null) {
+            apply(current.copy(start = null, end = today, period = null))
+            return
+        }
+        // El ancla es el final visible para que «mes» tras ver una semana muestre ese mismo mes.
+        val anchor = (current.end ?: today).coerceAtMost(today)
+        val (start, end) = periodRange(period, anchor)
+        apply(current.copy(start = start, end = end.coerceAtMost(today), period = period))
+    }
+
     /** Desplaza un rango completo manteniendo su longitud; rechaza todo avance al futuro. */
     fun shift(direction: Int) {
         val f = filter.value

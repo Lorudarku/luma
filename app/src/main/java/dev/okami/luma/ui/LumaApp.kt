@@ -13,11 +13,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -25,14 +27,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import dev.okami.luma.R
 import dev.okami.luma.ui.categories.CategoriesRoute
 import dev.okami.luma.ui.categories.CategoriesViewModel
+import dev.okami.luma.ui.explorer.ActiveFilterChips
 import dev.okami.luma.ui.explorer.ExplorerCategoriesContent
 import dev.okami.luma.ui.explorer.ExplorerMovements
 import dev.okami.luma.ui.explorer.ExplorerStatistics
 import dev.okami.luma.ui.explorer.ExplorerViewModel
-import dev.okami.luma.ui.explorer.FilterBar
+import dev.okami.luma.ui.explorer.FilterSheet
+import dev.okami.luma.ui.explorer.PeriodHeader
+import dev.okami.luma.ui.home.HomeActions
+import dev.okami.luma.ui.home.HomeScreen
 import dev.okami.luma.ui.recurring.RecurringExpensesRoute
 import dev.okami.luma.ui.recurring.RecurringExpensesViewModel
 import dev.okami.luma.ui.transactions.TransactionsRoute
@@ -43,17 +52,20 @@ private enum class AppDestination(
     @param:StringRes val contentDescriptionRes: Int,
     @param:DrawableRes val iconRes: Int,
 ) {
+    HOME(R.string.nav_home, R.string.nav_home_icon, R.drawable.ic_nav_home),
     TRANSACTIONS(R.string.nav_transactions, R.string.nav_transactions_icon, R.drawable.ic_nav_transactions),
-    RECURRING(R.string.nav_recurring, R.string.nav_recurring_icon, R.drawable.ic_nav_recurring),
-    STATISTICS(R.string.nav_statistics, R.string.nav_statistics_icon, R.drawable.ic_nav_statistics),
-    CATEGORIES(R.string.nav_categories, R.string.nav_categories_icon, R.drawable.ic_nav_categories),
+    ANALYSIS(R.string.nav_analysis, R.string.nav_analysis_icon, R.drawable.ic_nav_statistics),
+    PLANNING(R.string.nav_planning, R.string.nav_planning_icon, R.drawable.ic_nav_recurring),
 }
 
 /**
  * Organiza las cuatro superficies principales sin incorporar un framework de navegación.
  *
- * Entradas: ViewModels retenidos por la Activity.
- * Salida: Scaffold raíz con destino restaurable y barra inferior accesible.
+ * Entradas: ViewModels retenidos por la sesión, tema aplicado y su alternancia, y pantalla de
+ * seguridad opcional.
+ * Salida: Scaffold raíz con destino restaurable, barra inferior accesible y hoja de filtros común.
+ * Pasos: 1) la seguridad, si está abierta, ocupa toda la pantalla; 2) cada destino recibe el periodo
+ * compartido y la apertura de filtros; 3) la hoja de filtros se compone una sola vez.
  */
 @Composable
 fun LumaApp(
@@ -61,9 +73,12 @@ fun LumaApp(
     recurringExpensesViewModel: RecurringExpensesViewModel,
     explorer: ExplorerViewModel,
     categoriesViewModel: CategoriesViewModel,
+    darkTheme: Boolean = false,
+    onToggleTheme: () -> Unit = {},
     securityContent: (@Composable (() -> Unit) -> Unit)? = null,
     showSecurityInitially: Boolean = false,
 ) {
+    // 1. Seguridad y copias se muestran a pantalla completa, con atrás para volver.
     var security by remember { mutableStateOf(showSecurityInitially) }
     BackHandler(security) { security = false }
     if (security && securityContent != null) {
@@ -71,9 +86,13 @@ fun LumaApp(
         return
     }
     var destinationName by rememberSaveable {
-        mutableStateOf(AppDestination.TRANSACTIONS.name)
+        mutableStateOf(AppDestination.HOME.name)
     }
     val destination = AppDestination.valueOf(destinationName)
+    val navigate = { target: AppDestination -> destinationName = target.name }
+    // Los borradores de filtros no se guardan en SavedState: solo si la hoja está abierta.
+    var showFilters by remember { mutableStateOf(false) }
+    val openFilters = { showFilters = true }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -82,7 +101,7 @@ fun LumaApp(
                 AppDestination.entries.forEach { item ->
                     NavigationBarItem(
                         selected = item == destination,
-                        onClick = { destinationName = item.name },
+                        onClick = { navigate(item) },
                         icon = {
                             Icon(
                                 painter = painterResource(item.iconRes),
@@ -95,35 +114,87 @@ fun LumaApp(
             }
         },
     ) { padding ->
-        // Una única rama visible conserva ownership claro y evita navegación en composables hoja.
+        // 2. Una única rama visible conserva ownership claro y evita navegación en composables hoja.
         // consumeWindowInsets evita que los Scaffold de cada pantalla vuelvan a sumar la barra de
         // navegación del sistema que la NavigationBar inferior ya ocupa.
         val modifier = Modifier.padding(padding).consumeWindowInsets(padding)
         Column(modifier.fillMaxSize().statusBarsPadding()) {
-            if (securityContent != null) TextButton(onClick = { security = true }) {
-                Text(stringResource(R.string.explore_security))
-            }
-            if (destination != AppDestination.RECURRING) FilterBar(explorer)
             when (destination) {
+                AppDestination.HOME -> {
+                    HomeScreen(
+                        explorer, transactionsViewModel, recurringExpensesViewModel, darkTheme,
+                        HomeActions(
+                            onToggleTheme = onToggleTheme,
+                            onOpenSecurity = securityContent?.let { { security = true } },
+                            onOpenFilters = openFilters,
+                            onOpenTransactions = { navigate(AppDestination.TRANSACTIONS) },
+                            onOpenAnalysis = { navigate(AppDestination.ANALYSIS) },
+                        ),
+                        Modifier.weight(1f),
+                    )
+                    TransactionsRoute(transactionsViewModel, dialogsOnly = true)
+                }
                 AppDestination.TRANSACTIONS -> TransactionsRoute(
                     transactionsViewModel,
                     Modifier.weight(1f),
+                    headerContent = {
+                        PeriodHeader(explorer, openFilters)
+                        ActiveFilterChips(explorer)
+                    },
                     listContent = { ExplorerMovements(explorer, transactionsViewModel) },
                 )
-                AppDestination.RECURRING -> RecurringExpensesRoute(recurringExpensesViewModel, Modifier.weight(1f))
-                AppDestination.STATISTICS -> ExplorerStatistics(explorer,
-                    onDrillDown = { destinationName = AppDestination.TRANSACTIONS.name }, Modifier.weight(1f))
-                AppDestination.CATEGORIES -> CategoriesRoute(
-                    categoriesViewModel,
-                    Modifier.weight(1f),
-                    onCategoryOpened = explorer::focusCategory,
-                    onCategoryClosed = explorer::clearCategoryFocus,
-                    dialogs = { TransactionsRoute(transactionsViewModel, dialogsOnly = true) },
-                    content = { state, actions ->
-                        ExplorerCategoriesContent(explorer, transactionsViewModel, state, actions)
-                    },
+                AppDestination.ANALYSIS -> ExplorerStatistics(explorer,
+                    onDrillDown = { navigate(AppDestination.TRANSACTIONS) }, onOpenFilters = openFilters, Modifier.weight(1f))
+                AppDestination.PLANNING -> PlanningScreen(
+                    recurringExpensesViewModel, categoriesViewModel, explorer, transactionsViewModel, openFilters, Modifier.weight(1f),
                 )
             }
+        }
+    }
+    // 3. Una sola hoja de filtros para todas las pantallas que comparten selección.
+    if (showFilters) FilterSheet(explorer) { showFilters = false }
+}
+
+/**
+ * Agrupa lo que se planifica: gastos mensuales y categorías, en dos pestañas.
+ *
+ * Entradas: ViewModels de reglas, categorías, explorador y editor; apertura de filtros y modificador.
+ * Salida: título, pestañas y la pantalla elegida; categorías muestran el periodo porque sus importes
+ * dependen de la selección compartida.
+ */
+@Composable
+private fun PlanningScreen(
+    recurring: RecurringExpensesViewModel,
+    categories: CategoriesViewModel,
+    explorer: ExplorerViewModel,
+    transactions: TransactionsViewModel,
+    onOpenFilters: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    Column(modifier) {
+        Text(stringResource(R.string.nav_planning), style = MaterialTheme.typography.headlineMedium,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp).semantics { heading() })
+        PrimaryTabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.background) {
+            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.recurring_title)) })
+            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.categories_title)) })
+        }
+        if (tab == 0) RecurringExpensesRoute(recurring, Modifier.weight(1f))
+        else {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
+                PeriodHeader(explorer, onOpenFilters)
+                ActiveFilterChips(explorer)
+            }
+            CategoriesRoute(
+                categories,
+                Modifier.weight(1f),
+                onCategoryOpened = explorer::focusCategory,
+                onCategoryClosed = explorer::clearCategoryFocus,
+                dialogs = { TransactionsRoute(transactions, dialogsOnly = true) },
+                content = { state, actions ->
+                    ExplorerCategoriesContent(explorer, transactions, state, actions)
+                },
+            )
         }
     }
 }
