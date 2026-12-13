@@ -10,10 +10,13 @@ android {
         version = release(37)
     }
 
+    // Variante de demostración (solo debug): datos ficticios y bóveda sin autenticación para revisar la UI.
+    val demoVault = providers.gradleProperty("luma.demo").orNull == "true"
     defaultConfig {
         // Las pruebas en un teléfono personal deben usar otro sandbox y nunca desinstalar la app real.
-        applicationId = if (providers.gradleProperty("luma.validation").orNull == "true")
+        applicationId = if (providers.gradleProperty("luma.validation").orNull == "true" || demoVault)
             "dev.okami.luma.validation" else "dev.okami.luma"
+        manifestPlaceholders["appLabel"] = if (demoVault) "Luma validation" else "@string/app_name"
         minSdk = 26
         targetSdk = 37
         versionCode = 1
@@ -23,7 +26,12 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField("boolean", "DEMO_VAULT", demoVault.toString())
+        }
         release {
+            // La versión para usuarios nunca omite la autenticación ni siembra datos.
+            buildConfigField("boolean", "DEMO_VAULT", "false")
             isDebuggable = false
             optimization {
                 enable = true
@@ -37,6 +45,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     sourceSets {
         getByName("androidTest").assets.directories.add("$projectDir/schemas")

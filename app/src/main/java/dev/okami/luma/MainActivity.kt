@@ -26,6 +26,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import dev.okami.luma.demo.DemoData
 import dev.okami.luma.security.EncryptedBackupRepository
 import dev.okami.luma.security.VaultSession
 import dev.okami.luma.security.VaultSessionManager
@@ -135,6 +136,8 @@ class MainActivity : FragmentActivity() {
             EncryptedBackupRepository(applicationContext, session.database),
         ))[SecurityViewModel::class.java]
 
+        // La demo siembra datos ficticios en una bóveda vacía; fuera de ella no hace nada.
+        androidx.compose.runtime.LaunchedEffect(session) { DemoData.seedIfEmpty(container) }
         if (vault.recovering) {
             // 2. Una recuperación iniciada desde el bloqueo no da acceso al resto de la app.
             BackHandler { vault.cancelRecovery() }
@@ -172,6 +175,12 @@ class MainActivity : FragmentActivity() {
                     authenticating = false
                     return@launch
                 }
+                if (BuildConfig.DEMO_VAULT) {
+                    // Demo de depuración: su clave no exige autenticación y solo contiene datos ficticios.
+                    authenticating = false
+                    vault.authenticated()
+                    return@launch
+                }
                 if (Build.VERSION.SDK_INT < 30) {
                     @Suppress("DEPRECATION")
                     val intent = getSystemService(KeyguardManager::class.java).createConfirmDeviceCredentialIntent(getString(R.string.vault_title), getString(R.string.vault_unlock))
@@ -200,6 +209,12 @@ class MainActivity : FragmentActivity() {
                 vault.fail()
             }
         }
+    }
+
+    /** En la demo de depuración abre la bóveda al volver a primer plano, sin pasar por el bloqueo. */
+    override fun onStart() {
+        super.onStart()
+        if (BuildConfig.DEMO_VAULT && vault.status.value == VaultStatus.LOCKED && !vault.recovering) authenticate()
     }
 
     /** Bloquea al abandonar la aplicación; rotación no destruye la sesión vigente. */

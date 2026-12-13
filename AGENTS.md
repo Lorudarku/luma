@@ -178,6 +178,8 @@ Ejecuta además tests instrumentados o de UI cuando el cambio los requiera y hay
 
 En teléfonos personales usa `./gradlew -Pluma.validation=true connectedDebugAndroidTest`: el identificador aislado `dev.okami.luma.validation` evita que el runner sustituya o desinstale la app con datos reales. Si Android rechaza la instalación, no cambies restricciones del dispositivo ni reintentes sin autorización.
 
+Para revisar la UI y hacer capturas usa `./gradlew -Pluma.demo=true assembleDebug`: instala «Luma validation» (mismo identificador aislado), abre sin huella y se siembra con datos ficticios. Esa variante solo existe en debug; nunca la uses con datos reales ni la conviertas en release.
+
 ## Git y alcance de los cambios
 
 - No hagas `git commit` ni `git push` salvo solicitud explícita.
