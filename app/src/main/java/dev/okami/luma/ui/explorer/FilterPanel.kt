@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 package dev.okami.luma.ui.explorer
 
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -10,6 +11,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -59,6 +62,42 @@ fun PeriodHeader(viewModel: ExplorerViewModel, onOpenFilters: () -> Unit, modifi
         }
     }
 }
+
+/**
+ * Gesto lateral para cambiar de periodo deslizando el dedo sobre una pantalla.
+ *
+ * Entradas: ViewModel compartido. Salida: modificador que, al soltar tras un desplazamiento horizontal
+ * suficiente, va al periodo anterior (hacia la derecha) o al siguiente (hacia la izquierda).
+ * Pasos: 1) ignora el gesto con todo el histórico o si llevaría al futuro, igual que las flechas;
+ * 2) solo reclama arrastres horizontales, así el desplazamiento vertical de las listas sigue libre.
+ */
+@Composable
+fun Modifier.periodSwipe(viewModel: ExplorerViewModel): Modifier {
+    val filter by viewModel.filter.collectAsStateWithLifecycle()
+    val today = viewModel.today
+    // 1. Mismas reglas que las flechas de [PeriodHeader].
+    val canShift = filter.start != null
+    val canGoNext = canShift && shiftedRange(filter, 1, today).first <= today
+    val threshold = with(LocalDensity.current) { PERIOD_SWIPE_THRESHOLD.toPx() }
+    return pointerInput(canShift, canGoNext) {
+        if (!canShift) return@pointerInput
+        var drag = 0f
+        // 2. detectHorizontalDragGestures solo se activa cuando el gesto empieza en horizontal.
+        detectHorizontalDragGestures(
+            onDragStart = { drag = 0f },
+            onDragCancel = { drag = 0f },
+            onDragEnd = {
+                when {
+                    drag > threshold -> viewModel.shift(-1)
+                    drag < -threshold && canGoNext -> viewModel.shift(1)
+                }
+            },
+        ) { _, amount -> drag += amount }
+    }
+}
+
+/** Recorrido mínimo del dedo para cambiar de periodo, para no confundirlo con un toque. */
+private val PERIOD_SWIPE_THRESHOLD = 72.dp
 
 /**
  * Chips de los filtros activos que se quitan con un toque; no ocupa espacio si no hay ninguno.

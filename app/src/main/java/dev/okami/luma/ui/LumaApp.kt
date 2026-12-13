@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,11 +21,12 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -40,12 +43,14 @@ import dev.okami.luma.ui.explorer.ExplorerStatistics
 import dev.okami.luma.ui.explorer.ExplorerViewModel
 import dev.okami.luma.ui.explorer.FilterSheet
 import dev.okami.luma.ui.explorer.PeriodHeader
+import dev.okami.luma.ui.explorer.periodSwipe
 import dev.okami.luma.ui.home.HomeActions
 import dev.okami.luma.ui.home.HomeScreen
 import dev.okami.luma.ui.recurring.RecurringExpensesRoute
 import dev.okami.luma.ui.recurring.RecurringExpensesViewModel
 import dev.okami.luma.ui.transactions.TransactionsRoute
 import dev.okami.luma.ui.transactions.TransactionsViewModel
+import kotlinx.coroutines.launch
 
 private enum class AppDestination(
     @param:StringRes val labelRes: Int,
@@ -130,13 +135,13 @@ fun LumaApp(
                             onOpenTransactions = { navigate(AppDestination.TRANSACTIONS) },
                             onOpenAnalysis = { navigate(AppDestination.ANALYSIS) },
                         ),
-                        Modifier.weight(1f),
+                        Modifier.weight(1f).periodSwipe(explorer),
                     )
                     TransactionsRoute(transactionsViewModel, dialogsOnly = true)
                 }
                 AppDestination.TRANSACTIONS -> TransactionsRoute(
                     transactionsViewModel,
-                    Modifier.weight(1f),
+                    Modifier.weight(1f).periodSwipe(explorer),
                     headerContent = {
                         PeriodHeader(explorer, openFilters)
                         ActiveFilterChips(explorer)
@@ -144,7 +149,7 @@ fun LumaApp(
                     listContent = { ExplorerMovements(explorer, transactionsViewModel) },
                 )
                 AppDestination.ANALYSIS -> ExplorerStatistics(explorer,
-                    onDrillDown = { navigate(AppDestination.TRANSACTIONS) }, onOpenFilters = openFilters, Modifier.weight(1f))
+                    onDrillDown = { navigate(AppDestination.TRANSACTIONS) }, onOpenFilters = openFilters, Modifier.weight(1f).periodSwipe(explorer))
                 AppDestination.PLANNING -> PlanningScreen(
                     recurringExpensesViewModel, categoriesViewModel, explorer, transactionsViewModel, openFilters, Modifier.weight(1f),
                 )
@@ -159,7 +164,8 @@ fun LumaApp(
  * Agrupa lo que se planifica: gastos mensuales y categorías, en dos pestañas.
  *
  * Entradas: ViewModels de reglas, categorías, explorador y editor; apertura de filtros y modificador.
- * Salida: título, pestañas y la pantalla elegida; categorías muestran el periodo porque sus importes
+ * Salida: título, pestañas y la pantalla elegida, que también se cambia deslizando a los lados;
+ * categorías muestran el periodo porque sus importes
  * dependen de la selección compartida.
  */
 @Composable
@@ -171,32 +177,39 @@ private fun PlanningScreen(
     onOpenFilters: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    // El pager permite cambiar de pestaña deslizando; las pestañas siguen siendo pulsables.
+    val pager = rememberPagerState { PLANNING_TABS.size }
+    val scope = rememberCoroutineScope()
     Column(modifier) {
         Text(stringResource(R.string.nav_planning), style = MaterialTheme.typography.headlineMedium,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp).semantics { heading() })
-        PrimaryTabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.background) {
-            listOf(R.string.recurring_title, R.string.categories_title).forEachIndexed { index, label ->
-                Tab(selected = tab == index, onClick = { tab = index }, text = { Text(stringResource(label)) },
-                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant)
+        PrimaryTabRow(selectedTabIndex = pager.currentPage, containerColor = MaterialTheme.colorScheme.background) {
+            PLANNING_TABS.forEachIndexed { index, label ->
+                Tab(selected = pager.currentPage == index, onClick = { scope.launch { pager.animateScrollToPage(index) } },
+                    text = { Text(stringResource(label)) }, unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        if (tab == 0) RecurringExpensesRoute(recurring, Modifier.weight(1f))
-        else {
-            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
-                PeriodHeader(explorer, onOpenFilters)
-                ActiveFilterChips(explorer)
+        HorizontalPager(pager, Modifier.weight(1f), verticalAlignment = Alignment.Top) { page ->
+            if (page == 0) RecurringExpensesRoute(recurring, Modifier.fillMaxSize())
+            else Column(Modifier.fillMaxSize()) {
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
+                    PeriodHeader(explorer, onOpenFilters)
+                    ActiveFilterChips(explorer)
+                }
+                CategoriesRoute(
+                    categories,
+                    Modifier.weight(1f),
+                    onCategoryOpened = explorer::focusCategory,
+                    onCategoryClosed = explorer::clearCategoryFocus,
+                    dialogs = { TransactionsRoute(transactions, dialogsOnly = true) },
+                    content = { state, actions ->
+                        ExplorerCategoriesContent(explorer, transactions, state, actions)
+                    },
+                )
             }
-            CategoriesRoute(
-                categories,
-                Modifier.weight(1f),
-                onCategoryOpened = explorer::focusCategory,
-                onCategoryClosed = explorer::clearCategoryFocus,
-                dialogs = { TransactionsRoute(transactions, dialogsOnly = true) },
-                content = { state, actions ->
-                    ExplorerCategoriesContent(explorer, transactions, state, actions)
-                },
-            )
         }
     }
 }
+
+/** Pestañas de Planificar, en el orden del pager. */
+private val PLANNING_TABS = listOf(R.string.recurring_title, R.string.categories_title)
