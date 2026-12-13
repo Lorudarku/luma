@@ -4,7 +4,6 @@ import android.app.KeyguardManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -63,15 +62,14 @@ class MainActivity : FragmentActivity() {
     }
 
     /**
-     * Protege la ventana antes de montar Compose; crea los ViewModels solo tras desbloquear.
+     * Prepara la ventana antes de montar Compose; crea los ViewModels solo tras desbloquear.
      *
-     * Pasos: 1) protege la ventana; 2) resuelve el tema elegido (o el del sistema) y ajusta el
+     * Pasos: 1) oculta superposiciones de otras apps; 2) resuelve el tema elegido (o el del sistema) y ajusta el
      * contraste de las barras del sistema; 3) compone el bloqueo o la sesión abierta.
      */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // 1. Sin capturas ni superposiciones mientras hay datos financieros en pantalla.
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        // 1. Las capturas se permiten por decisión del usuario; las superposiciones siguen ocultas.
         if (Build.VERSION.SDK_INT >= 31) window.setHideOverlayWindows(true)
         enableEdgeToEdge()
         setContent {
@@ -82,6 +80,8 @@ class MainActivity : FragmentActivity() {
                 // Los iconos de las barras del sistema siguen al tema de la app, no solo al del sistema.
                 val style = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { darkTheme }
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                // La barra inferior de Luma ya pinta su fondo; sin esto Android añade un velo claro.
+                if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
                 onDispose {}
             }
             val toggleTheme = {

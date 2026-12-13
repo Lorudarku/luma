@@ -318,7 +318,7 @@ private fun UpcomingCard(upcoming: List<Pair<RecurringExpense, LocalDate>>, cate
             val days = ChronoUnit.DAYS.between(today, date).toInt()
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.size(44.dp).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainer),
+                Column(Modifier.size(44.dp).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainerHighest),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Text(date.dayOfMonth.toString(), style = MaterialTheme.typography.titleSmall)
                     Text(date.month.getDisplayName(TextStyle.SHORT, locale).uppercase(locale).trimEnd('.'),

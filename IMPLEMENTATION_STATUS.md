@@ -8,7 +8,7 @@
 - [x] Sobre Keystore y autenticación del sistema; hardware preferente pero opcional por compatibilidad.
 - [x] Conversión conservadora de SQLite heredado y recuperación en slot separado con nueva clave.
 - [x] Promoción reconciliada con el puntero: cancelar no destruye un slot activo o incierto; retirada posterior al commit.
-- [x] Bloqueo de sesión, limpieza de ViewModels, protección de ventana, exclusión de backups y borrado local confirmado.
+- [x] Bloqueo de sesión, limpieza de ViewModels, ocultación de overlays (capturas permitidas), exclusión de backups y borrado local confirmado.
 - [x] Copias cifradas manuales; esquema validado antes del contenido, tipos estrictos, límites y cancelación nativa.
 - [x] Verificación y restauración con confirmación; propietario de sesión que conserva operaciones al rotar y limpia al bloquear.
 - [x] Mensualidades por regla/mes, omisiones preservadas y guardado/generación atómicos con reintentos estables.

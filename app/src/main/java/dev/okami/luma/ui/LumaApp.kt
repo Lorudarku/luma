@@ -176,8 +176,10 @@ private fun PlanningScreen(
         Text(stringResource(R.string.nav_planning), style = MaterialTheme.typography.headlineMedium,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp).semantics { heading() })
         PrimaryTabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.background) {
-            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.recurring_title)) })
-            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.categories_title)) })
+            listOf(R.string.recurring_title, R.string.categories_title).forEachIndexed { index, label ->
+                Tab(selected = tab == index, onClick = { tab = index }, text = { Text(stringResource(label)) },
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         if (tab == 0) RecurringExpensesRoute(recurring, Modifier.weight(1f))
         else {
