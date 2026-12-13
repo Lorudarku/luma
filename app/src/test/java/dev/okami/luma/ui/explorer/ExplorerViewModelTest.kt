@@ -53,20 +53,17 @@ class ExplorerViewModelTest {
         assertTrue(model.error.value)
     }
 
-    /** Tocar una barra acota a su intervalo exacto; la primera parte del inicio del filtro actual. */
-    @Test fun drillDownToIntervalUsesPreviousBarAsBoundary() = runTest {
+    /** Tocar una barra muestra su mes natural, conserva criterios y no pasa de hoy. */
+    @Test fun showPeriodOpensNaturalMonthUpToToday() = runTest {
         val model = ExplorerViewModel(Queries(), Categories(), clock)
-        val flow = listOf(LocalDate.of(2026, 9, 2), LocalDate.of(2026, 9, 4)).map { FlowPoint(it, 0, 0) }
-        val dashboard = ExplorerDashboard("USD", 0, 0, 0, 0, emptyList(), emptyList(), flow, emptyMap(), 0, 0, null)
-        model.drillDownToInterval(dashboard, LocalDate.of(2026, 9, 4))
-        assertEquals(LocalDate.of(2026, 9, 3), model.filter.value.start)
-        assertEquals(LocalDate.of(2026, 9, 4), model.filter.value.end)
-        assertEquals(setOf("USD"), model.filter.value.currencies)
-        assertNull(model.filter.value.period)
-        model.apply(model.filter.value.copy(start = LocalDate.of(2026, 9, 1)))
-        model.drillDownToInterval(dashboard, LocalDate.of(2026, 9, 2))
-        assertEquals(LocalDate.of(2026, 9, 1), model.filter.value.start)
-        assertEquals(LocalDate.of(2026, 9, 2), model.filter.value.end)
+        model.apply(TransactionFilter(end = model.today, types = setOf(TransactionType.EXPENSE)))
+        model.showPeriod(StatisticsPeriod.MONTH, LocalDate.of(2026, 3, 17))
+        assertEquals(LocalDate.of(2026, 3, 1), model.filter.value.start)
+        assertEquals(LocalDate.of(2026, 3, 31), model.filter.value.end)
+        assertEquals(StatisticsPeriod.MONTH, model.filter.value.period)
+        assertEquals(setOf(TransactionType.EXPENSE), model.filter.value.types)
+        model.showPeriod(StatisticsPeriod.MONTH, model.today)
+        assertEquals(model.today, model.filter.value.end)
     }
 
     /** Cambiar de escala parte del final visible, no supera hoy y conserva los demás criterios. */

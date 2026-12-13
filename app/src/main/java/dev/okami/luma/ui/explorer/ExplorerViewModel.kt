@@ -57,10 +57,11 @@ class ExplorerViewModel(private val repository: ExplorerRepository, categories: 
         combine(
             repository.aggregates(selected, clock.zone),
             repository.aggregates(TransactionFilter(currencies = selected.currencies, end = today), clock.zone),
-            repository.aggregates(previousFilter(selected, today), clock.zone),
-        ) { rows, history, previous ->
+            // Mismos criterios sin límite de fechas: base de «lo habitual».
+            repository.aggregates(selected.copy(start = null, end = today), clock.zone),
+        ) { rows, history, filtered ->
             val dashboards = (rows + history).map { it.currencyCode }.distinct().sorted().map { currency ->
-                calculateExplorerDashboard(rows, history, previous, selected, currency, today)
+                calculateExplorerDashboard(rows, history, filtered, selected, currency, today)
             }
             ExplorerSummary(rows, dashboards, loading = false)
         }
@@ -134,21 +135,14 @@ class ExplorerViewModel(private val repository: ExplorerRepository, categories: 
     fun category(id: String?) { apply(filter.value.copy(categoryIds = setOfNotNull(id), uncategorized = id == null, types = setOf(TransactionType.EXPENSE))) }
 
     /**
-     * Acota la selección al intervalo representado por una barra de flujo.
+     * Muestra el mes o el año natural que contiene una fecha, como al tocar una barra del gasto por meses.
      *
-     * Entradas: panel de la moneda mostrada y fecha final de la barra elegida.
-     * Efectos: publica un filtro de rango personalizado en esa moneda, compartido por todas las pantallas.
-     * Pasos: 1) localiza la barra; 2) su inicio es el día siguiente a la barra anterior o, para la
-     * primera, el inicio del filtro actual; 3) aplica el rango sin periodo natural.
+     * Entradas: escala natural y fecha dentro del periodo elegido.
+     * Efectos: conserva los demás criterios y nunca termina después de hoy.
      */
-    fun drillDownToInterval(dashboard: ExplorerDashboard, date: LocalDate) {
-        val current = filter.value
-        // 1-2. Las barras son cierres consecutivos: cada una cubre desde el cierre anterior.
-        val index = dashboard.flow.indexOfFirst { it.date == date }
-        val start = if (index > 0) dashboard.flow[index - 1].date.plusDays(1)
-        else current.start ?: dashboard.flow.firstOrNull()?.date ?: date
-        // 3. Un rango explícito deja de desplazarse como semana, mes o año.
-        apply(current.copy(start = start, end = date, currencies = setOf(dashboard.currency), period = null))
+    fun showPeriod(period: StatisticsPeriod, date: LocalDate) {
+        val (start, end) = periodRange(period, date.coerceAtMost(today))
+        apply(filter.value.copy(start = start, end = end.coerceAtMost(today), period = period))
     }
 
     /**

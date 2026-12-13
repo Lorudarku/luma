@@ -146,3 +146,20 @@ fun formatPercentDisplay(value: BigDecimal, locale: Locale = Locale.getDefault()
     }
     return "${formatter.format(value)} %"
 }
+
+/**
+ * Formatea una marca del eje de una gráfica en unidades enteras: «1.000 €», «500 €».
+ *
+ * Entradas: cantidad en unidades mínimas, moneda y configuración regional.
+ * Salida: texto sin decimales; las marcas se eligen en unidades enteras, así que el redondeo
+ * (mitad hacia arriba) solo afecta a ejes de importes menores que una unidad.
+ */
+fun formatAxisMoney(amountMinor: Long, currencyCode: String, locale: Locale = Locale.getDefault()): String {
+    val formatter = NumberFormat.getCurrencyInstance(locale).apply {
+        currency = Currency.getInstance(currencyCode)
+        minimumFractionDigits = 0
+        maximumFractionDigits = 0
+        roundingMode = RoundingMode.HALF_UP
+    }
+    return formatter.format(BigDecimal.valueOf(amountMinor, currencyScale(currencyCode)))
+}

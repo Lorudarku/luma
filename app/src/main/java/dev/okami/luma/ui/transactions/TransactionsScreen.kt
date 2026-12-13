@@ -75,14 +75,14 @@ import java.time.ZoneId
  * Recoge el estado del ViewModel respetando el ciclo de vida y conecta cada acción de usuario.
  *
  * Entradas: ViewModel de movimientos, modificador, cabecera y lista alternativas opcionales que
- * aporta quien compone la app (p. ej. periodo y lista paginada del explorador) y si solo deben
- * mostrarse los diálogos.
+ * aporta quien compone la app (p. ej. periodo y lista paginada del explorador), si solo deben
+ * mostrarse los diálogos y si la pantalla lleva su propio botón de añadir.
  * Salida: árbol Compose reactivo sin acceso directo a Room ni dependencia de otras pantallas.
  */
 @Composable
 fun TransactionsRoute(viewModel: TransactionsViewModel, modifier: Modifier = Modifier,
     headerContent: (@Composable () -> Unit)? = null,
-    listContent: (@Composable () -> Unit)? = null, dialogsOnly: Boolean = false) {
+    listContent: (@Composable () -> Unit)? = null, dialogsOnly: Boolean = false, showAddButton: Boolean = true) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     TransactionsScreen(
         state = state,
@@ -109,13 +109,15 @@ fun TransactionsRoute(viewModel: TransactionsViewModel, modifier: Modifier = Mod
         headerContent = headerContent,
         listContent = listContent,
         showContent = !dialogsOnly,
+        showAddButton = showAddButton,
     )
 }
 
 /**
  * Renderiza cabecera, lista agrupada por días, formulario y confirmaciones de movimientos.
  *
- * Entradas: estado inmutable, callbacks explícitos y ranuras opcionales de cabecera y lista.
+ * Entradas: estado inmutable, callbacks explícitos, ranuras opcionales de cabecera y lista, y si se
+ * muestran el contenido y el botón flotante de añadir.
  * Salida: superficie Material 3; la persistencia permanece en capas inferiores.
  * Pasos: 1) título y cabecera aportada; 2) error, resumen y lista o estados de carga/vacío;
  * 3) hojas y diálogos de alta, revisión, borrado y regla mensual.
@@ -146,12 +148,14 @@ fun TransactionsScreen(
     headerContent: (@Composable () -> Unit)? = null,
     listContent: (@Composable () -> Unit)? = null,
     showContent: Boolean = true,
+    showAddButton: Boolean = true,
 ) {
     if (showContent) Scaffold(
         modifier = modifier.fillMaxSize(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
-            if (!state.isFormVisible) {
+            // La barra inferior de la app ya ofrece «Añadir»; aquí solo si nadie más lo hace.
+            if (showAddButton && !state.isFormVisible) {
                 ExtendedFloatingActionButton(
                     onClick = onAdd,
                     icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },

@@ -1,27 +1,18 @@
 package dev.okami.luma.ui.explorer
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -29,35 +20,34 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import dev.okami.luma.R
-import dev.okami.luma.domain.model.BalancePoint
-import dev.okami.luma.domain.model.ExplorerDashboard
-import dev.okami.luma.ui.common.LegendDot
-import dev.okami.luma.ui.common.LumaCard
-import dev.okami.luma.ui.common.formatMoneyDisplay
-import dev.okami.luma.ui.common.formatPercentDisplay
-import dev.okami.luma.ui.theme.LumaThemeTokens
+import dev.okami.luma.domain.model.SpendingHistory
+import dev.okami.luma.domain.model.SpendingPace
+import dev.okami.luma.domain.model.StatisticsPeriod
+import dev.okami.luma.domain.model.currencyScale
+import dev.okami.luma.ui.common.formatAxisMoney
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import kotlin.math.abs
 
-private val ChartDate: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/uuuu")
+/** Altura del área de dibujo de las gráficas de Inicio. */
+private val ChartHeight = 180.dp
+
+/** Separación entre el área de dibujo y las etiquetas de los ejes. */
+private val AxisGap = 6.dp
 
 /**
  * Sitúa un importe exacto entre dos extremos como fracción 0..1, solo para coordenadas de dibujo.
@@ -71,262 +61,204 @@ internal fun chartFraction(value: Long, low: Long, high: Long): Float {
     return BigDecimal.valueOf(value).subtract(BigDecimal.valueOf(low)).divide(range, 12, RoundingMode.HALF_UP).toFloat()
 }
 
+/** Marcas del eje vertical: paso entre líneas y número de tramos sobre el cero. */
+internal data class AxisScale(val step: Long, val intervals: Int) {
+    /** Valor de la línea superior del eje. */
+    val top: Long get() = Math.multiplyExact(step, intervals.toLong())
+
+    /** Valores de todas las líneas, del cero a la superior. */
+    val ticks: List<Long> get() = (0..intervals).map { step * it }
+}
+
 /**
- * Línea de saldo mínima, sin ejes, para tarjetas de resumen.
+ * Elige un eje vertical con cifras redondas que cubra el máximo con poco espacio vacío.
  *
- * Entradas: puntos de saldo, descripción accesible y modificador (define el tamaño).
- * Salida: área con degradado dorado y línea con el último punto marcado.
+ * Entradas: máximo a representar y escala de la moneda (decimales).
+ * Salida: el paso más pequeño de la forma 1, 2 o 5 × 10ⁿ unidades enteras con el que bastan como
+ * mucho cuatro tramos (y al menos dos); nunca menor que una unidad, para que las marcas no lleven
+ * decimales.
  */
-@Composable
-fun Sparkline(points: List<BalancePoint>, description: String, modifier: Modifier = Modifier) {
-    if (points.size < 2) return
-    val line = MaterialTheme.colorScheme.primary
-    val dot = MaterialTheme.colorScheme.surface
-    val low = points.minOf { it.balanceMinor }
-    val high = points.maxOf { it.balanceMinor }
-    Canvas(modifier.semantics { contentDescription = description }) {
-        val inset = 6.dp.toPx()
-        val coordinates = points.mapIndexed { index, point ->
-            Offset(size.width * index / points.lastIndex,
-                inset + (size.height - 2 * inset) * (1f - chartFraction(point.balanceMinor, low, high)))
+internal fun niceAxis(max: Long, scale: Int): AxisScale {
+    val unit = BigDecimal.TEN.pow(scale).toLong()
+    val target = BigDecimal.valueOf(max.coerceAtLeast(1))
+    var magnitude = unit
+    while (true) {
+        for (factor in longArrayOf(1, 2, 5)) {
+            val step = Math.multiplyExact(magnitude, factor)
+            val intervals = target.divide(BigDecimal.valueOf(step), 0, RoundingMode.CEILING).toInt()
+            if (intervals <= MAX_INTERVALS) return AxisScale(step, intervals.coerceAtLeast(2))
         }
-        drawBalanceArea(coordinates, line)
-        drawCircle(line, 4.5.dp.toPx(), coordinates.last())
-        drawCircle(dot, 2.dp.toPx(), coordinates.last())
+        magnitude = Math.multiplyExact(magnitude, 10L)
     }
 }
 
-/**
- * Dibuja el área bajo la curva y la línea de saldo con el color principal.
- *
- * Entradas: coordenadas ya calculadas y color de la serie.
- */
-private fun DrawScope.drawBalanceArea(coordinates: List<Offset>, color: Color) {
-    val stroke = Path().apply {
-        moveTo(coordinates.first().x, coordinates.first().y)
-        coordinates.drop(1).forEach { lineTo(it.x, it.y) }
-    }
-    val area = Path().apply {
-        addPath(stroke)
-        lineTo(coordinates.last().x, size.height)
-        lineTo(coordinates.first().x, size.height)
-        close()
-    }
-    drawPath(area, Brush.verticalGradient(listOf(color.copy(alpha = 0.28f), color.copy(alpha = 0f))))
-    drawPath(stroke, color, style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-}
+/** Como mucho, tramos del eje vertical: más líneas no se leen en un móvil. */
+private const val MAX_INTERVALS = 4
 
 /**
- * Tarjeta de saldo con ejes exactos, punto seleccionable, gesto para cambiar de periodo y tabla.
+ * Gráfica del gasto acumulado del periodo frente a lo habitual, con ejes en dinero y días.
  *
- * Entradas: puntos, moneda, título, aclaración opcional y desplazamiento de periodo.
- * Salida: gráfica accesible; el valor seleccionado y la tabla muestran importes exactos.
- * Pasos: 1) calcula extremos y marcas del eje Y con BigDecimal; 2) dibuja rejilla, área, línea y
- * selección; 3) tocar selecciona un punto y deslizar horizontalmente cambia de periodo.
+ * Entradas: ritmo de gasto, moneda, etiquetas del eje horizontal (día → texto), formateador del
+ * texto del día elegido, colores y descripción accesible.
+ * Salida: línea en escalones del periodo (hasta hoy), línea discontinua de lo habitual (todo el
+ * periodo), marcas redondas a la izquierda y días debajo. Tocar elige un día y su texto
+ * aparece encima, con lo gastado y lo habitual ese día.
+ * Pasos: 1) escala y día elegido; 2) texto del día; 3) rejilla y etiquetas; 4) líneas y punto.
  */
 @Composable
-fun BalanceChartCard(points: List<BalancePoint>, currency: String, title: String, hint: String?, onShift: (Int) -> Unit) {
-    if (points.isEmpty()) return
-    // 1. Extremos y marcas exactos; Float solo para posiciones en pantalla.
-    val low = points.minOf { it.balanceMinor }
-    val high = points.maxOf { it.balanceMinor }
-    val range = BigDecimal.valueOf(high).subtract(BigDecimal.valueOf(low))
-    val ticks = (0..2).map { index ->
-        BigDecimal.valueOf(high).subtract(range.multiply(BigDecimal(index)).divide(BigDecimal(2), 0, RoundingMode.HALF_UP)).longValueExact()
-    }
-    val line = MaterialTheme.colorScheme.primary
+fun PaceChart(pace: SpendingPace, currency: String, dayLabel: (Int) -> String?, selectedText: @Composable (Int) -> String,
+    description: String, modifier: Modifier = Modifier) {
+    // 1. El eje cubre lo gastado y lo habitual con dos tramos redondos.
+    val top = maxOf(pace.current.maxOrNull() ?: 0L, pace.typical.maxOrNull() ?: 0L, 1L)
+    val axis = niceAxis(top, currencyScale(currency))
+    var selected by remember(pace) { mutableIntStateOf(pace.elapsed - 1) }
+    val measurer = rememberTextMeasurer()
+    val labelStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
     val grid = MaterialTheme.colorScheme.outlineVariant
-    val zero = MaterialTheme.colorScheme.outline
-    val surface = MaterialTheme.colorScheme.surface
-    var selected by remember(points) { mutableIntStateOf(points.lastIndex) }
-    var table by remember { mutableStateOf(false) }
-    LumaCard(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            TextButton(onClick = { table = !table }) {
-                Text(stringResource(if (table) R.string.analysis_hide_table else R.string.analysis_show_table))
-            }
-        }
-        Text(stringResource(R.string.analysis_selected_point, points[selected].date.format(ChartDate),
-            formatMoneyDisplay(points[selected].balanceMinor, currency)), style = MaterialTheme.typography.bodyMedium)
-        Row(Modifier.height(180.dp)) {
-            Canvas(Modifier.weight(1f).fillMaxHeight().padding(vertical = 8.dp)
-                .semantics { contentDescription = title }
-                .pointerInput(points) { detectTapGestures { offset -> selected = ((offset.x / size.width) * points.lastIndex).toInt().coerceIn(points.indices) } }
-                .pointerInput(points) {
-                    var drag = 0f
-                    detectHorizontalDragGestures(onDragStart = { drag = 0f }, onDragCancel = { drag = 0f },
-                        onDragEnd = { if (abs(drag) > 56.dp.toPx()) onShift(if (drag < 0) 1 else -1) }) { change, amount -> change.consume(); drag += amount }
-                }) {
-                // 2. Rejilla discreta, cero marcado si la curva lo cruza, área y selección.
-                repeat(3) { index -> val y = size.height * index / 2; drawLine(grid, Offset(0f, y), Offset(size.width, y), 1.dp.toPx()) }
-                if (low < 0 && high > 0) {
-                    val zeroY = size.height * (1f - chartFraction(0, low, high))
-                    drawLine(zero, Offset(0f, zeroY), Offset(size.width, zeroY), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f)))
+    val line = MaterialTheme.colorScheme.primary
+    val habit = MaterialTheme.colorScheme.onSurfaceVariant
+    val ticks = axis.ticks.map { it to formatAxisMoney(it, currency) }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // 2. Lo que dice el día elegido, en palabras.
+        Text(selectedText(selected.coerceAtLeast(0)), style = MaterialTheme.typography.bodyMedium)
+        Canvas(Modifier.fillMaxWidth().height(ChartHeight).semantics { contentDescription = description }
+            .pointerInput(pace) {
+                detectTapGestures { tap ->
+                    val left = axisWidth(measurer, ticks.map { it.second }, labelStyle) + AxisGap.toPx()
+                    val fraction = ((tap.x - left) / (size.width - left)).coerceIn(0f, 1f)
+                    selected = (fraction * (pace.days - 1)).let { kotlin.math.round(it).toInt() }.coerceAtMost(pace.elapsed - 1)
                 }
-                val coordinates = points.mapIndexed { index, point ->
-                    Offset(size.width * index / points.lastIndex.coerceAtLeast(1), size.height * (1f - chartFraction(point.balanceMinor, low, high)))
+            }) {
+            // 3. Rejilla horizontal con sus importes y días bajo el eje.
+            val plot = drawAxes(measurer, ticks, axis.top, labelStyle, grid, (0 until pace.days).mapNotNull { day ->
+                dayLabel(day)?.let { (day.toFloat() / (pace.days - 1).coerceAtLeast(1)) to it }
+            })
+            val x = { day: Int -> plot.left + plot.width * day / (pace.days - 1).coerceAtLeast(1) }
+            val y = { amount: Long -> plot.bottom - plot.height * chartFraction(amount, 0, axis.top) }
+            // 4. Lo habitual, discontinuo; lo de este periodo, en escalones, y el día elegido.
+            if (pace.typical.isNotEmpty()) {
+                val path = Path().apply {
+                    pace.typical.forEachIndexed { day, amount -> if (day == 0) moveTo(x(day), y(amount)) else lineTo(x(day), y(amount)) }
                 }
-                if (coordinates.size > 1) drawBalanceArea(coordinates, line)
-                val focus = coordinates[selected]
-                drawLine(line.copy(alpha = 0.5f), Offset(focus.x, 0f), Offset(focus.x, size.height), 1.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
-                drawCircle(line, 5.dp.toPx(), focus)
-                drawCircle(surface, 2.dp.toPx(), focus)
+                drawPath(path, habit, style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))))
             }
-            Column(Modifier.fillMaxHeight().widthIn(max = 110.dp).padding(start = 8.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                ticks.forEach { tick ->
-                    Text(formatMoneyDisplay(tick, currency), style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (pace.current.isNotEmpty()) {
+                val path = Path().apply {
+                    moveTo(x(0), y(0))
+                    pace.current.forEachIndexed { day, amount -> lineTo(x(day), y(if (day == 0) 0 else pace.current[day - 1])); lineTo(x(day), y(amount)) }
                 }
+                drawPath(path, line, style = Stroke(3.dp.toPx(), join = StrokeJoin.Round))
+                val day = selected.coerceIn(0, pace.elapsed - 1)
+                drawLine(grid, Offset(x(day), plot.top), Offset(x(day), plot.bottom), 1.dp.toPx())
+                drawCircle(line, 5.dp.toPx(), Offset(x(day), y(pace.current[day])))
             }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(points.first().date.format(ChartDate), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(points.last().date.format(ChartDate), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        if (table) points.forEach {
-            Text("${it.date.format(ChartDate)} · ${formatMoneyDisplay(it.balanceMinor, currency)}", style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
 
 /**
- * Barras de ingresos y gastos por intervalo; tocar una abre la lista exacta que la compone.
+ * Barras de gasto por mes (o por año) con la media como línea discontinua y ejes en dinero.
  *
- * Entradas: panel de la moneda y acción con la fecha final del intervalo elegido.
- * Salida: tarjeta con leyenda, escala máxima y tabla alternativa con botones por intervalo.
+ * Entradas: gasto agrupado, moneda, etiqueta de cada barra, texto de la barra elegida, acción al
+ * elegir una, colores y descripción accesible.
+ * Salida: barras con marcas redondas, nombre de cada barra debajo y la media; tocar una
+ * barra la resalta y avisa con su posición.
+ * Pasos: 1) escala; 2) texto de la barra elegida; 3) rejilla, barras y media.
  */
 @Composable
-fun FlowBarsCard(data: ExplorerDashboard, onSelect: (LocalDate) -> Unit) {
-    val max = data.flow.maxOfOrNull { maxOf(it.income, it.expense) }?.coerceAtLeast(1) ?: 1
-    var table by remember { mutableStateOf(false) }
-    val finance = LumaThemeTokens.financeColors
-    val baseline = MaterialTheme.colorScheme.outlineVariant
-    val title = stringResource(R.string.analysis_flow_title)
-    LumaCard(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            TextButton(onClick = { table = !table }) {
-                Text(stringResource(if (table) R.string.analysis_hide_table else R.string.analysis_show_table))
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            LegendLabel(finance.income, stringResource(R.string.income))
-            LegendLabel(finance.expense, stringResource(R.string.expenses))
-        }
-        Canvas(Modifier.fillMaxWidth().height(150.dp).semantics { contentDescription = title }.pointerInput(data.flow) {
-            detectTapGestures { offset ->
-                if (data.flow.isNotEmpty()) onSelect(data.flow[((offset.x / size.width) * data.flow.size).toInt().coerceIn(data.flow.indices)].date)
+fun SpendingBarsChart(history: SpendingHistory, currency: String, barLabel: (LocalDate) -> String,
+    selectedIndex: Int, onSelect: (Int) -> Unit, description: String, modifier: Modifier = Modifier) {
+    // 1. El eje cubre la barra más alta y la media.
+    val top = maxOf(history.bars.maxOfOrNull { it.expense } ?: 0L, history.average ?: 0L, 1L)
+    val axis = niceAxis(top, currencyScale(currency))
+    val measurer = rememberTextMeasurer()
+    val labelStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val grid = MaterialTheme.colorScheme.outlineVariant
+    val bar = MaterialTheme.colorScheme.primary
+    val dim = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+    val habit = MaterialTheme.colorScheme.onSurfaceVariant
+    val ticks = axis.ticks.map { it to formatAxisMoney(it, currency) }
+    val count = history.bars.size
+    // Con muchas barras solo se rotula una de cada pocas para que no se pisen.
+    val every = ((count + 5) / 6).coerceAtLeast(1)
+    Canvas(modifier.fillMaxWidth().height(ChartHeight).semantics { contentDescription = description }
+        .pointerInput(history) {
+            detectTapGestures { tap ->
+                val left = axisWidth(measurer, ticks.map { it.second }, labelStyle) + AxisGap.toPx()
+                val slot = (size.width - left) / count
+                onSelect(((tap.x - left) / slot).toInt().coerceIn(0, count - 1))
             }
         }) {
-            val slot = size.width / data.flow.size.coerceAtLeast(1)
-            val bar = (slot * 0.36f).coerceAtMost(14.dp.toPx())
-            val radius = CornerRadius(bar / 2, bar / 2)
-            data.flow.forEachIndexed { index, point ->
-                val center = index * slot + slot / 2
-                listOf(point.income to finance.income, point.expense to finance.expense).forEachIndexed { side, (amount, color) ->
-                    if (amount == 0L) return@forEachIndexed
-                    val height = (chartFraction(amount, 0, max) * size.height).coerceAtLeast(2.dp.toPx())
-                    val left = if (side == 0) center - bar - 1.dp.toPx() else center + 1.dp.toPx()
-                    drawRoundRect(color, Offset(left, size.height - height), Size(bar, height), radius)
-                }
-            }
-            drawLine(baseline, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
+        // 3. Cada barra ocupa su hueco; la elegida va en color pleno.
+        val labels = history.bars.mapIndexedNotNull { index, item ->
+            if (index % every == 0 || index == count - 1) ((index + 0.5f) / count) to barLabel(item.start) else null
         }
-        if (data.flow.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(data.flow.first().date.format(ChartDate), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(data.flow.last().date.format(ChartDate), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val plot = drawAxes(measurer, ticks, axis.top, labelStyle, grid, labels, centered = true)
+        val slot = plot.width / count
+        history.bars.forEachIndexed { index, item ->
+            val height = plot.height * chartFraction(item.expense, 0, axis.top)
+            drawRoundRect(if (index == selectedIndex) bar else dim, Offset(plot.left + slot * index + slot * 0.18f, plot.bottom - height),
+                Size(slot * 0.64f, height), CornerRadius(4.dp.toPx()))
         }
-        Text("${stringResource(R.string.analysis_flow_max, formatMoneyDisplay(max, data.currency))} · ${stringResource(R.string.analysis_flow_hint)}",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (table) data.flow.forEach { point ->
-            TextButton(onClick = { onSelect(point.date) }) {
-                Text("${point.date.format(ChartDate)}: +${formatMoneyDisplay(point.income, data.currency)} / −${formatMoneyDisplay(point.expense, data.currency)}")
-            }
+        history.average?.let { average ->
+            val y = plot.bottom - plot.height * chartFraction(average, 0, axis.top)
+            drawLine(habit, Offset(plot.left, y), Offset(plot.right, y), 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
         }
     }
 }
 
-/** Una categoría del reparto con su posición para el color. */
-private data class CategorySlice(val id: String?, val amount: Long, val percent: BigDecimal)
-
 /**
- * Anillo del gasto por categoría con su leyenda completa; tocar una fila abre sus movimientos.
+ * Leyenda de una gráfica: una muestra de línea continua o discontinua y su nombre.
  *
- * Entradas: panel de la moneda, nombre visible de cada categoría y acción de detalle.
- * Salida: anillo con las cinco mayores y «otras», y una fila pulsable por cada categoría.
- * Pasos: 1) ordena de mayor a menor; 2) dibuja arcos proporcionales con un pequeño hueco;
- * 3) lista todas las categorías con importe exacto y porcentaje.
+ * Entradas: color, si la línea es discontinua y texto.
  */
 @Composable
-fun CategoryDonutCard(data: ExplorerDashboard, labelOf: @Composable (String?) -> String, onSelect: (String?) -> Unit) {
-    // 1. Las mayores primero; el resto comparte un color neutro.
-    val slices = data.categoryExpenses.entries.sortedByDescending { it.value }
-        .map { (id, amount) -> CategorySlice(id, amount, data.categoryPercentages[id] ?: BigDecimal.ZERO) }
-    if (slices.isEmpty()) return
-    val finance = LumaThemeTokens.financeColors
-    val colorOf = { index: Int -> if (index < DONUT_SERIES) finance.series(index) else finance.chartRest }
-    val description = stringResource(R.string.analysis_category_chart)
-    LumaCard(Modifier.fillMaxWidth()) {
-        Text(stringResource(R.string.explore_category_spending), style = MaterialTheme.typography.titleMedium)
-        Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(168.dp).semantics { contentDescription = description }) {
-                // 2. Arcos exactos en proporción; Float solo para ángulos.
-                val stroke = 24.dp.toPx()
-                val gap = if (slices.size > 1) 2f else 0f
-                var angle = -90f
-                slices.forEachIndexed { index, slice ->
-                    val sweep = 360f * chartFraction(slice.amount, 0, data.expense.coerceAtLeast(1))
-                    if (sweep > gap) drawArc(colorOf(index), angle + gap / 2, sweep - gap, useCenter = false,
-                        topLeft = Offset(stroke / 2, stroke / 2), size = Size(size.width - stroke, size.height - stroke),
-                        style = Stroke(stroke))
-                    angle += sweep
-                }
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(stringResource(R.string.analysis_total), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(formatMoneyDisplay(data.expense, data.currency), style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 110.dp))
-            }
-        }
-        // 3. Leyenda completa: la alternativa accesible al anillo.
-        slices.forEachIndexed { index, slice ->
-            CategoryShareRow(colorOf(index), labelOf(slice.id), slice.percent, slice.amount, data.currency) { onSelect(slice.id) }
-        }
-    }
-}
-
-/** Número de categorías con color propio en el anillo y la barra de reparto. */
-internal const val DONUT_SERIES = 5
-
-/**
- * Fila de reparto: punto de color, nombre, porcentaje e importe exacto; pulsable.
- *
- * Entradas: color, etiqueta, porcentaje, importe, moneda y acción.
- */
-@Composable
-fun CategoryShareRow(color: Color, label: String, percent: BigDecimal, amount: Long, currency: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        LegendDot(color)
-        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(formatPercentDisplay(percent), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(formatMoneyDisplay(amount, currency), style = MaterialTheme.typography.titleSmall)
-    }
-}
-
-/**
- * Punto y texto de una leyenda.
- *
- * Entradas: color de la serie y su nombre.
- */
-@Composable
-private fun LegendLabel(color: Color, text: String) {
+fun ChartLegend(color: Color, dashed: Boolean, text: String) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        LegendDot(color)
+        Canvas(Modifier.width(18.dp).height(4.dp)) {
+            drawLine(color, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), if (dashed) 2.dp.toPx() else 3.dp.toPx(),
+                pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(6f, 4f)) else null)
+        }
         Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+/** Área de dibujo que queda dentro de los ejes, en píxeles. */
+private data class PlotArea(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+    val width: Float get() = right - left
+    val height: Float get() = bottom - top
+}
+
+/** Ancho de la etiqueta más larga del eje vertical, en píxeles. */
+private fun axisWidth(measurer: TextMeasurer, labels: List<String>, style: TextStyle): Float =
+    labels.maxOf { measurer.measure(it, style).size.width }.toFloat()
+
+/**
+ * Dibuja la rejilla horizontal con sus importes a la izquierda y las etiquetas bajo el eje.
+ *
+ * Entradas: medidor de texto, marcas (importe y texto), máximo del eje, estilo, color de rejilla y
+ * etiquetas horizontales como fracción del ancho; [centered] centra cada etiqueta en su posición.
+ * Salida: área de dibujo restante. Las etiquetas de los extremos se alinean hacia dentro.
+ */
+private fun DrawScope.drawAxes(measurer: TextMeasurer, ticks: List<Pair<Long, String>>, max: Long, style: TextStyle,
+    grid: Color, xLabels: List<Pair<Float, String>>, centered: Boolean = false): PlotArea {
+    val gap = AxisGap.toPx()
+    val left = axisWidth(measurer, ticks.map { it.second }, style) + gap
+    val labelHeight = measurer.measure("0", style).size.height
+    val top = labelHeight / 2f
+    val plot = PlotArea(left, top, size.width, size.height - labelHeight - gap)
+    ticks.forEach { (amount, text) ->
+        val y = plot.bottom - plot.height * chartFraction(amount, 0, max)
+        drawLine(grid, Offset(plot.left, y), Offset(plot.right, y), 1.dp.toPx())
+        val layout = measurer.measure(text, style)
+        drawText(layout, topLeft = Offset(left - gap - layout.size.width, y - layout.size.height / 2f))
+    }
+    xLabels.forEach { (fraction, text) ->
+        val layout = measurer.measure(text, style)
+        val anchor = plot.left + plot.width * fraction
+        val x = if (centered) anchor - layout.size.width / 2f else anchor - layout.size.width * fraction
+        drawText(layout, topLeft = Offset(x.coerceIn(plot.left - gap, size.width - layout.size.width), plot.bottom + gap))
+    }
+    return plot
+}
+
