@@ -1,0 +1,148 @@
+package dev.okami.luma.assistant
+
+import android.content.Context
+import android.net.Uri
+import android.os.StatFs
+import android.provider.OpenableColumns
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
+
+/** Cabecera con la que empiezan todos los modelos `.litertlm`. */
+private val LITERTLM_MAGIC = "LITERTLM".toByteArray(Charsets.US_ASCII)
+
+/** Un modelo útil pesa cientos de megas; algo menor no es un modelo de lenguaje. */
+private const val MIN_MODEL_BYTES = 100L * 1024 * 1024
+
+/** Margen libre que se deja en el dispositivo tras copiar el modelo. */
+private const val FREE_SPACE_MARGIN_BYTES = 200L * 1024 * 1024
+
+private const val COPY_BUFFER_BYTES = 1024 * 1024
+
+/** Resultado de importar el archivo del modelo elegido por el usuario. */
+enum class ModelImportResult { OK, NOT_A_MODEL, NO_SPACE, FAILED }
+
+/** Acceso al modelo local: instalarlo, borrarlo y crear su motor. Separado para poder probar la UI. */
+interface AssistantModel {
+    /** Indica si hay un modelo utilizable. */
+    fun isInstalled(): Boolean
+
+    /** Tamaño del modelo instalado en bytes, o 0. */
+    fun installedBytes(): Long
+
+    /** Copia el modelo elegido por el usuario; ver [ModelFileStore.import]. */
+    suspend fun import(uri: Uri, onProgress: (Float) -> Unit): ModelImportResult
+
+    /** Borra el modelo y su caché. */
+    fun delete()
+
+    /** Crea un motor sin cargarlo, o `null` si no hay modelo. */
+    fun createEngine(): AssistantEngine?
+}
+
+/**
+ * Guarda el modelo del asistente en el almacenamiento privado de la app.
+ *
+ * El modelo no es un dato financiero: vive fuera de la base cifrada, en `noBackupFilesDir`, y las
+ * reglas de copia de seguridad ya excluyen todos los archivos. Llega por la descarga automática
+ * ([ModelDownloadController]) o, si el usuario ya tiene el archivo `.litertlm`, copiándolo.
+ */
+class ModelFileStore(context: Context) : AssistantModel {
+    private val appContext = context.applicationContext
+    private val directory = File(appContext.noBackupFilesDir, "assistant")
+
+    /** Ruta del modelo instalado. */
+    val modelFile: File get() = File(directory, "model.litertlm")
+
+    /** Descarga a medias; se conserva para reanudarla. */
+    val partialDownload: File get() = File(directory, "download.part")
+
+    /** Carpeta de caché privada que el runtime usa para acelerar cargas posteriores. */
+    val cacheDir: File get() = File(appContext.cacheDir, "assistant").apply { mkdirs() }
+
+    /** Indica si hay un modelo instalado y con un tamaño plausible. */
+    override fun isInstalled(): Boolean = modelFile.length() >= MIN_MODEL_BYTES
+
+    /** Tamaño en bytes del modelo instalado, o 0. */
+    override fun installedBytes(): Long = if (isInstalled()) modelFile.length() else 0L
+
+    /**
+     * Copia el modelo elegido por el usuario tras comprobar que lo parece y que cabe.
+     *
+     * Entradas: URI del selector de documentos y avance (0..1).
+     * Salida: resultado de la importación. Efectos: sustituye el modelo anterior solo si la copia termina.
+     * Pasos: 1) mide el archivo y el espacio libre; 2) lee la cabecera `.litertlm`; 3) copia a un
+     * temporal con avance y cancelación; 4) renombra de forma atómica.
+     */
+    override suspend fun import(uri: Uri, onProgress: (Float) -> Unit): ModelImportResult = withContext(Dispatchers.IO) {
+        val resolver = appContext.contentResolver
+        val temp = File(directory, "model.litertlm.part")
+        try {
+            directory.mkdirs()
+            // 1. Si no cabe con margen, no se empieza: una copia a medias llenaría el móvil.
+            val size = resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
+            } ?: -1L
+            if (size in 0 until MIN_MODEL_BYTES) return@withContext ModelImportResult.NOT_A_MODEL
+            val free = StatFs(directory.path).availableBytes + modelFile.length()
+            if (size > 0 && size + FREE_SPACE_MARGIN_BYTES > free) return@withContext ModelImportResult.NO_SPACE
+
+            val input = resolver.openInputStream(uri) ?: return@withContext ModelImportResult.FAILED
+            input.use { stream ->
+                // 2. Un archivo cualquiera (una foto, un PDF) se rechaza antes de copiar nada.
+                if (!stream.hasLiteRtHeader()) return@withContext ModelImportResult.NOT_A_MODEL
+                // 3. Se copia la cabecera ya leída y después el resto, informando del avance.
+                temp.outputStream().use { output ->
+                    output.write(LITERTLM_MAGIC)
+                    val buffer = ByteArray(COPY_BUFFER_BYTES)
+                    var copied = LITERTLM_MAGIC.size.toLong()
+                    while (true) {
+                        coroutineContext.ensureActive()
+                        val read = stream.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                        copied += read
+                        if (size > 0) onProgress((copied.toFloat() / size).coerceAtMost(1f))
+                    }
+                }
+            }
+            if (temp.length() < MIN_MODEL_BYTES) return@withContext ModelImportResult.NOT_A_MODEL
+            // 4. El modelo anterior solo desaparece cuando el nuevo está completo.
+            if (!temp.renameTo(modelFile)) return@withContext ModelImportResult.FAILED
+            ModelImportResult.OK
+        } catch (_: IOException) {
+            ModelImportResult.FAILED
+        } catch (_: SecurityException) {
+            ModelImportResult.FAILED
+        } finally {
+            temp.delete()
+        }
+    }
+
+    /** Crea el motor LiteRT-LM sobre el modelo instalado; la carga real ocurre al prepararlo. */
+    override fun createEngine(): AssistantEngine? =
+        if (isInstalled()) LiteRtAssistantEngine(modelFile.path, cacheDir.path) else null
+
+    /** Borra el modelo, una descarga a medias y su caché para liberar espacio. */
+    override fun delete() {
+        modelFile.delete()
+        partialDownload.delete()
+        File(appContext.cacheDir, "assistant").deleteRecursively()
+    }
+
+    /** Lee los primeros bytes y comprueba la firma de LiteRT-LM. */
+    private fun InputStream.hasLiteRtHeader(): Boolean {
+        val header = ByteArray(LITERTLM_MAGIC.size)
+        var offset = 0
+        while (offset < header.size) {
+            val read = read(header, offset, header.size - offset)
+            if (read < 0) return false
+            offset += read
+        }
+        return header.contentEquals(LITERTLM_MAGIC)
+    }
+}

@@ -34,8 +34,8 @@ import dev.okami.luma.ui.categories.CategoryContentActions
 import dev.okami.luma.ui.common.CategoryAvatar
 import dev.okami.luma.ui.common.LumaCard
 
-/** Páginas de Ajustes: el menú y las dos pantallas de gestión que cuelgan de él. */
-enum class SettingsPage { MENU, RECURRING, CATEGORIES }
+/** Páginas de Ajustes: el menú y las pantallas que cuelgan de él. */
+enum class SettingsPage { MENU, RECURRING, CATEGORIES, ASSISTANT, LICENSES }
 
 /**
  * Pantalla de una página de Ajustes con su barra superior y botón para volver.
@@ -63,7 +63,8 @@ fun SettingsFrame(title: String, onBack: () -> Unit, modifier: Modifier = Modifi
  * Menú de Ajustes: lo que se configura una vez y no se consulta a diario.
  *
  * Entradas: tema aplicado y su alternancia, apertura de cada página y de seguridad (opcional).
- * Salida: tarjeta con gastos mensuales, categorías, tema oscuro y, si existe, seguridad y copias.
+ * Salida: tarjeta con gastos mensuales, categorías, asistente, tema oscuro, seguridad y copias (si
+ * existe) y licencias.
  */
 @Composable
 fun SettingsMenu(darkTheme: Boolean, onToggleTheme: () -> Unit, onOpen: (SettingsPage) -> Unit, onOpenSecurity: (() -> Unit)?) {
@@ -77,6 +78,10 @@ fun SettingsMenu(darkTheme: Boolean, onToggleTheme: () -> Unit, onOpen: (Setting
             supportingContent = { Text(stringResource(R.string.settings_categories_hint)) },
             leadingContent = { Icon(painterResource(R.drawable.ic_nav_statistics), contentDescription = null) },
             colors = colors, modifier = Modifier.clickableRow { onOpen(SettingsPage.CATEGORIES) })
+        ListItem(headlineContent = { Text(stringResource(R.string.settings_assistant)) },
+            supportingContent = { Text(stringResource(R.string.assistant_setup_title)) },
+            leadingContent = { Icon(painterResource(R.drawable.ic_assistant), contentDescription = null) },
+            colors = colors, modifier = Modifier.clickableRow { onOpen(SettingsPage.ASSISTANT) })
         ListItem(headlineContent = { Text(stringResource(R.string.settings_dark_theme)) },
             leadingContent = { Icon(painterResource(R.drawable.ic_dark_mode), contentDescription = null) },
             trailingContent = { Switch(checked = darkTheme, onCheckedChange = { onToggleTheme() }) },
@@ -85,6 +90,9 @@ fun SettingsMenu(darkTheme: Boolean, onToggleTheme: () -> Unit, onOpen: (Setting
             supportingContent = { Text(stringResource(R.string.settings_security_hint)) },
             leadingContent = { Icon(painterResource(R.drawable.ic_lock), contentDescription = null) },
             colors = colors, modifier = Modifier.clickableRow(onOpenSecurity))
+        ListItem(headlineContent = { Text(stringResource(R.string.settings_licenses)) },
+            supportingContent = { Text(stringResource(R.string.settings_licenses_hint)) },
+            colors = colors, modifier = Modifier.clickableRow { onOpen(SettingsPage.LICENSES) })
     }
 }
 

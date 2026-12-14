@@ -82,6 +82,7 @@ class HomeActions(
     val onOpenFilters: () -> Unit,
     val onOpenTransactions: () -> Unit,
     val onManageRecurring: () -> Unit,
+    val onOpenAssistant: () -> Unit,
 )
 
 /**
@@ -118,7 +119,7 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // 1. Identidad, ajustes y periodo compartido.
-        item { HomeTopBar(actions.onOpenSettings) }
+        item { HomeTopBar(actions.onOpenSettings, actions.onOpenAssistant) }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PeriodHeader(explorer, actions.onOpenFilters)
@@ -153,15 +154,19 @@ fun HomeScreen(
 }
 
 /**
- * Cabecera de Inicio: nombre de la app y acceso a Ajustes.
+ * Cabecera de Inicio: nombre de la app y accesos al asistente y a Ajustes.
  *
- * Entrada: acción que abre Ajustes (mensualidades, categorías, tema, seguridad y copias).
+ * Entradas: acción que abre Ajustes (mensualidades, categorías, tema, seguridad y copias) y la que
+ * abre el asistente.
  */
 @Composable
-private fun HomeTopBar(onOpenSettings: () -> Unit) {
+private fun HomeTopBar(onOpenSettings: () -> Unit, onOpenAssistant: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f).semantics { heading() })
+        IconButton(onClick = onOpenAssistant) {
+            Icon(painterResource(R.drawable.ic_assistant), contentDescription = stringResource(R.string.assistant_open))
+        }
         IconButton(onClick = onOpenSettings) {
             Icon(painterResource(R.drawable.ic_settings), contentDescription = stringResource(R.string.settings_open))
         }

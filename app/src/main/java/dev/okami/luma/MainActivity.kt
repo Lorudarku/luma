@@ -31,7 +31,10 @@ import dev.okami.luma.security.EncryptedBackupRepository
 import dev.okami.luma.security.VaultSession
 import dev.okami.luma.security.VaultSessionManager
 import dev.okami.luma.security.VaultStatus
+import dev.okami.luma.assistant.ModelFileStore
 import dev.okami.luma.ui.LumaApp
+import dev.okami.luma.ui.assistant.AssistantViewModel
+import dev.okami.luma.ui.assistant.ModelInstallerViewModel
 import dev.okami.luma.ui.categories.CategoriesViewModel
 import dev.okami.luma.ui.explorer.ExplorerViewModel
 import dev.okami.luma.ui.recurring.RecurringExpensesViewModel
@@ -48,6 +51,13 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : FragmentActivity() {
     private val vault: VaultSessionManager by viewModels()
+    // El instalador del modelo sobrevive al bloqueo que provoca abrir el selector de archivos.
+    private val modelInstaller: ModelInstallerViewModel by viewModels {
+        ModelInstallerViewModel.factory(ModelFileStore(applicationContext), (application as LumaApplication).modelDownloads)
+    }
+    private val pickModel = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) modelInstaller.import(uri)
+    }
     private var authenticating = false
     private val themePreference by lazy { ThemePreferenceStore(applicationContext) }
     private val exportDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
@@ -132,6 +142,11 @@ class MainActivity : FragmentActivity() {
         val explorer = ViewModelProvider(session, ExplorerViewModel.factory(
             container.explorerRepository, container.categoryRepository,
         ))[ExplorerViewModel::class.java]
+        // El asistente vive con la sesión: al bloquear se libera el modelo y se olvida el chat.
+        val assistant = ViewModelProvider(session, AssistantViewModel.factory(
+            container.transactionRepository, container.recurringExpenseRepository,
+            container.categoryRepository, ModelFileStore(applicationContext),
+        ))[AssistantViewModel::class.java]
         val security = ViewModelProvider(session, SecurityViewModel.factory(
             EncryptedBackupRepository(applicationContext, session.database),
         ))[SecurityViewModel::class.java]
@@ -149,7 +164,8 @@ class MainActivity : FragmentActivity() {
             )
         } else {
             // 3. Exportar, importar y borrar pasan siempre por la pantalla de seguridad.
-            LumaApp(transactions, recurring, explorer, categories,
+            LumaApp(transactions, recurring, explorer, categories, assistant, modelInstaller,
+                onPickModel = { pickModel.launch(arrayOf("application/octet-stream", "*/*")) },
                 darkTheme = darkTheme, onToggleTheme = onToggleTheme,
                 securityContent = { onBack ->
                     SecurityScreen(
@@ -211,9 +227,14 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    /** En la demo de depuración abre la bóveda al volver a primer plano, sin pasar por el bloqueo. */
+    /**
+     * Al volver a primer plano: retoma la descarga del asistente si falta y, en la demo de
+     * depuración, abre la bóveda sin pasar por el bloqueo.
+     */
     override fun onStart() {
         super.onStart()
+        // Solo con Wi-Fi salvo que el usuario haya aceptado datos móviles; ver ModelDownloadController.
+        (application as LumaApplication).modelDownloads.startIfWanted()
         if (BuildConfig.DEMO_VAULT && vault.status.value == VaultStatus.LOCKED && !vault.recovering) authenticate()
     }
 

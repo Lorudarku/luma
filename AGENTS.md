@@ -29,11 +29,11 @@ No confundas las decisiones futuras de esta guía con funcionalidades ya impleme
 - `compileSdk`: 37; `targetSdk`: 37; `minSdk`: 26.
 - Compatibilidad Java de código fuente y destino: Java 11.
 - Jetpack Compose está habilitado. Las librerías Compose se versionan mediante BOM `2026.02.01` y se usa Material 3.
-- Dependencias principales presentes: AndroidX Core KTX `1.10.1`, Lifecycle `2.6.1`, Activity Compose `1.8.0`, Room `2.8.4`, Coroutines `1.11.0`, KSP `2.3.11`, Compose UI/Graphics/Preview/Material 3 y tooling de debug.
+- Dependencias principales presentes: LiteRT-LM `0.16.1` (última compatible con Kotlin 2.2), AndroidX Core KTX `1.10.1`, Lifecycle `2.6.1`, Activity Compose `1.8.0`, Room `2.8.4`, Coroutines `1.11.0`, KSP `2.3.11`, Compose UI/Graphics/Preview/Material 3 y tooling de debug.
 - Testing presente: JUnit 4 `4.13.2`, Coroutines Test `1.11.0`, Room Testing `2.8.4`, AndroidX JUnit `1.1.5`, Espresso `3.5.1` y Compose UI Test mediante el BOM.
 - La app incluye la vertical manual y su ampliación: modelo monetario exacto, validación, Room v4 sobre SQLCipher, alta, listado paginado, edición, eliminación confirmada, filtros compartidos, totales y balances por movimiento y moneda.
 - La estructura actual separa `domain`, `data` y `ui`; la composición de dependencias es manual mediante `LumaApplication` y `AppContainer`.
-- Hay navegación inferior local con iconos vectoriales: Inicio, el botón Añadir y Movimientos. Ajustes (engranaje de Inicio) agrupa gastos mensuales, categorías, tema claro/oscuro (guardado fuera de la base cifrada) y seguridad. Un periodo y filtros compartidos se eligen tocando la cabecera del periodo. Inicio explica las cifras en frases y en dinero, sin porcentajes: dinero actual, resultado del periodo, gasto frente a «lo habitual» (media de periodos anteriores hasta el mismo día) y gasto por meses, con gráficas Canvas que llevan ejes en dinero y fechas. Movimientos se agrupan por día con buscador y hoja de detalle. Hay copias cifradas manuales y recuperación; no hay framework de inyección, IA, voz ni dependencias de red. Consultar `IMPLEMENTATION_STATUS.md` antes de dar por validado el flujo en dispositivo.
+- Hay navegación inferior local con iconos vectoriales: Inicio, el botón Añadir y Movimientos. Ajustes (engranaje de Inicio) agrupa gastos mensuales, categorías, tema claro/oscuro (guardado fuera de la base cifrada) y seguridad. Un periodo y filtros compartidos se eligen tocando la cabecera del periodo. Inicio explica las cifras en frases y en dinero, sin porcentajes: dinero actual, resultado del periodo, gasto frente a «lo habitual» (media de periodos anteriores hasta el mismo día) y gasto por meses, con gráficas Canvas que llevan ejes en dinero y fechas. Movimientos se agrupan por día con buscador y hoja de detalle. Hay copias cifradas manuales y recuperación; no hay framework de inyección ni dependencias de red. Hay un asistente local opcional (paquetes `assistant` y `ui/assistant`): LiteRT-LM 0.16.1 ejecuta Gemma 4 E2B, que la app descarga sola (con Wi-Fi, URL y SHA-256 fijados) en un servicio en primer plano; es la única conexión de red y no envía datos del usuario; la voz se graba en memoria y la transcribe el mismo modelo; el modelo solo propone llamadas a herramientas que se validan y confirman antes de guardar. Consultar `IMPLEMENTATION_STATUS.md` antes de dar por validado el flujo en dispositivo.
 - El manifiesto declara biometría y protección frente a overlays, tiene `android:allowBackup="false"` y excluye backups y transferencias automáticas. Keystore exige autenticación; por decisión de compatibilidad se prefiere hardware seguro sin exigirlo y se acepta el respaldo por software. No recrees claves perdidas de bases existentes. Los límites y revisiones pendientes se documentan en `SECURITY.md`.
 
 No cambies `minSdk`, `targetSdk`, `compileSdk`, Kotlin, AGP, Compose, Gradle ni dependencias importantes como parte incidental de otra tarea. Trata cada actualización como una tarea independiente y justificada.
@@ -80,7 +80,7 @@ La exactitud monetaria es obligatoria.
 
 ## IA y lenguaje natural
 
-La entrada en lenguaje natural y la IA son directrices futuras; no están implementadas. La IA interpreta intención, pero nunca es autoridad sobre los datos del usuario.
+La entrada en lenguaje natural y la IA ya tienen una primera implementación local (ver «Estado actual»); estas reglas siguen siendo obligatorias. La IA interpreta intención, pero nunca es autoridad sobre los datos del usuario.
 
 El flujo obligatorio es:
 
@@ -96,7 +96,7 @@ El flujo obligatorio es:
 
 ## Reconocimiento de voz
 
-La voz también es una capacidad futura y opcional.
+La voz es una capacidad opcional, ya implementada en el asistente.
 
 - Prefiere reconocimiento on-device cuando Android y el dispositivo lo permitan.
 - Trata toda transcripción como entrada externa no confiable y sométela a validación y confirmación.

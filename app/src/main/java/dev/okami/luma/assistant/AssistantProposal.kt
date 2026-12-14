@@ -1,0 +1,136 @@
+package dev.okami.luma.assistant
+
+import dev.okami.luma.domain.model.Transaction
+import dev.okami.luma.domain.model.TransactionType
+
+/**
+ * Movimiento propuesto por el asistente tal y como lo verá y podrá corregir el usuario.
+ *
+ * Los campos son texto editable: nada se convierte en [Transaction] hasta que el validador de
+ * Luma lo acepta al confirmar. [categoryId] ya está resuelto contra el catálogo local.
+ * [amountNeedsReview] marca un importe que no aparece en lo que escribió el usuario: puede ser
+ * un error del modelo y la tarjeta lo resalta.
+ */
+data class MovementDraft(
+    val type: TransactionType,
+    val amountText: String,
+    val dateText: String,
+    val categoryId: String?,
+    val description: String,
+    val amountNeedsReview: Boolean = false,
+)
+
+/** Criterios con los que el repositorio busca el movimiento al que se refiere el usuario. */
+data class MovementQuery(
+    val text: String?,
+    val dateText: String?,
+    val amountText: String?,
+)
+
+/**
+ * Cambios pedidos para un movimiento existente; `null` significa «no tocar este campo».
+ *
+ * [categoryId] solo se aplica si [changeCategory] es verdadero, para distinguir «sin categoría»
+ * de «sin cambios».
+ */
+data class MovementChanges(
+    val type: TransactionType? = null,
+    val amountText: String? = null,
+    val dateText: String? = null,
+    val changeCategory: Boolean = false,
+    val categoryId: String? = null,
+    val description: String? = null,
+) {
+    /** Indica si la petición no cambia nada y, por tanto, no merece una tarjeta de edición. */
+    val isEmpty: Boolean
+        get() = type == null && amountText == null && dateText == null && !changeCategory && description == null
+}
+
+/**
+ * Acción que el asistente propone y que el usuario debe confirmar en una tarjeta.
+ *
+ * El modelo nunca ve ni elige identificadores: las ediciones y los borrados llevan los
+ * candidatos que encontró el repositorio y el usuario elige uno.
+ */
+sealed interface AssistantProposal {
+    /**
+     * Uno o varios movimientos nuevos que se guardan juntos.
+     *
+     * [adjustment] explica en la tarjeta de dónde sale el importe cuando el movimiento corrige el
+     * saldo; no cambia cómo se valida ni se guarda.
+     */
+    data class CreateMovements(
+        val drafts: List<MovementDraft>,
+        val adjustment: BalanceAdjustment? = null,
+    ) : AssistantProposal
+
+    /** Gasto que se repite cada mes el día [dayOfMonth], a partir de la próxima fecha posible. */
+    data class CreateMonthly(val draft: MovementDraft, val dayOfMonth: Int) : AssistantProposal
+
+    /** Modificación de un movimiento elegido entre [candidates]. */
+    data class EditMovement(
+        val candidates: List<Transaction>,
+        val selectedId: String?,
+        val changes: MovementChanges,
+    ) : AssistantProposal
+
+    /** Borrado de un movimiento elegido entre [candidates]. */
+    data class DeleteMovement(
+        val candidates: List<Transaction>,
+        val selectedId: String?,
+    ) : AssistantProposal
+}
+
+/**
+ * Cálculo de un ajuste de saldo: lo que Luma cuenta y lo que el usuario dice tener.
+ *
+ * Importes en unidades mínimas de la moneda del asistente; pueden ser negativos o cero.
+ * [targetText] es el saldo tal y como lo leyó el parser, para comprobar que el usuario lo dijo.
+ */
+data class BalanceAdjustment(
+    val currentMinor: Long,
+    val targetMinor: Long,
+    val targetText: String,
+)
+
+/**
+ * Movimiento que lleva el saldo de [currentMinor] a [targetMinor].
+ *
+ * Entradas: saldo que calcula Luma y saldo real, en unidades mínimas.
+ * Salida: gasto si sobra dinero, ingreso si falta, con el importe positivo; `null` si ya cuadran.
+ * Errores: [ArithmeticException] si la diferencia no cabe en [Long].
+ */
+fun adjustmentMovement(currentMinor: Long, targetMinor: Long): Pair<TransactionType, Long>? {
+    val difference = Math.subtractExact(targetMinor, currentMinor)
+    return when {
+        difference == 0L -> null
+        difference < 0L -> TransactionType.EXPENSE to Math.negateExact(difference)
+        else -> TransactionType.INCOME to difference
+    }
+}
+
+/**
+ * Petición del modelo ya tipada, antes de consultar el repositorio.
+ *
+ * Las de creación pasan directamente a tarjeta; las de edición y borrado necesitan antes que el
+ * repositorio busque candidatos con [query].
+ */
+sealed interface ParsedRequest {
+    /** Propuesta de creación lista para mostrar. */
+    data class Ready(val proposal: AssistantProposal) : ParsedRequest
+
+    /** Edición pendiente de buscar el movimiento. */
+    data class Edit(val query: MovementQuery, val changes: MovementChanges) : ParsedRequest
+
+    /** Borrado pendiente de buscar el movimiento. */
+    data class Delete(val query: MovementQuery) : ParsedRequest
+
+    /**
+     * Ajuste de saldo pendiente de conocer el saldo actual. [targetText] es el importe sin signo,
+     * normalizado con coma decimal; [negative] indica un saldo en números rojos.
+     */
+    data class AdjustBalance(val targetText: String, val negative: Boolean) : ParsedRequest
+
+    /** La respuesta del modelo no es utilizable; se pide al usuario que lo reformule. */
+    data object Unusable : ParsedRequest
+}

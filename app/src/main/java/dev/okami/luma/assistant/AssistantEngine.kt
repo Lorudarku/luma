@@ -1,0 +1,51 @@
+package dev.okami.luma.assistant
+
+/** Contexto de un tema nuevo: instrucciones de sistema y descripciones de herramientas. */
+data class AssistantContext(val instructions: String, val toolSchemas: List<String>)
+
+/** Llamada a herramienta tal y como la devuelve el modelo, sin validar. */
+data class ToolCallRequest(val name: String, val arguments: Map<String, Any?>)
+
+/** Respuesta del modelo: llamadas a herramientas o una frase (normalmente una pregunta). */
+sealed interface ModelReply {
+    /** El modelo propone una o varias acciones. */
+    data class ToolCalls(val calls: List<ToolCallRequest>) : ModelReply
+
+    /** El modelo contesta con texto, p. ej. para pedir un dato que falta. */
+    data class Text(val text: String) : ModelReply
+}
+
+/**
+ * Motor que interpreta mensajes. La interfaz aísla el runtime concreto (hoy LiteRT-LM) para poder
+ * cambiar de modelo sin tocar la app, y para probar el ViewModel con un motor falso.
+ */
+interface AssistantEngine {
+    /**
+     * Carga el modelo si aún no lo está. Puede tardar varios segundos.
+     *
+     * Efectos: reserva memoria del modelo hasta [close].
+     */
+    suspend fun prepare()
+
+    /**
+     * Envía un mensaje escrito dentro del tema actual y espera la respuesta completa.
+     *
+     * Entradas: texto del usuario y contexto que se usa si empieza un tema nuevo.
+     * Salida: llamadas a herramientas o texto. Nunca escribe datos.
+     */
+    suspend fun send(text: String, context: AssistantContext): ModelReply
+
+    /**
+     * Transcribe una nota de voz a texto, sin herramientas y fuera del tema actual.
+     *
+     * Entrada: WAV PCM de 16 bits, mono, a 16 kHz, que solo vive en memoria.
+     * Salida: lo que se oye, o texto vacío si no se entiende nada.
+     */
+    suspend fun transcribe(wav: ByteArray): String
+
+    /** Olvida el contexto de la conversación; el siguiente mensaje empieza un tema nuevo. */
+    fun startNewTopic()
+
+    /** Libera el modelo y su memoria. */
+    fun close()
+}

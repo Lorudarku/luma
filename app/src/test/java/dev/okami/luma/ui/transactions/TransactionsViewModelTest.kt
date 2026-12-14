@@ -308,6 +308,18 @@ class TransactionsViewModelTest {
             deleted += id
             transactions.value = transactions.value.filterNot { it.id == id }
         }
+
+        /** Simula un alta en lote reutilizando el alta individual. */
+        override suspend fun addAll(transactions: List<Transaction>) = transactions.forEach { add(it) }
+
+        /** Devuelve los movimientos del intervalo, del más reciente al más antiguo. */
+        override suspend fun findBetween(from: java.time.Instant, to: java.time.Instant, limit: Int) =
+            transactions.value.filter { it.occurredAt in from..to }.sortedByDescending { it.occurredAt }.take(limit)
+
+        /** Ingresos menos gastos anteriores a [before] en esa moneda. */
+        override suspend fun balanceBefore(currency: String, before: java.time.Instant) =
+            transactions.value.filter { it.money.currencyCode == currency && it.occurredAt < before }
+                .sumOf { if (it.type == TransactionType.INCOME) it.money.amountMinor else -it.money.amountMinor }
     }
 
     /** Editar una cuota a ingreso elimina metadatos y permite revisar el valor exacto. */

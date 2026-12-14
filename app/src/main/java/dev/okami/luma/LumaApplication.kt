@@ -1,6 +1,8 @@
 package dev.okami.luma
 
 import android.app.Application
+import dev.okami.luma.assistant.ModelDownloadController
+import dev.okami.luma.assistant.ModelFileStore
 import dev.okami.luma.data.CategoryRepositoryImpl
 import dev.okami.luma.data.RecurringExpenseRepositoryImpl
 import dev.okami.luma.data.TransactionRepositoryImpl
@@ -12,6 +14,13 @@ import dev.okami.luma.domain.repository.RecurringExpenseRepository
 import dev.okami.luma.domain.repository.TransactionRepository
 
 class LumaApplication : Application() {
+    /**
+     * Descarga del modelo del asistente, compartida por la Activity y el servicio de descarga.
+     *
+     * No toca datos del usuario, así que vive con la aplicación y no con la sesión cifrada.
+     */
+    val modelDownloads: ModelDownloadController by lazy { ModelDownloadController(this, ModelFileStore(this)) }
+
     /**
      * Conecta dependencias a una base previamente desbloqueada.
      *

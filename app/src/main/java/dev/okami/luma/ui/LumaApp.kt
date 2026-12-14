@@ -30,6 +30,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.okami.luma.R
+import dev.okami.luma.ui.assistant.AssistantModelSettings
+import dev.okami.luma.ui.assistant.AssistantScreen
+import dev.okami.luma.ui.assistant.AssistantViewModel
+import dev.okami.luma.ui.assistant.ModelInstallerViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okami.luma.ui.categories.CategoriesRoute
 import dev.okami.luma.ui.categories.CategoriesViewModel
 import dev.okami.luma.ui.explorer.ActiveFilterChips
@@ -44,6 +49,7 @@ import dev.okami.luma.ui.home.HomeScreen
 import dev.okami.luma.ui.recurring.RecurringExpensesRoute
 import dev.okami.luma.ui.recurring.RecurringExpensesViewModel
 import dev.okami.luma.ui.settings.CategoryManagementList
+import dev.okami.luma.ui.settings.LicensesContent
 import dev.okami.luma.ui.settings.SettingsFrame
 import dev.okami.luma.ui.settings.SettingsMenu
 import dev.okami.luma.ui.settings.SettingsPage
@@ -63,11 +69,11 @@ private enum class AppDestination(
  * Organiza las dos pantallas diarias (Inicio y Movimientos), el botón Añadir y Ajustes, sin
  * framework de navegación.
  *
- * Entradas: ViewModels retenidos por la sesión, tema aplicado y su alternancia, y pantalla de
- * seguridad opcional.
+ * Entradas: ViewModels retenidos por la sesión (incluido el del asistente), instalador del modelo
+ * y selector de su archivo, tema aplicado y su alternancia, y pantalla de seguridad opcional.
  * Salida: Scaffold raíz con destino restaurable, barra inferior Inicio · Añadir · Movimientos y
  * hoja de periodo y filtros común.
- * Pasos: 1) seguridad y Ajustes, si están abiertos, ocupan toda la pantalla; 2) cada destino recibe
+ * Pasos: 1) seguridad, asistente y Ajustes, si están abiertos, ocupan toda la pantalla; 2) cada destino recibe
  * el periodo compartido y la apertura de filtros; 3) la hoja de filtros se compone una sola vez.
  */
 @Composable
@@ -76,6 +82,9 @@ fun LumaApp(
     recurringExpensesViewModel: RecurringExpensesViewModel,
     explorer: ExplorerViewModel,
     categoriesViewModel: CategoriesViewModel,
+    assistantViewModel: AssistantViewModel,
+    modelInstaller: ModelInstallerViewModel,
+    onPickModel: () -> Unit,
     darkTheme: Boolean = false,
     onToggleTheme: () -> Unit = {},
     securityContent: (@Composable (() -> Unit) -> Unit)? = null,
@@ -90,9 +99,16 @@ fun LumaApp(
         securityContent { security = false }
         return
     }
+    var showAssistant by rememberSaveable { mutableStateOf(false) }
+    if (showAssistant) {
+        val install by modelInstaller.state.collectAsStateWithLifecycle()
+        AssistantScreen(assistantViewModel, install, onPickModel, modelInstaller::download) { showAssistant = false }
+        return
+    }
     if (settings != null) {
-        SettingsHost(settings, { settingsName = it?.name }, recurringExpensesViewModel, categoriesViewModel, darkTheme, onToggleTheme,
-            securityContent?.let { { security = true } })
+        SettingsHost(settings, { settingsName = it?.name }, recurringExpensesViewModel, categoriesViewModel,
+            AssistantSettingsDeps(assistantViewModel, modelInstaller, onPickModel),
+            darkTheme, onToggleTheme, securityContent?.let { { security = true } })
         return
     }
     var destinationName by rememberSaveable {
@@ -140,6 +156,7 @@ fun LumaApp(
                             onOpenFilters = openFilters,
                             onOpenTransactions = { navigate(AppDestination.TRANSACTIONS) },
                             onManageRecurring = { settingsName = SettingsPage.RECURRING.name },
+                            onOpenAssistant = { showAssistant = true },
                         ),
                         Modifier.weight(1f).periodSwipe(explorer),
                     )
@@ -178,16 +195,24 @@ private fun RowScope.NavItem(item: AppDestination, current: AppDestination, navi
     )
 }
 
+/** Lo que necesita la página de Ajustes del asistente. */
+private class AssistantSettingsDeps(
+    val viewModel: AssistantViewModel,
+    val installer: ModelInstallerViewModel,
+    val onPickModel: () -> Unit,
+)
+
 /**
  * Ajustes a pantalla completa: el menú y sus páginas de gestión.
  *
- * Entradas: página visible, cambio de página (`null` cierra Ajustes), ViewModels de mensualidades
- * y categorías, tema y su alternancia, y apertura opcional de seguridad.
+ * Entradas: página visible, cambio de página (`null` cierra Ajustes), ViewModels de mensualidades,
+ * categorías y asistente, tema y su alternancia, y apertura opcional de seguridad.
  * Pasos: 1) atrás sube un nivel; 2) cada página lleva su barra con «volver».
  */
 @Composable
 private fun SettingsHost(page: SettingsPage, onPage: (SettingsPage?) -> Unit, recurring: RecurringExpensesViewModel,
-    categories: CategoriesViewModel, darkTheme: Boolean, onToggleTheme: () -> Unit, onOpenSecurity: (() -> Unit)?) {
+    categories: CategoriesViewModel, assistant: AssistantSettingsDeps, darkTheme: Boolean, onToggleTheme: () -> Unit,
+    onOpenSecurity: (() -> Unit)?) {
     // 1. Desde una página se vuelve al menú; desde el menú se cierra.
     val back = { onPage(if (page == SettingsPage.MENU) null else SettingsPage.MENU) }
     BackHandler(onBack = back)
@@ -202,6 +227,12 @@ private fun SettingsHost(page: SettingsPage, onPage: (SettingsPage?) -> Unit, re
             }
             SettingsPage.CATEGORIES -> SettingsFrame(stringResource(R.string.categories_title), back) {
                 CategoriesRoute(categories, Modifier.fillMaxSize()) { state, actions -> CategoryManagementList(state, actions) }
+            }
+            SettingsPage.ASSISTANT -> SettingsFrame(stringResource(R.string.settings_assistant), back) {
+                AssistantModelSettings(assistant.viewModel, assistant.installer, assistant.onPickModel)
+            }
+            SettingsPage.LICENSES -> SettingsFrame(stringResource(R.string.settings_licenses), back) {
+                LicensesContent()
             }
         }
     }

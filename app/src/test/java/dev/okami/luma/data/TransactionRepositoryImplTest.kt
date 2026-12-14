@@ -86,6 +86,22 @@ class TransactionRepositoryImplTest {
             entities.value += transaction
         }
 
+        /** Simula la inserción de un lote con las mismas reglas que [insert]. */
+        override suspend fun insertAll(transactions: List<TransactionEntity>) {
+            transactions.forEach { insert(it) }
+        }
+
+        /** Filtra el intervalo, ordena del más reciente al más antiguo y aplica el límite. */
+        override suspend fun findBetween(fromMillis: Long, toMillis: Long, limit: Int): List<TransactionEntity> =
+            entities.value.filter { it.occurredAtEpochMillis in fromMillis..toMillis }
+                .sortedByDescending { it.occurredAtEpochMillis }
+                .take(limit)
+
+        /** Suma por tipo como la consulta real. */
+        override suspend fun totalsBefore(currency: String, beforeMillis: Long): List<dev.okami.luma.data.local.TypeTotal> =
+            entities.value.filter { it.currencyCode == currency && it.occurredAtEpochMillis < beforeMillis }
+                .groupBy { it.type }.map { (type, rows) -> dev.okami.luma.data.local.TypeTotal(type, rows.sumOf { it.amountMinor }) }
+
         /**
          * Simula la inserción idempotente de una ocurrencia recurrente.
          *

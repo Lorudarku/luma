@@ -62,6 +62,8 @@ dependencies {
     implementation(libs.androidx.room.paging)
     implementation(libs.sqlcipher)
     implementation(libs.androidx.biometric)
+    // Motor local del asistente (Gemma 4 E2B); sin red: el modelo lo elige el usuario desde un archivo.
+    implementation(libs.litertlm.android)
     implementation(libs.androidx.paging.runtime)
     implementation(libs.androidx.paging.compose)
     implementation(platform(libs.androidx.compose.bom))

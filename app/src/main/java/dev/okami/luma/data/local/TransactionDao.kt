@@ -57,6 +57,38 @@ interface TransactionDao {
     suspend fun insert(transaction: TransactionEntity)
 
     /**
+     * Inserta varias entidades en una única transacción: o se guardan todas o ninguna.
+     *
+     * Entrada: entidades ya validadas. Efectos: aborta todo el lote ante un identificador duplicado.
+     */
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAll(transactions: List<TransactionEntity>)
+
+    /**
+     * Lee los movimientos de un intervalo, del más reciente al más antiguo, con un límite.
+     *
+     * Entradas: instantes inclusivos en milisegundos y número máximo de filas.
+     * Salida: entidades del intervalo; usada para buscar candidatos sin cargar todo el histórico.
+     */
+    @Query(
+        "SELECT * FROM transactions WHERE occurredAtEpochMillis BETWEEN :fromMillis AND :toMillis " +
+            "ORDER BY occurredAtEpochMillis DESC, id DESC LIMIT :limit"
+    )
+    suspend fun findBetween(fromMillis: Long, toMillis: Long, limit: Int): List<TransactionEntity>
+
+    /**
+     * Suma los importes de una moneda por tipo anteriores a un instante.
+     *
+     * Entradas: código de moneda e instante exclusivo en milisegundos.
+     * Salida: una fila por tipo presente; SQLite lanza error ante overflow en vez de truncar.
+     */
+    @Query(
+        "SELECT type, SUM(amountMinor) AS total FROM transactions " +
+            "WHERE currencyCode = :currency AND occurredAtEpochMillis < :beforeMillis GROUP BY type"
+    )
+    suspend fun totalsBefore(currency: String, beforeMillis: Long): List<TypeTotal>
+
+    /**
      * Inserta una ocurrencia recurrente sin duplicarla si ya existe.
      *
      * Entrada: entidad con regla y fecha de ocurrencia.
@@ -101,3 +133,6 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE id = :id LIMIT 1")
     suspend fun findById(id: String): TransactionEntity?
 }
+
+/** Total de una moneda para un tipo de movimiento, en unidades mínimas. */
+data class TypeTotal(val type: String, val total: Long)

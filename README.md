@@ -1,6 +1,6 @@
 # Luma
 
-Aplicación Android de finanzas personales: ingresos, gastos, categorías, mensualidades, filtros y gráficos. Funciona sin cuenta ni backend; los datos se almacenan localmente con Room y SQLCipher. No incluye publicidad, analítica ni permiso de Internet.
+Aplicación Android de finanzas personales: ingresos, gastos, categorías, mensualidades, filtros y gráficos. Funciona sin cuenta ni backend; los datos se almacenan localmente con Room y SQLCipher. No incluye publicidad ni analítica. Solo se conecta a Internet para descargar una vez el modelo del asistente local; tus datos nunca salen del teléfono.
 
 **Estado: en desarrollo.** El destino previsto es Google Play. La publicación del código no significa que la aplicación esté validada para distribuirla como versión estable. Consulta [las correcciones de la auditoría](AUDIT_FOLLOWUP.md) y [las verificaciones pendientes](IMPLEMENTATION_STATUS.md).
 
@@ -18,7 +18,7 @@ No hay conversión entre monedas, sincronización, IA ni reconocimiento de voz i
 
 Requiere Android SDK Platform 37.0, Build Tools 36.0.0 y un JDK completo. El daemon Gradle utiliza Java 25 mediante `gradle/gradle-daemon-jvm.properties`; la compatibilidad del código Java sigue siendo 11. El wrapper fija Gradle 9.5.0. Android mínimo: API 26, con bloqueo de pantalla configurado.
 
-Configura el SDK mediante Android Studio, `ANDROID_HOME` o un `local.properties` privado. El build descarga herramientas y dependencias desde sus repositorios; la aplicación funciona offline.
+Configura el SDK mediante Android Studio, `ANDROID_HOME` o un `local.properties` privado. El build descarga herramientas y dependencias desde sus repositorios; la aplicación funciona offline (el asistente, una vez descargado su modelo).
 
 ```bash
 ./gradlew test lint assembleDebug assembleDebugAndroidTest bundleRelease

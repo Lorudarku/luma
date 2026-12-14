@@ -4,7 +4,9 @@ import dev.okami.luma.data.local.TransactionDao
 import dev.okami.luma.data.mapper.toDomain
 import dev.okami.luma.data.mapper.toEntity
 import dev.okami.luma.domain.model.Transaction
+import dev.okami.luma.domain.model.TransactionType
 import dev.okami.luma.domain.repository.TransactionRepository
+import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -55,5 +57,32 @@ class TransactionRepositoryImpl(
         check(transactionDao.deletePreservingOccurrence(id) == 1) {
             "Transaction '$id' does not exist."
         }
+    }
+
+    /**
+     * Convierte y persiste un lote en una única transacción de Room.
+     *
+     * Entrada: transacciones validadas. Efectos: inserta todas o ninguna.
+     */
+    override suspend fun addAll(transactions: List<Transaction>) {
+        transactionDao.insertAll(transactions.map { it.toEntity() })
+    }
+
+    /**
+     * Lee un intervalo acotado y lo convierte al dominio.
+     *
+     * Entradas: instantes inclusivos y límite. Salida: transacciones ordenadas por fecha descendente.
+     */
+    override suspend fun findBetween(from: Instant, to: Instant, limit: Int): List<Transaction> =
+        transactionDao.findBetween(from.toEpochMilli(), to.toEpochMilli(), limit).map { it.toDomain() }
+
+    /**
+     * Resta gastos a ingresos a partir de los totales por tipo de Room.
+     *
+     * Pasos: 1) SQLite suma por tipo; 2) la resta se comprueba para no desbordar.
+     */
+    override suspend fun balanceBefore(currency: String, before: Instant): Long {
+        val totals = transactionDao.totalsBefore(currency, before.toEpochMilli()).associate { it.type to it.total }
+        return Math.subtractExact(totals[TransactionType.INCOME.name] ?: 0L, totals[TransactionType.EXPENSE.name] ?: 0L)
     }
 }
