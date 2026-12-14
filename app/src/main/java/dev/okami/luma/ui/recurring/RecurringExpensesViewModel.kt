@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
 
 data class RecurringExpenseFormState(
     val editingId: String? = null,
+    val type: TransactionType = TransactionType.EXPENSE,
     val amountText: String = "",
     val currencyCode: String = DEFAULT_CURRENCY_CODE,
     val startDateText: String,
@@ -49,7 +50,20 @@ data class RecurringExpensesUiState(
     val isFormVisible: Boolean = false,
     val isSaving: Boolean = false,
     val pendingDeactivateId: String? = null,
+    val pendingDelete: PendingRuleDelete? = null,
     val error: Boolean = false,
+)
+
+/**
+ * Borrado de una regla esperando confirmación.
+ *
+ * [movementCount] son los movimientos que ya creó; [deleteMovements] indica si se borran con
+ * ella (lo habitual si se creó por error) o se conservan como movimientos normales.
+ */
+data class PendingRuleDelete(
+    val rule: RecurringExpense,
+    val movementCount: Int,
+    val deleteMovements: Boolean = true,
 )
 
 class RecurringExpensesViewModel(
@@ -96,6 +110,7 @@ class RecurringExpensesViewModel(
             it.copy(
                 form = RecurringExpenseFormState(
                     editingId = rule.id,
+                    type = rule.type,
                     amountText = formatMinorForInput(
                         rule.money.amountMinor,
                         rule.money.currencyCode,
@@ -119,6 +134,16 @@ class RecurringExpensesViewModel(
         if (_uiState.value.isSaving) return
         draftId = null
         _uiState.update { it.copy(form = emptyForm(), isFormVisible = false) }
+    }
+
+    /**
+     * Elige si la regla crea gastos o ingresos; solo al crearla, porque sus cuotas ya creadas
+     * tienen el tipo original.
+     *
+     * Entrada: tipo elegido.
+     */
+    fun updateType(type: TransactionType) = updateForm {
+        if (editingId == null) copy(type = type) else this
     }
 
     /**
@@ -167,7 +192,7 @@ class RecurringExpensesViewModel(
         val form = _uiState.value.form
         val validation = TransactionValidator.validate(
             id = form.editingId ?: draftId ?: idFactory().also { draftId = it },
-            type = TransactionType.EXPENSE,
+            type = form.type,
             amountText = form.amountText,
             currencyCode = form.currencyCode,
             dateText = form.startDateText,
@@ -201,6 +226,7 @@ class RecurringExpensesViewModel(
             description = transaction.description,
             categoryId = transaction.categoryId,
             active = existing?.active ?: true,
+            type = existing?.type ?: form.type,
         )
         _uiState.update { it.copy(isSaving = true) }
         viewModelScope.launch {
@@ -252,6 +278,53 @@ class RecurringExpensesViewModel(
                 throw error
             } catch (_: Exception) {
                 _uiState.update { it.copy(pendingDeactivateId = null, error = true) }
+            }
+        }
+    }
+
+    /**
+     * Prepara el borrado de una regla contando antes sus movimientos para explicarlo.
+     *
+     * Entrada: regla elegida. Efectos: abre el diálogo de confirmación.
+     */
+    fun requestDelete(rule: RecurringExpense) {
+        viewModelScope.launch {
+            try {
+                val count = repository.countMovements(rule.id)
+                _uiState.update { it.copy(pendingDelete = PendingRuleDelete(rule, count)) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                _uiState.update { it.copy(error = true) }
+            }
+        }
+    }
+
+    /** Elige si se borran también los movimientos ya creados por la regla. */
+    fun updateDeleteMovements(delete: Boolean) {
+        _uiState.update { state -> state.copy(pendingDelete = state.pendingDelete?.copy(deleteMovements = delete)) }
+    }
+
+    /** Cierra el diálogo de borrado sin cambios. */
+    fun dismissDelete() {
+        _uiState.update { it.copy(pendingDelete = null) }
+    }
+
+    /**
+     * Borra la regla confirmada y, si se eligió, sus movimientos.
+     *
+     * Efectos: escritura atómica en el repositorio; un fallo se muestra sin perder datos.
+     */
+    fun confirmDelete() {
+        val pending = _uiState.value.pendingDelete ?: return
+        viewModelScope.launch {
+            try {
+                repository.delete(pending.rule.id, pending.deleteMovements)
+                _uiState.update { it.copy(pendingDelete = null, error = false) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                _uiState.update { it.copy(pendingDelete = null, error = true) }
             }
         }
     }

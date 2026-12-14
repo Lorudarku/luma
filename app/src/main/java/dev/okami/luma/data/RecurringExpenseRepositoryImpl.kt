@@ -77,10 +77,29 @@ class RecurringExpenseRepositoryImpl(
     }
 
     /**
+     * Borra la regla, sus meses tratados y, si se pide, sus movimientos.
+     *
+     * Pasos: 1) movimientos fuera o desvinculados; 2) registro de meses; 3) la regla. Si la regla
+     * ya no existe se revierte todo.
+     */
+    override suspend fun delete(id: String, deleteMovements: Boolean) {
+        database.withTransaction {
+            // 1. Sin regla, sus movimientos no pueden seguir apuntando a ella.
+            if (deleteMovements) transactionDao.deleteByRule(id) else transactionDao.unlinkRule(id)
+            // 2-3. Sin registro de meses: si se vuelve a crear, empieza de cero.
+            recurringExpenseDao.forgetOccurrences(id)
+            check(recurringExpenseDao.delete(id) == 1) { "Recurring rule '$id' does not exist." }
+        }
+    }
+
+    /** Cuenta los movimientos vinculados a la regla. */
+    override suspend fun countMovements(id: String): Int = transactionDao.countByRule(id)
+
+    /**
      * Inserta todas las ocurrencias vencidas de forma atómica e idempotente.
      *
      * Entradas: fecha límite y zona horaria de persistencia.
-     * Efectos: añade únicamente gastos ausentes; nunca modifica el histórico existente.
+     * Efectos: añade únicamente cuotas ausentes, del tipo de su regla; nunca modifica el histórico existente.
      */
     override suspend fun generateDue(throughDate: LocalDate, zoneId: ZoneId) {
         database.withTransaction {
@@ -90,7 +109,7 @@ class RecurringExpenseRepositoryImpl(
     }
 
     /**
-     * Cambia la periodicidad de un gasto preservando su fila original y su histórico.
+     * Cambia la periodicidad de un gasto o ingreso preservando su fila original y su histórico.
      *
      * Entradas: transacción seleccionada, estado deseado, hoy y zona local.
      * Efectos: crea/asocia/reactiva o desactiva la regla y materializa vencimientos atómicamente.
@@ -101,9 +120,6 @@ class RecurringExpenseRepositoryImpl(
         throughDate: LocalDate,
         zoneId: ZoneId,
     ) {
-        require(transaction.type == TransactionType.EXPENSE) {
-            "Only expense transactions can be monthly."
-        }
         database.withTransaction {
             // 1. El ID ya asociado prevalece; para una fila manual se reutiliza su ID estable.
             val occurrenceDate = transaction.recurrenceDate
@@ -130,6 +146,7 @@ class RecurringExpenseRepositoryImpl(
                         description = transaction.description,
                         categoryId = transaction.categoryId,
                         active = true,
+                        type = transaction.type,
                     ).toEntity()
                 )
             } else if (!storedRule.active) {
@@ -171,7 +188,7 @@ class RecurringExpenseRepositoryImpl(
                 transactionDao.insert(
                     TransactionEntity(
                         id = recurringTransactionId(rule.id, occurrenceDate),
-                        type = TransactionType.EXPENSE.name,
+                        type = rule.type.name,
                         amountMinor = rule.money.amountMinor,
                         currencyCode = rule.money.currencyCode,
                         occurredAtEpochMillis = occurrenceDate.atStartOfDay(zoneId)

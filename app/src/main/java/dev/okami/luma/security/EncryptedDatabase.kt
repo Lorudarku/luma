@@ -35,11 +35,11 @@ object EncryptedDatabase {
         }
     }
 
-    /** Construye una instancia con esquema v4; entradas contexto/nombre/clave; migra sin borrado destructivo. */
+    /** Construye una instancia con esquema v5; entradas contexto/nombre/clave; migra sin borrado destructivo. */
     fun build(context: Context, name: String, key: ByteArray): LumaDatabase =
         Room.databaseBuilder(context, LumaDatabase::class.java, name)
             .openHelperFactory(PreservingCipherFactory(key))
-            .addMigrations(LumaDatabase.MIGRATION_1_2, LumaDatabase.MIGRATION_2_3, LumaDatabase.MIGRATION_3_4)
+            .addMigrations(LumaDatabase.MIGRATION_1_2, LumaDatabase.MIGRATION_2_3, LumaDatabase.MIGRATION_3_4, LumaDatabase.MIGRATION_4_5)
             .addCallback(LumaDatabase.SEED_CALLBACK)
             .setJournalMode(androidx.room.RoomDatabase.JournalMode.TRUNCATE)
             .build()
@@ -50,7 +50,7 @@ object EncryptedDatabase {
         context.deleteDatabase(temporary)
         val source = Room.databaseBuilder(context, LumaDatabase::class.java, "luma.db")
             .openHelperFactory(PreservingCipherFactory(null))
-            .addMigrations(LumaDatabase.MIGRATION_1_2, LumaDatabase.MIGRATION_2_3, LumaDatabase.MIGRATION_3_4).build()
+            .addMigrations(LumaDatabase.MIGRATION_1_2, LumaDatabase.MIGRATION_2_3, LumaDatabase.MIGRATION_3_4, LumaDatabase.MIGRATION_4_5).build()
         val target = build(context, temporary, key)
         try {
             // 1. El único consumidor de la base antigua es esta migración, antes de crear repositorios.

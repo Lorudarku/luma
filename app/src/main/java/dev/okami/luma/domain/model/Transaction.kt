@@ -36,8 +36,8 @@ data class Transaction(
         require((recurringExpenseId == null) == (recurrenceDate == null)) {
             "Recurring expense id and recurrence date must both be present or absent."
         }
-        require(recurringExpenseId == null || (recurringExpenseId.isNotBlank() && type == TransactionType.EXPENSE)) {
-            "Only expenses can represent a recurring occurrence."
+        require(recurringExpenseId == null || recurringExpenseId.isNotBlank()) {
+            "Recurring rule id must not be blank."
         }
     }
 }

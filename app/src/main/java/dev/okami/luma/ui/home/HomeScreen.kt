@@ -47,6 +47,7 @@ import dev.okami.luma.R
 import dev.okami.luma.domain.model.Category
 import dev.okami.luma.domain.model.ExplorerDashboard
 import dev.okami.luma.domain.model.RecurringExpense
+import dev.okami.luma.domain.model.TransactionType
 import dev.okami.luma.domain.model.SpendingHistory
 import dev.okami.luma.domain.model.SpendingPace
 import dev.okami.luma.domain.model.StatisticsPeriod
@@ -448,12 +449,12 @@ private fun UpcomingCard(upcoming: List<Pair<RecurringExpense, LocalDate>>, cate
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text(rule.description ?: category?.name ?: stringResource(R.string.monthly_expense),
+                    Text(rule.description ?: category?.name ?: stringResource(if (rule.type == TransactionType.INCOME) R.string.monthly_income_label else R.string.monthly_expense_label),
                         style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("${pluralStringResource(R.plurals.home_in_days, days, days)} · ${date.format(DateTimeFormatter.ofPattern("d MMM", locale))}",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text(formatMoneyDisplay(-rule.money.amountMinor, rule.money.currencyCode), style = MaterialTheme.typography.titleSmall)
+                Text(formatMoneyDisplay(if (rule.type == TransactionType.INCOME) rule.money.amountMinor else -rule.money.amountMinor, rule.money.currencyCode), style = MaterialTheme.typography.titleSmall)
             }
         }
     }

@@ -524,7 +524,7 @@ private fun TransactionFormSheet(
                         { Text(stringResource(R.string.description_too_long)) }
                     } else null,
                 )
-                if (form.editingId == null && form.type == TransactionType.EXPENSE) {
+                if (form.editingId == null) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

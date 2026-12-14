@@ -21,12 +21,16 @@ import dev.okami.luma.assistant.ModelReply
 import dev.okami.luma.assistant.MovementChanges
 import dev.okami.luma.assistant.MovementDraft
 import dev.okami.luma.assistant.MovementMatcher
+import dev.okami.luma.assistant.MovementQuery
 import dev.okami.luma.assistant.ParsedRequest
 import dev.okami.luma.assistant.ToolCallParser
 import dev.okami.luma.assistant.ToolCallRequest
 import dev.okami.luma.assistant.buildAssistantInstructions
 import dev.okami.luma.domain.model.Category
+import dev.okami.luma.domain.model.MAX_CATEGORY_EMOJI_CODE_POINTS
+import dev.okami.luma.domain.model.MAX_CATEGORY_NAME_LENGTH
 import dev.okami.luma.domain.model.MAX_TRANSACTION_DESCRIPTION_LENGTH
+import dev.okami.luma.domain.model.normalizeCategoryName
 import dev.okami.luma.domain.model.RecurringExpense
 import dev.okami.luma.domain.model.Transaction
 import dev.okami.luma.domain.model.TransactionType
@@ -49,6 +53,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -71,7 +76,10 @@ enum class ModelStatus { MISSING, IDLE, LOADING, READY, ERROR }
 enum class ChatRole { USER, ASSISTANT }
 
 /** Frases fijas del asistente; la pantalla las traduce a texto. */
-enum class AssistantNote { PROPOSAL, NOT_UNDERSTOOD, NOT_HEARD, NOT_FOUND, BALANCE_MATCHES, SAVED, MONTHLY_SAVED, EDITED, DELETED, DISCARDED, FAILED, UNDONE }
+enum class AssistantNote {
+    PROPOSAL, NOT_UNDERSTOOD, NOT_HEARD, NOT_FOUND, CATEGORY_NOT_FOUND, BALANCE_MATCHES, MONTHLY_DELETED, SAVED, MONTHLY_SAVED,
+    EDITED, DELETED, CATEGORY_SAVED, CATEGORY_DELETED, DISCARDED, FAILED, UNDONE,
+}
 
 /**
  * Entrada del chat.
@@ -90,7 +98,7 @@ data class ChatEntry(
 )
 
 /** Campos de un borrador que no superan la validación al confirmar. */
-enum class DraftError { AMOUNT, DATE, FUTURE_DATE, DESCRIPTION }
+enum class DraftError { AMOUNT, DATE, FUTURE_DATE, DESCRIPTION, CATEGORY_NAME, CATEGORY_DUPLICATE, CATEGORY_EMOJI }
 
 /** Estado completo de la pantalla del asistente. */
 data class AssistantUiState(
@@ -107,8 +115,12 @@ data class AssistantUiState(
 private sealed interface UndoAction {
     data class RemoveCreated(val ids: List<String>) : UndoAction
     data class Restore(val original: Transaction) : UndoAction
-    data class Reinsert(val original: Transaction) : UndoAction
+    data class Reinsert(val originals: List<Transaction>) : UndoAction
+    data class RemoveCategory(val id: String) : UndoAction
 }
+
+/** Palabras del usuario que piden varios movimientos a la vez («borra todos los gastos de hoy»). */
+private val PLURAL_REQUEST = Regex("\\b(todos|todas|los gastos|los ingresos|los movimientos)\\b")
 
 /**
  * Lleva la conversación con el asistente y convierte sus propuestas en escrituras confirmadas.
@@ -121,7 +133,7 @@ private sealed interface UndoAction {
 class AssistantViewModel(
     private val transactions: TransactionRepository,
     private val recurring: RecurringExpenseRepository,
-    categoryRepository: CategoryRepository,
+    private val categoryRepository: CategoryRepository,
     private val model: AssistantModel,
     private val clock: Clock = Clock.systemDefaultZone(),
     private val idFactory: () -> String = { UUID.randomUUID().toString() },
@@ -280,7 +292,8 @@ class AssistantViewModel(
      * Convierte las llamadas del modelo en una propuesta, buscando candidatos si hace falta.
      *
      * Entradas: llamadas del modelo y texto del usuario (escrito o transcrito).
-     * Pasos: 1) varias llamadas de creación se funden en una; 2) si no, se usa la primera
+     * Pasos: 1) varias llamadas de creación se funden en una, y varias de borrado en una lista;
+     * un borrado dicho en plural se amplía a todos los que encajan; 2) si no, se usa la primera
      * interpretable; 3) ediciones y borrados buscan el movimiento en el repositorio y un ajuste
      * que ya cuadra se dice en el chat; 4) se marcan
      * los importes que no aparecen en el texto.
@@ -288,26 +301,33 @@ class AssistantViewModel(
     private suspend fun handleCalls(calls: List<ToolCallRequest>, userText: String) {
         val categories = _uiState.value.categories
         val parsed = calls.map { ToolCallParser.parse(it.name, it.arguments, categories, today()) }
+            .map { request -> widenDelete(request, userText) }
         // 1. «Gasté 5 en café» y «10 en taxi» pueden llegar como dos llamadas: se muestran juntas.
         val creations = parsed.filterIsInstance<ParsedRequest.Ready>().map { it.proposal }
             .filterIsInstance<AssistantProposal.CreateMovements>()
+        val deletions = parsed.filterIsInstance<ParsedRequest.Delete>()
         val proposal = when {
             creations.size > 1 && calls.all { it.name == AssistantToolNames.CREATE_MOVEMENTS } ->
                 AssistantProposal.CreateMovements(creations.flatMap { it.drafts }.take(MAX_DRAFTS_PER_REQUEST))
+            // «Borra el café y el taxi» puede llegar como dos borrados: se confirman en una sola lista.
+            deletions.size > 1 && deletions.size == parsed.size -> mergedDelete(deletions, categories)
             // 2-3. Ante varias acciones distintas se atiende la primera que tenga sentido.
             else -> parsed.firstNotNullOfOrNull { resolve(it, categories) }
         }
         when {
             proposal == null && parsed.any { it is ParsedRequest.AdjustBalance } ->
                 addAssistant(ChatEntry(newId(), ChatRole.ASSISTANT, note = AssistantNote.BALANCE_MATCHES))
-            proposal == null && parsed.any { it is ParsedRequest.Edit || it is ParsedRequest.Delete } ->
+            proposal == null && parsed.any { it is ParsedRequest.DeleteCategory } ->
+                addAssistant(ChatEntry(newId(), ChatRole.ASSISTANT, note = AssistantNote.CATEGORY_NOT_FOUND))
+            proposal == null && parsed.any { it is ParsedRequest.Edit || it is ParsedRequest.Delete || it is ParsedRequest.DeleteMonthly } ->
                 addAssistant(ChatEntry(newId(), ChatRole.ASSISTANT, note = AssistantNote.NOT_FOUND))
             proposal == null -> addAssistant(ChatEntry(newId(), ChatRole.ASSISTANT, note = AssistantNote.NOT_UNDERSTOOD))
             else -> {
                 // 4. Un importe que el usuario no escribió se resalta para que lo revise.
                 val checked = AmountCrossCheck.mark(proposal, userText)
                 addAssistant(ChatEntry(newId(), ChatRole.ASSISTANT, note = AssistantNote.PROPOSAL))
-                _uiState.update { it.copy(proposal = checked) }
+                // Una categoría que ya existe se avisa antes de confirmar, no después.
+                _uiState.update { it.copy(proposal = checked, draftErrors = categoryErrors(checked, categories)) }
             }
         }
     }
@@ -322,11 +342,69 @@ class AssistantViewModel(
         is ParsedRequest.Edit -> candidates(request.query, categories).takeIf { it.isNotEmpty() }?.let {
             AssistantProposal.EditMovement(it, it.first().id, request.changes)
         }
-        is ParsedRequest.Delete -> candidates(request.query, categories).takeIf { it.isNotEmpty() }?.let {
-            AssistantProposal.DeleteMovement(it, it.first().id)
+        is ParsedRequest.Delete -> if (request.all) {
+            // «Todos»: cada criterio dado es obligatorio y todos salen marcados; sin criterios no se borra nada.
+            val query = request.query
+            if (!hasCriteria(query)) null else allMatching(query, categories).takeIf { it.isNotEmpty() }?.let { found ->
+                AssistantProposal.DeleteMovement(found, found.map { it.id }.toSet(), multiple = true)
+            }
+        } else {
+            candidates(request.query, categories).takeIf { it.isNotEmpty() }?.let {
+                AssistantProposal.DeleteMovement(it, setOf(it.first().id))
+            }
         }
         is ParsedRequest.AdjustBalance -> adjustment(request, categories)
+        is ParsedRequest.DeleteCategory -> MovementMatcher.matchCategories(request.name, categories)
+            .takeIf { it.isNotEmpty() }?.let { AssistantProposal.DeleteCategory(it, it.first().id) }
+        // Las reglas son pocas: se leen todas y se ordenan por parecido.
+        is ParsedRequest.DeleteMonthly -> MovementMatcher.rankRules(recurring.observeRules().first(), request.query, categories, ASSISTANT_CURRENCY)
+            .takeIf { it.isNotEmpty() }?.let { AssistantProposal.DeleteMonthly(it, it.first().id) }
         ParsedRequest.Unusable -> null
+    }
+
+    /**
+     * Convierte un borrado de uno en un borrado de todos cuando el usuario habló en plural.
+     *
+     * Entradas: petición tipada y texto del usuario. Salida: la misma petición o su versión «todos».
+     * El modelo pequeño a veces olvida `todos=true` en «elimina los gastos de hoy»; el texto del
+     * usuario lo decide de forma determinista y la tarjeta permite desmarcar cualquiera.
+     */
+    private fun widenDelete(request: ParsedRequest, userText: String): ParsedRequest =
+        if (request is ParsedRequest.Delete && !request.all && PLURAL_REQUEST.containsMatchIn(normalize(userText))) {
+            request.copy(all = true)
+        } else {
+            request
+        }
+
+    /**
+     * Une varios borrados en una sola lista para confirmar de una vez.
+     *
+     * Entradas: borrados tipados y categorías. Salida: propuesta múltiple o `null` si nada encaja.
+     * Pasos: 1) cada borrado aporta todos los que encajan («todos») o su mejor candidato; 2) se
+     * quitan duplicados y todos salen marcados.
+     */
+    private suspend fun mergedDelete(deletions: List<ParsedRequest.Delete>, categories: List<Category>): AssistantProposal? {
+        // 1. Cada petición se resuelve como si llegara sola.
+        val found = deletions.flatMap { request ->
+            if (request.all && hasCriteria(request.query)) allMatching(request.query, categories)
+            else candidates(request.query, categories).take(1)
+        }.distinctBy { it.id }
+        // 2. Una sola lista con casillas marcadas.
+        return found.takeIf { it.isNotEmpty() }?.let { AssistantProposal.DeleteMovement(it, it.map { t -> t.id }.toSet(), multiple = true) }
+    }
+
+    /** Indica si unos criterios bastan para «borrar todos»: sin ninguno se borraría el histórico. */
+    private fun hasCriteria(query: MovementQuery): Boolean =
+        query.text?.let { MovementMatcher.searchWords(it).isNotEmpty() } == true || query.dateText != null || query.amountText != null
+
+    /**
+     * Errores que ya se conocen al mostrar una categoría nueva, para avisar antes de confirmar.
+     *
+     * Entradas: propuesta y catálogo. Salida: errores de la fila 0 o ninguno.
+     */
+    private fun categoryErrors(proposal: AssistantProposal, categories: List<Category>): Map<Int, Set<DraftError>> {
+        if (proposal !is AssistantProposal.CreateCategory) return emptyMap()
+        return validateCategory(proposal, categories).second.takeIf { it.isNotEmpty() }?.let { mapOf(0 to it) }.orEmpty()
     }
 
     /**
@@ -362,11 +440,19 @@ class AssistantViewModel(
     }
 
     /** Busca y ordena movimientos guardados que encajan con la descripción del usuario. */
-    private suspend fun candidates(query: dev.okami.luma.assistant.MovementQuery, categories: List<Category>): List<Transaction> {
+    private suspend fun candidates(query: MovementQuery, categories: List<Category>): List<Transaction> {
         val window = MovementMatcher.searchWindow(query, today())
         val from = window.start.atStartOfDay(clock.zone).toInstant()
         val to = window.endInclusive.plusDays(1).atStartOfDay(clock.zone).toInstant().minusMillis(1)
         return MovementMatcher.rank(transactions.findBetween(from, to, SEARCH_LIMIT), query, categories, clock.zone, ASSISTANT_CURRENCY)
+    }
+
+    /** Todos los movimientos guardados que cumplen exactamente los criterios dados. */
+    private suspend fun allMatching(query: MovementQuery, categories: List<Category>): List<Transaction> {
+        val window = MovementMatcher.searchWindow(query, today())
+        val from = window.start.atStartOfDay(clock.zone).toInstant()
+        val to = window.endInclusive.plusDays(1).atStartOfDay(clock.zone).toInstant().minusMillis(1)
+        return MovementMatcher.all(transactions.findBetween(from, to, SEARCH_LIMIT), query, categories, clock.zone, ASSISTANT_CURRENCY)
     }
 
     /** Sustituye un borrador de la tarjeta por su versión corregida. */
@@ -395,9 +481,31 @@ class AssistantViewModel(
     fun selectCandidate(id: String) = updateProposal { proposal ->
         when (proposal) {
             is AssistantProposal.EditMovement -> if (proposal.candidates.any { it.id == id }) proposal.copy(selectedId = id) else proposal
-            is AssistantProposal.DeleteMovement -> if (proposal.candidates.any { it.id == id }) proposal.copy(selectedId = id) else proposal
+            is AssistantProposal.DeleteMovement -> when {
+                proposal.candidates.none { it.id == id } -> proposal
+                // Varios: cada toque marca o desmarca; uno: se elige ese.
+                proposal.multiple -> proposal.copy(selectedIds = if (id in proposal.selectedIds) proposal.selectedIds - id else proposal.selectedIds + id)
+                else -> proposal.copy(selectedIds = setOf(id))
+            }
+            is AssistantProposal.DeleteMonthly -> if (proposal.candidates.any { it.id == id }) proposal.copy(selectedId = id) else proposal
+            is AssistantProposal.DeleteCategory -> if (proposal.candidates.any { it.id == id }) proposal.copy(selectedId = id) else proposal
             else -> proposal
         }
+    }
+
+    /**
+     * Cambia el nombre o el emoji de la categoría propuesta antes de crearla.
+     *
+     * Efectos: actualiza la tarjeta y vuelve a comprobarla para que un nombre repetido se vea al escribirlo.
+     */
+    fun updateCategory(name: String, emoji: String) {
+        updateProposal { proposal -> if (proposal is AssistantProposal.CreateCategory) proposal.copy(name = name, emoji = emoji) else proposal }
+        _uiState.update { state -> state.copy(draftErrors = state.proposal?.let { categoryErrors(it, state.categories) }.orEmpty()) }
+    }
+
+    /** Elige si al borrar un mensual se borran también los movimientos que ya creó. */
+    fun updateDeleteMovements(delete: Boolean) = updateProposal { proposal ->
+        if (proposal is AssistantProposal.DeleteMonthly) proposal.copy(deleteMovements = delete) else proposal
     }
 
     /** Sustituye los cambios propuestos para el movimiento elegido. */
@@ -435,6 +543,9 @@ class AssistantViewModel(
                     is AssistantProposal.CreateMonthly -> confirmMonthly(proposal)
                     is AssistantProposal.EditMovement -> confirmEdit(proposal)
                     is AssistantProposal.DeleteMovement -> confirmDelete(proposal)
+                    is AssistantProposal.DeleteMonthly -> confirmDeleteMonthly(proposal)
+                    is AssistantProposal.CreateCategory -> confirmCreateCategory(proposal)
+                    is AssistantProposal.DeleteCategory -> confirmDeleteCategory(proposal)
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -485,7 +596,7 @@ class AssistantViewModel(
         val start = firstMonthlyDate(proposal.dayOfMonth, today())
         val rule = RecurringExpense(
             id = idFactory(), money = (amount as AmountParseResult.Valid).money, dayOfMonth = proposal.dayOfMonth,
-            startDate = start, description = description, categoryId = draft.categoryId, active = true,
+            startDate = start, description = description, categoryId = draft.categoryId, active = true, type = draft.type,
         )
         recurring.saveAndGenerate(rule, today(), clock.zone)
         finish(AssistantNote.MONTHLY_SAVED, 1, null)
@@ -509,8 +620,8 @@ class AssistantViewModel(
             categoryId = if (changes.changeCategory) changes.categoryId else original.categoryId,
             description = changes.description ?: original.description.orEmpty(),
         )
-        // 3. Una cuota mensual solo puede ser un gasto.
-        val keepsRecurrence = type == TransactionType.EXPENSE
+        // 3. Una cuota mensual tiene el tipo de su regla: si cambia, deja de ser cuota.
+        val keepsRecurrence = type == original.type
         val (updated, errors) = validate(
             draft, original.id, original.money.currencyCode,
             original.recurringExpenseId.takeIf { keepsRecurrence }, original.recurrenceDate.takeIf { keepsRecurrence },
@@ -525,11 +636,73 @@ class AssistantViewModel(
         finish(AssistantNote.EDITED, 1, UndoAction.Restore(original))
     }
 
-    /** Borra el movimiento elegido y guarda una copia para poder deshacerlo. */
+    /**
+     * Borra la regla mensual elegida y, si se marcó, los movimientos que ya creó.
+     *
+     * Efectos: escritura atómica; no se puede deshacer, por eso la tarjeta lo pide confirmar.
+     */
+    private suspend fun confirmDeleteMonthly(proposal: AssistantProposal.DeleteMonthly) {
+        val id = proposal.selectedId ?: return
+        recurring.delete(id, proposal.deleteMovements)
+        finish(AssistantNote.MONTHLY_DELETED, 1, null)
+    }
+
+    /**
+     * Borra los movimientos marcados de una vez y permite deshacerlo.
+     *
+     * Efectos: todos o ninguno; deshacer los vuelve a insertar tal cual.
+     */
     private suspend fun confirmDelete(proposal: AssistantProposal.DeleteMovement) {
-        val original = proposal.candidates.firstOrNull { it.id == proposal.selectedId } ?: return
-        transactions.delete(original.id)
-        finish(AssistantNote.DELETED, 1, UndoAction.Reinsert(original))
+        val originals = proposal.candidates.filter { it.id in proposal.selectedIds }
+        if (originals.isEmpty()) return
+        transactions.deleteAll(originals.map { it.id })
+        finish(AssistantNote.DELETED, originals.size, UndoAction.Reinsert(originals))
+    }
+
+    /**
+     * Crea la categoría propuesta si pasa las mismas reglas que la pantalla de categorías.
+     *
+     * Pasos: 1) valida nombre, emoji y que el nombre no exista ya; 2) con errores, los muestra y no
+     * escribe; 3) guarda y permite deshacer.
+     */
+    private suspend fun confirmCreateCategory(proposal: AssistantProposal.CreateCategory) {
+        // 1-2. Un duplicado fallaría en Room: se detecta antes con la misma normalización.
+        val (category, errors) = validateCategory(proposal, _uiState.value.categories)
+        if (category == null) {
+            _uiState.update { it.copy(draftErrors = mapOf(0 to errors)) }
+            return
+        }
+        // 3. Deshacer la quita; si ya se usó, sus movimientos quedan sin categoría.
+        categoryRepository.add(category)
+        finish(AssistantNote.CATEGORY_SAVED, 1, UndoAction.RemoveCategory(category.id))
+    }
+
+    /**
+     * Valida una categoría propuesta.
+     *
+     * Entradas: propuesta y catálogo actual. Salida: categoría lista para guardar o errores.
+     */
+    private fun validateCategory(proposal: AssistantProposal.CreateCategory, categories: List<Category>): Pair<Category?, Set<DraftError>> {
+        val name = proposal.name.trim()
+        val emoji = proposal.emoji.trim()
+        val errors = buildSet {
+            if (name.isEmpty() || name.length > MAX_CATEGORY_NAME_LENGTH) add(DraftError.CATEGORY_NAME)
+            else if (categories.any { normalizeCategoryName(it.name) == normalizeCategoryName(name) }) add(DraftError.CATEGORY_DUPLICATE)
+            if (emoji.isEmpty() || emoji.codePointCount(0, emoji.length) > MAX_CATEGORY_EMOJI_CODE_POINTS) add(DraftError.CATEGORY_EMOJI)
+        }
+        return if (errors.isEmpty()) Category(idFactory(), name, emoji, isDefault = false) to errors else null to errors
+    }
+
+    /**
+     * Borra la categoría elegida; sus movimientos y mensuales quedan sin categoría.
+     *
+     * Efectos: escritura atómica en el repositorio; no se puede deshacer porque no se recuerda qué
+     * movimientos la usaban, por eso la tarjeta lo avisa antes.
+     */
+    private suspend fun confirmDeleteCategory(proposal: AssistantProposal.DeleteCategory) {
+        val id = proposal.selectedId ?: return
+        categoryRepository.delete(id)
+        finish(AssistantNote.CATEGORY_DELETED, 1, null)
     }
 
     /** Cierra la tarjeta y deja el resultado en el chat. */
@@ -554,7 +727,8 @@ class AssistantViewModel(
                 when (action) {
                     is UndoAction.RemoveCreated -> action.ids.forEach { transactions.delete(it) }
                     is UndoAction.Restore -> transactions.update(action.original)
-                    is UndoAction.Reinsert -> transactions.add(action.original)
+                    is UndoAction.Reinsert -> transactions.addAll(action.originals)
+                    is UndoAction.RemoveCategory -> categoryRepository.delete(action.id)
                 }
                 addAssistant(ChatEntry(newId(), ChatRole.ASSISTANT, note = AssistantNote.UNDONE))
             } catch (error: CancellationException) {

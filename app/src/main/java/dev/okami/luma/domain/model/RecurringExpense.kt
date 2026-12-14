@@ -3,6 +3,12 @@ package dev.okami.luma.domain.model
 import java.time.LocalDate
 import java.time.YearMonth
 
+/**
+ * Regla mensual: un gasto o un ingreso que Luma crea cada mes el día [dayOfMonth].
+ *
+ * El nombre conserva su origen histórico (solo gastos); [type] indica qué genera y sus
+ * ocurrencias tienen siempre ese mismo tipo.
+ */
 data class RecurringExpense(
     val id: String,
     val money: Money,
@@ -11,6 +17,7 @@ data class RecurringExpense(
     val description: String?,
     val categoryId: String?,
     val active: Boolean,
+    val type: TransactionType = TransactionType.EXPENSE,
 ) {
     init {
         require(id.isNotBlank()) { "Recurring expense id must not be blank." }

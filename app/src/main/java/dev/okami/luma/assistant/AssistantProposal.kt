@@ -1,5 +1,7 @@
 package dev.okami.luma.assistant
 
+import dev.okami.luma.domain.model.Category
+import dev.okami.luma.domain.model.RecurringExpense
 import dev.okami.luma.domain.model.Transaction
 import dev.okami.luma.domain.model.TransactionType
 
@@ -20,11 +22,15 @@ data class MovementDraft(
     val amountNeedsReview: Boolean = false,
 )
 
-/** Criterios con los que el repositorio busca el movimiento al que se refiere el usuario. */
+/**
+ * Criterios con los que el repositorio busca el movimiento al que se refiere el usuario.
+ * [type] limita a gastos o ingresos cuando lo dice («todos los gastos de hoy»).
+ */
 data class MovementQuery(
     val text: String?,
     val dateText: String?,
     val amountText: String?,
+    val type: TransactionType? = null,
 )
 
 /**
@@ -64,7 +70,10 @@ sealed interface AssistantProposal {
         val adjustment: BalanceAdjustment? = null,
     ) : AssistantProposal
 
-    /** Gasto que se repite cada mes el día [dayOfMonth], a partir de la próxima fecha posible. */
+    /**
+     * Gasto o ingreso (según el tipo del borrador) que se repite cada mes el día [dayOfMonth], a
+     * partir de la próxima fecha posible.
+     */
     data class CreateMonthly(val draft: MovementDraft, val dayOfMonth: Int) : AssistantProposal
 
     /** Modificación de un movimiento elegido entre [candidates]. */
@@ -74,11 +83,37 @@ sealed interface AssistantProposal {
         val changes: MovementChanges,
     ) : AssistantProposal
 
-    /** Borrado de un movimiento elegido entre [candidates]. */
+    /**
+     * Borrado de movimientos elegidos entre [candidates]. Con [multiple] se borran todos los
+     * marcados en [selectedIds] («borra todos los gastos de hoy»); si no, solo uno.
+     */
     data class DeleteMovement(
         val candidates: List<Transaction>,
-        val selectedId: String?,
+        val selectedIds: Set<String>,
+        val multiple: Boolean = false,
     ) : AssistantProposal
+
+    /**
+     * Borrado de una regla mensual elegida entre [candidates]; [deleteMovements] borra también
+     * los movimientos que ya creó (lo normal si se creó por error).
+     */
+    data class DeleteMonthly(
+        val candidates: List<RecurringExpense>,
+        val selectedId: String?,
+        val deleteMovements: Boolean = true,
+    ) : AssistantProposal
+
+    /**
+     * Categoría nueva con el nombre y el emoji que propone el modelo; ambos se pueden cambiar en la
+     * tarjeta y se validan con las mismas reglas que la pantalla de categorías al confirmar.
+     */
+    data class CreateCategory(val name: String, val emoji: String) : AssistantProposal
+
+    /**
+     * Borrado de una categoría elegida entre [candidates]. Sus movimientos y mensuales se conservan
+     * sin categoría.
+     */
+    data class DeleteCategory(val candidates: List<Category>, val selectedId: String?) : AssistantProposal
 }
 
 /**
@@ -122,14 +157,20 @@ sealed interface ParsedRequest {
     /** Edición pendiente de buscar el movimiento. */
     data class Edit(val query: MovementQuery, val changes: MovementChanges) : ParsedRequest
 
-    /** Borrado pendiente de buscar el movimiento. */
-    data class Delete(val query: MovementQuery) : ParsedRequest
+    /** Borrado pendiente de buscar el movimiento; [all] borra todos los que encajan, no solo uno. */
+    data class Delete(val query: MovementQuery, val all: Boolean = false) : ParsedRequest
+
+    /** Borrado de un gasto o ingreso mensual pendiente de buscar la regla. */
+    data class DeleteMonthly(val query: MovementQuery) : ParsedRequest
 
     /**
      * Ajuste de saldo pendiente de conocer el saldo actual. [targetText] es el importe sin signo,
      * normalizado con coma decimal; [negative] indica un saldo en números rojos.
      */
     data class AdjustBalance(val targetText: String, val negative: Boolean) : ParsedRequest
+
+    /** Borrado de una categoría pendiente de buscarla por [name] en el catálogo local. */
+    data class DeleteCategory(val name: String) : ParsedRequest
 
     /** La respuesta del modelo no es utilizable; se pide al usuario que lo reformule. */
     data object Unusable : ParsedRequest

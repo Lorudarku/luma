@@ -107,16 +107,16 @@
     <string name="error_totals">Los totales son demasiado grandes para calcularlos.</string>
     <string name="nav_transactions">Movimientos</string>
     <string name="nav_transactions_icon">Icono de movimientos</string>
-    <string name="monthly_expense">Gasto mensual</string>
+    <string name="monthly_expense">Se repite cada mes</string>
     <string name="monthly_rule_active">Regla activa</string>
     <string name="monthly_rule_inactive">Regla desactivada</string>
-    <string name="activate_monthly_expense">Activar gasto mensual</string>
-    <string name="deactivate_monthly_expense">Desactivar gasto mensual</string>
-    <string name="activate_monthly_message">Se crearán las mensualidades vencidas desde la fecha de este gasto, sin fechas futuras.</string>
+    <string name="activate_monthly_expense">Repetir cada mes</string>
+    <string name="deactivate_monthly_expense">Dejar de repetir</string>
+    <string name="activate_monthly_message">Se crearán las mensualidades vencidas desde la fecha de este movimiento, sin fechas futuras.</string>
     <string name="deactivate_monthly_message">No se crearán más mensualidades. Los movimientos anteriores se conservarán.</string>
     <string name="activate">Activar</string>
     <string name="deactivate">Desactivar</string>
-    <string name="recurrence_error">No se pudieron actualizar los gastos mensuales.</string>
+    <string name="recurrence_error">No se pudieron actualizar los movimientos mensuales.</string>
     <string name="categories_title">Categorías</string>
     <string name="back_to_categories">Volver</string>
     <string name="new_category">Nueva categoría</string>
@@ -144,20 +144,28 @@
     <string name="no_category">Sin categoría</string>
     <string name="optional_category">Categoría opcional</string>
     <string name="monthly_same_day_hint">Se aplicará el mismo día de cada mes.</string>
-    <string name="confirm_monthly_expense">Confirmar gasto mensual</string>
+    <string name="confirm_monthly_expense">Confirmar movimiento mensual</string>
     <string name="monthly_no_future_hint">Se repetirá mensualmente sin crear fechas futuras.</string>
     <string name="open_calendar">Abrir calendario</string>
-    <string name="recurring_title">Gastos mensuales</string>
+    <string name="recurring_title">Gastos e ingresos mensuales</string>
     <string name="new_rule">Nueva regla</string>
     <string name="recurring_save_error">No se pudo guardar la regla mensual.</string>
-    <string name="recurring_empty">Aún no has configurado gastos mensuales.</string>
+    <string name="recurring_empty">Aún no has configurado gastos ni ingresos mensuales.</string>
+    <string name="delete_rule_title">Eliminar movimiento mensual</string>
+    <string name="delete_rule_message">No se crearán más. Úsalo si lo creaste por error.</string>
+    <plurals name="delete_rule_movements">
+        <item quantity="one">Borrar también el movimiento que ya creó</item>
+        <item quantity="other">Borrar también los %1$d movimientos que ya creó</item>
+    </plurals>
+    <string name="monthly_expense_label">Gasto mensual</string>
+    <string name="monthly_income_label">Ingreso mensual</string>
     <string name="deactivate_rule_message">No se crearán más ocurrencias. Los movimientos anteriores se conservarán.</string>
     <string name="monthly_day">Día %1$d de cada mes</string>
     <string name="inactive">Inactiva</string>
     <string name="active">Activa</string>
     <string name="first_date">Primera fecha</string>
-    <string name="new_monthly_expense">Nuevo gasto mensual</string>
-    <string name="edit_monthly_expense">Editar gasto mensual</string>
+    <string name="new_monthly_expense">Nuevo gasto o ingreso mensual</string>
+    <string name="edit_monthly_expense">Editar movimiento mensual</string>
     <string name="nav_home">Inicio</string>
     <string name="nav_home_icon">Icono de inicio</string>
     <string name="period_previous">Periodo anterior</string>
@@ -179,7 +187,7 @@
     <string name="settings_open">Abrir ajustes</string>
     <string name="settings_title">Ajustes</string>
     <string name="settings_back">Volver</string>
-    <string name="settings_recurring_hint">Pagos que se repiten cada mes</string>
+    <string name="settings_recurring_hint">Pagos y cobros que se repiten cada mes</string>
     <string name="settings_categories_hint">Crear, renombrar o borrar categorías</string>
     <string name="settings_dark_theme">Tema oscuro</string>
     <string name="settings_security">Seguridad y copias</string>
@@ -281,11 +289,11 @@
     <string name="assistant_retry">Reintentar</string>
     <string name="assistant_empty_title">¿Qué quieres apuntar?</string>
     <string name="assistant_empty_body">Escribe o dicta como hablarías. Siempre verás lo que he entendido antes de guardar.</string>
-    <string name="assistant_example_1">Ayer 30 de gasolina y 8 de café</string>
+    <string name="assistant_example_1">5 de café, 2 de parking y 20 de gasolina</string>
     <string name="assistant_example_2">Me ingresaron 1.200 de nómina</string>
     <string name="assistant_example_3">Netflix 13,99 todos los días 5</string>
     <string name="assistant_example_4">El cine del sábado eran 18, no 15</string>
-    <string name="assistant_example_5">Borra el último café</string>
+    <string name="assistant_example_5">Borra todos los gastos de hoy</string>
     <string name="assistant_input_hint">Escribe un gasto o ingreso</string>
     <string name="assistant_send">Enviar</string>
     <string name="assistant_record">Dictar un mensaje</string>
@@ -307,9 +315,20 @@
         <item quantity="one">Guardado %1$d movimiento.</item>
         <item quantity="other">Guardados %1$d movimientos.</item>
     </plurals>
-    <string name="assistant_note_monthly_saved">Gasto mensual creado.</string>
+    <string name="assistant_note_monthly_saved">Movimiento mensual creado.</string>
     <string name="assistant_note_edited">Movimiento corregido.</string>
-    <string name="assistant_note_deleted">Movimiento borrado.</string>
+    <plurals name="assistant_note_deleted">
+        <item quantity="one">Movimiento borrado.</item>
+        <item quantity="other">%1$d movimientos borrados.</item>
+    </plurals>
+    <plurals name="assistant_delete_many_title">
+        <item quantity="one">Borrar %1$d movimiento</item>
+        <item quantity="other">Borrar %1$d movimientos</item>
+    </plurals>
+    <plurals name="assistant_delete_count">
+        <item quantity="one">Borrar %1$d</item>
+        <item quantity="other">Borrar %1$d</item>
+    </plurals>
     <string name="assistant_note_discarded">Descartado, no he guardado nada.</string>
     <string name="assistant_note_failed">Algo ha fallado y no se ha guardado nada. Vuelve a intentarlo.</string>
     <string name="assistant_note_undone">Hecho, lo he deshecho.</string>
@@ -332,6 +351,11 @@
     <string name="assistant_monthly_day">Día del mes</string>
     <string name="assistant_monthly_every">Cada mes, el día %1$d</string>
     <string name="assistant_monthly_first">Primer cargo: %1$s</string>
+    <string name="assistant_delete_monthly_title">Eliminar un mensual</string>
+    <string name="assistant_delete_monthly_movements">Borrar también los movimientos que ya creó</string>
+    <string name="assistant_note_monthly_deleted">Mensual eliminado.</string>
+    <string name="assistant_monthly_title_income">Ingreso mensual</string>
+    <string name="assistant_monthly_first_income">Primer cobro: %1$s</string>
     <string name="assistant_edit_title">Corregir un movimiento</string>
     <string name="assistant_delete_title">Borrar un movimiento</string>
     <string name="assistant_which">¿Cuál es?</string>
@@ -340,6 +364,12 @@
     <string name="assistant_delete_confirm">Borrar</string>
     <string name="assistant_errors">Revisa los campos marcados.</string>
     <string name="assistant_note_label">Concepto</string>
+    <string name="assistant_category_create">Crear categoría</string>
+    <string name="assistant_category_duplicate">Ya tienes una categoría con ese nombre.</string>
+    <string name="assistant_note_category_not_found">No encuentro esa categoría. Dime su nombre tal como aparece.</string>
+    <string name="assistant_note_category_saved">Categoría creada.</string>
+    <string name="assistant_note_category_deleted">Categoría eliminada. Sus movimientos siguen ahí, sin categoría.</string>
+    <string name="assistant_example_6">Crea una categoría para el pan</string>
 
     <!-- Ajustes del asistente y licencias -->
     <string name="settings_assistant">Asistente</string>

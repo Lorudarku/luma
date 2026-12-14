@@ -12,12 +12,15 @@ object AssistantToolNames {
     const val EDIT_MOVEMENT = "editar_movimiento"
     const val DELETE_MOVEMENT = "borrar_movimiento"
     const val ADJUST_BALANCE = "ajustar_saldo"
+    const val DELETE_MONTHLY = "borrar_pago_mensual"
+    const val CREATE_CATEGORY = "crear_categoria"
+    const val DELETE_CATEGORY = "borrar_categoria"
 }
 
 /**
  * Descripciones de herramientas en el formato OpenAPI que espera el motor local.
  *
- * Son cinco y cortas a propósito: con pocas herramientas el prompt cabe holgado y el modelo
+ * Son ocho y cortas a propósito: con pocas herramientas el prompt cabe holgado y el modelo
  * pequeño se equivoca menos. Los importes se piden como texto para no pasar nunca por coma
  * flotante. Las categorías van como lista cerrada, así la decodificación restringida solo
  * admite nombres que existen, y las fechas llevan hoy y ayer ya resueltos.
@@ -36,8 +39,9 @@ fun assistantToolSchemas(today: LocalDate, categoryNames: List<String>): List<St
     val search = """
         "buscar_texto": {"type": "string", "description": "Palabras de la nota o categoría del movimiento, p. ej. cine"},
         "buscar_fecha": $date,
-        "buscar_importe": {"type": "string", "description": "Importe actual, si lo dice"}"""
-    // 2. Crear varios, crear mensual, corregir, borrar y ajustar el saldo.
+        "buscar_importe": {"type": "string", "description": "Importe actual, si lo dice"},
+        "buscar_tipo": {"type": "string", "enum": ["gasto", "ingreso"], "description": "Solo si dice gastos o ingresos"}"""
+    // 2. Crear varios, crear mensual, corregir, borrar, borrar mensual, ajustar el saldo y gestionar categorías.
     return listOf(
         """
         {"name": "${AssistantToolNames.CREATE_MOVEMENTS}",
@@ -53,8 +57,9 @@ fun assistantToolSchemas(today: LocalDate, categoryNames: List<String>): List<St
         """.trimIndent(),
         """
         {"name": "${AssistantToolNames.CREATE_MONTHLY}",
-         "description": "Crea un gasto que se repite cada mes, como un alquiler o una suscripción.",
-         "parameters": {"type": "object", "required": ["importe", "dia_del_mes", "categoria"], "properties": {
+         "description": "Crea un gasto o un ingreso que se repite cada mes, como un alquiler, una suscripción o una nómina.",
+         "parameters": {"type": "object", "required": ["tipo", "importe", "dia_del_mes", "categoria"], "properties": {
+           "tipo": {"type": "string", "enum": ["gasto", "ingreso"]},
            "importe": {"type": "string", "description": "La cantidad exacta que dice el usuario, con punto decimal"},
            "dia_del_mes": {"type": "integer", "description": "Día del mes del cargo, de 1 a 31"},
            "categoria": $category,
@@ -72,14 +77,35 @@ fun assistantToolSchemas(today: LocalDate, categoryNames: List<String>): List<St
         """.trimIndent(),
         """
         {"name": "${AssistantToolNames.DELETE_MOVEMENT}",
-         "description": "Borra un movimiento ya guardado. Indica cómo encontrarlo.",
-         "parameters": {"type": "object", "properties": {$search}}}
+         "description": "Borra uno o varios movimientos ya guardados. Indica cómo encontrarlos.",
+         "parameters": {"type": "object", "properties": {$search,
+           "todos": {"type": "boolean", "description": "true si pide borrar todos los que cumplen, p. ej. todos los gastos de hoy"}}}}
+        """.trimIndent(),
+        """
+        {"name": "${AssistantToolNames.DELETE_MONTHLY}",
+         "description": "Elimina un gasto o ingreso mensual (una regla que se repite cada mes), por ejemplo si se creó por error.",
+         "parameters": {"type": "object", "properties": {
+           "buscar_texto": {"type": "string", "description": "Palabras de la nota o categoría del mensual, p. ej. Netflix"},
+           "buscar_importe": {"type": "string", "description": "Importe del mensual, si lo dice"}}}}
         """.trimIndent(),
         """
         {"name": "${AssistantToolNames.ADJUST_BALANCE}",
          "description": "Cuadra el dinero de Luma con el que el usuario tiene de verdad. Luma calcula la diferencia y crea el movimiento de ajuste.",
          "parameters": {"type": "object", "required": ["saldo_real"], "properties": {
            "saldo_real": {"type": "string", "description": "El dinero que el usuario dice tener de verdad, no el que muestra Luma, con punto decimal"}}}}
+        """.trimIndent(),
+        """
+        {"name": "${AssistantToolNames.CREATE_CATEGORY}",
+         "description": "Crea una categoría nueva para clasificar gastos o ingresos.",
+         "parameters": {"type": "object", "required": ["nombre", "emoji"], "properties": {
+           "nombre": {"type": "string", "description": "Nombre corto con mayúscula inicial, p. ej. Pan"},
+           "emoji": {"type": "string", "description": "Un solo emoji que la represente, p. ej. 🍞"}}}}
+        """.trimIndent(),
+        """
+        {"name": "${AssistantToolNames.DELETE_CATEGORY}",
+         "description": "Elimina una categoría existente. Sus movimientos se conservan sin categoría.",
+         "parameters": {"type": "object", "required": ["nombre"], "properties": {
+           "nombre": {"type": "string", "description": "Nombre de la categoría que quiere eliminar"}}}}
         """.trimIndent(),
     )
 }
@@ -118,9 +144,12 @@ fun buildAssistantInstructions(today: LocalDate, categories: List<Category>): St
         - Si el mensaje tiene varios movimientos, usa una única llamada a ${AssistantToolNames.CREATE_MOVEMENTS} con todos.
         - Gasto es dinero que sale; ingreso es dinero que entra (nómina, me pagaron, me ingresaron, devolución).
         - Copia cada importe tal cual lo dice el usuario, con punto decimal y sin símbolo ni separador de miles. Nunca lo cambies ni lo inventes.
-        - Fecha AAAA-MM-DD: si dice ayer, anteayer o un día de la semana, copia esa fecha de los días recientes; si no dice nada, hoy. Una fecha dicha vale para todos los movimientos del mensaje.
+        - Fecha AAAA-MM-DD: si dice ayer, anteayer o un día de la semana, copia esa fecha de los días recientes; si dice «el día N» sin mes, es ese día de este mes ($today tiene el mes actual); si no dice nada, hoy. Una fecha dicha vale para todos los movimientos del mensaje.
         - Cada movimiento lleva la categoría de la lista que mejor encaje.
+        - Para algo que se repite cada mes (alquiler, suscripción, nómina) usa ${AssistantToolNames.CREATE_MONTHLY} con su tipo, y para quitar uno de esos ${AssistantToolNames.DELETE_MONTHLY}.
+        - Para borrar varios a la vez («borra todos los gastos de hoy», «elimina los gastos del día 14») usa una sola llamada a ${AssistantToolNames.DELETE_MOVEMENT} con todos=true, la fecha y el tipo, sin buscar_texto.
         - Para corregir o borrar algo ya guardado usa ${AssistantToolNames.EDIT_MOVEMENT} o ${AssistantToolNames.DELETE_MOVEMENT} con las palabras que lo describen, aunque no sepas la fecha: Luma lo busca y el usuario elige.
+        - Para crear una categoría usa ${AssistantToolNames.CREATE_CATEGORY} con un nombre corto y un emoji que la represente; para quitarla, ${AssistantToolNames.DELETE_CATEGORY}. Crear una categoría no registra ningún gasto.
         - Si el usuario dice cuánto dinero tiene de verdad y quiere que Luma cuadre, usa ${AssistantToolNames.ADJUST_BALANCE} con ese saldo real. No calcules la diferencia: Luma la calcula.
         - Si falta el importe o no entiendes la petición, contesta con una pregunta corta en español sin llamar a herramientas.
         - No inventes datos.

@@ -59,6 +59,11 @@ class TransactionRepositoryImpl(
         }
     }
 
+    /** Borra el lote en una transacción, conservando el registro de mensualidades. */
+    override suspend fun deleteAll(ids: List<String>) {
+        transactionDao.deleteAllPreservingOccurrence(ids)
+    }
+
     /**
      * Convierte y persiste un lote en una única transacción de Room.
      *

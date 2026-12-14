@@ -75,7 +75,7 @@ import kotlinx.coroutines.launch
 /** Frases de ejemplo que se ofrecen con el chat vacío. */
 private val EXAMPLES = listOf(
     R.string.assistant_example_1, R.string.assistant_example_2, R.string.assistant_example_3,
-    R.string.assistant_example_4, R.string.assistant_example_5,
+    R.string.assistant_example_4, R.string.assistant_example_5, R.string.assistant_example_6,
 )
 
 /**
@@ -222,7 +222,8 @@ private fun ChatList(state: AssistantUiState, viewModel: AssistantViewModel, mod
                     ProposalActions(
                         onDraftChange = viewModel::updateDraft, onRemoveDraft = viewModel::removeDraft,
                         onMonthlyDay = viewModel::updateMonthlyDay, onSelectCandidate = viewModel::selectCandidate,
-                        onChanges = viewModel::updateChanges, onConfirm = viewModel::confirm, onDiscard = viewModel::discard,
+                        onChanges = viewModel::updateChanges, onDeleteMovements = viewModel::updateDeleteMovements, onCategoryChange = viewModel::updateCategory,
+                        onConfirm = viewModel::confirm, onDiscard = viewModel::discard,
                     ),
                 )
             }
@@ -305,14 +306,18 @@ private fun noteText(entry: ChatEntry): String = when (entry.note) {
     AssistantNote.NOT_UNDERSTOOD, null -> stringResource(R.string.assistant_note_not_understood)
     AssistantNote.NOT_FOUND -> stringResource(R.string.assistant_note_not_found)
     AssistantNote.BALANCE_MATCHES -> stringResource(R.string.assistant_note_balance_matches)
+    AssistantNote.MONTHLY_DELETED -> stringResource(R.string.assistant_note_monthly_deleted)
     AssistantNote.NOT_HEARD -> stringResource(R.string.assistant_note_not_heard)
     AssistantNote.SAVED -> pluralStringResource(R.plurals.assistant_note_saved, entry.count, entry.count)
     AssistantNote.MONTHLY_SAVED -> stringResource(R.string.assistant_note_monthly_saved)
     AssistantNote.EDITED -> stringResource(R.string.assistant_note_edited)
-    AssistantNote.DELETED -> stringResource(R.string.assistant_note_deleted)
+    AssistantNote.DELETED -> pluralStringResource(R.plurals.assistant_note_deleted, entry.count, entry.count)
     AssistantNote.DISCARDED -> stringResource(R.string.assistant_note_discarded)
     AssistantNote.FAILED -> stringResource(R.string.assistant_note_failed)
     AssistantNote.UNDONE -> stringResource(R.string.assistant_note_undone)
+    AssistantNote.CATEGORY_NOT_FOUND -> stringResource(R.string.assistant_note_category_not_found)
+    AssistantNote.CATEGORY_SAVED -> stringResource(R.string.assistant_note_category_saved)
+    AssistantNote.CATEGORY_DELETED -> stringResource(R.string.assistant_note_category_deleted)
 }
 
 /** Indicador mientras el modelo responde, con opción de detenerlo. */

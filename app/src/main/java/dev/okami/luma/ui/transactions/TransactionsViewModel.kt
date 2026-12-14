@@ -127,14 +127,15 @@ class TransactionsViewModel(
      * Cambia el tipo de movimiento manteniendo el resto del formulario.
      *
      * Entrada: [TransactionType] elegido por el usuario.
-     * Efectos: al pasar a ingreso elimina el vínculo de cuota; el repositorio conserva su mes tratado.
+     * Efectos: una cuota que cambia de tipo deja de pertenecer a su regla (que genera el tipo
+     * original); el repositorio conserva su mes tratado.
      */
     fun updateType(type: TransactionType) = updateForm {
+        val sameType = type == this.type
         copy(
             type = type,
-            repeatMonthly = repeatMonthly && type == TransactionType.EXPENSE,
-            recurringExpenseId = recurringExpenseId.takeIf { type == TransactionType.EXPENSE },
-            recurrenceDate = recurrenceDate.takeIf { type == TransactionType.EXPENSE },
+            recurringExpenseId = recurringExpenseId.takeIf { sameType },
+            recurrenceDate = recurrenceDate.takeIf { sameType },
         )
     }
 
@@ -179,13 +180,13 @@ class TransactionsViewModel(
     }
 
     /**
-     * Activa la creación de una regla mensual para un gasto nuevo.
+     * Activa la creación de una regla mensual para un gasto o ingreso nuevo.
      *
      * Entrada: valor del interruptor.
-     * Efectos: solo permite recurrencia en altas de tipo gasto.
+     * Efectos: solo permite recurrencia en altas; la regla tendrá el tipo del movimiento.
      */
     fun updateRepeatMonthly(enabled: Boolean) = updateForm {
-        copy(repeatMonthly = enabled && editingId == null && type == TransactionType.EXPENSE)
+        copy(repeatMonthly = enabled && editingId == null)
     }
 
     /**

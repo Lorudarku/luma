@@ -114,6 +114,9 @@ class CategoriesViewModelTest {
         override suspend fun findBetween(from: java.time.Instant, to: java.time.Instant, limit: Int) = emptyList<Transaction>()
 
         /** No se usa en estos tests. */
+        override suspend fun deleteAll(ids: List<String>) = Unit
+
+        /** No se usa en estos tests. */
         override suspend fun balanceBefore(currency: String, before: java.time.Instant) = 0L
     }
 }

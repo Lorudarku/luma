@@ -128,7 +128,7 @@ class EncryptedBackupRepository(private val context: Context, private val databa
 
     /**
      * Revalida y sustituye tablas en una transacción; entradas archivo/contraseña confirmados.
-     * Adapta v3 preservando meses y desvinculando ingresos antiguos; una cancelación antes del commit revierte todo.
+     * Adapta v3 preservando meses y desvinculando ingresos antiguos; v4 recibe reglas de gasto; una cancelación antes del commit revierte todo.
      */
     override suspend fun restore(file: File, password: CharArray) {
         try {
@@ -141,8 +141,9 @@ class EncryptedBackupRepository(private val context: Context, private val databa
                     try {
                         EncryptedDatabase.TABLES.reversed().forEach { target.execSQL("DELETE FROM $it") }
                         sourceTables(source.version).forEach { EncryptedDatabase.copyTable(source, target, it, signal) }
-                        // 2. Sembrar el registro y reparar metadatos de las copias v3, sin alterar valores financieros.
-                        LumaDatabase.MIGRATION_3_4.migrate(target)
+                        // 2. Sembrar el registro y reparar metadatos de las copias v3, sin alterar valores
+                        // financieros. Desde v5 un ingreso puede ser cuota legítima: no se toca.
+                        if (source.version <= 4) LumaDatabase.MIGRATION_3_4.migrate(target)
                         signal.throwIfCanceled()
                         target.setTransactionSuccessful()
                     } finally { target.endTransaction() }
@@ -173,7 +174,7 @@ class EncryptedBackupRepository(private val context: Context, private val databa
      * Rechaza SQL activo, tipos coercionables, límites y referencias inválidas; v3 se adapta al restaurar.
      */
     private fun validate(db: SupportSQLiteDatabase, signal: CancellationSignal): BackupSummary {
-        require(db.version in 3..4)
+        require(db.version in 3..5)
         val tables = sourceTables(db.version)
         val actualTables = mutableSetOf<String>()
         // 1. Nunca contar una vista ni evaluar columnas generadas provenientes del archivo.
@@ -214,16 +215,18 @@ class EncryptedBackupRepository(private val context: Context, private val databa
                 require(c.getString(4) == normalizeCategoryName(category.name) && categories.add(category.id))
             }
         }
-        val rules = mutableSetOf<String>()
-        query(db, "SELECT id, amountMinor, currencyCode, dayOfMonth, startDateEpochDay, description, categoryId, active FROM recurring_expenses", signal).use { c ->
+        // Cada regla con su tipo: antes de la v5 todas eran gastos.
+        val rules = mutableMapOf<String, TransactionType>()
+        val ruleType = if (db.version >= 5) "type" else "'EXPENSE'"
+        query(db, "SELECT id, amountMinor, currencyCode, dayOfMonth, startDateEpochDay, description, categoryId, active, $ruleType FROM recurring_expenses", signal).use { c ->
             while (c.moveToNext()) {
                 signal.throwIfCanceled()
                 val day = c.getLong(3)
                 val active = c.getLong(7)
                 require(day in 1L..31L && active in 0L..1L)
-                val rule = RecurringExpense(c.getString(0), Money(c.getLong(1), c.getString(2)), day.toInt(), LocalDate.ofEpochDay(c.getLong(4)), c.getString(5), c.getString(6), active == 1L)
+                val rule = RecurringExpense(c.getString(0), Money(c.getLong(1), c.getString(2)), day.toInt(), LocalDate.ofEpochDay(c.getLong(4)), c.getString(5), c.getString(6), active == 1L, TransactionType.valueOf(c.getString(8)))
                 require(rule.startDate in TransactionDateCodec.MIN_DATE..today && (rule.categoryId == null || rule.categoryId in categories))
-                require(rules.add(rule.id))
+                require(rules.put(rule.id, rule.type) == null)
             }
         }
         query(db, "SELECT id, type, amountMinor, currencyCode, occurredAtEpochMillis, description, categoryId, recurringExpenseId, recurrenceDateEpochDay FROM transactions", signal).use { c ->
@@ -233,11 +236,13 @@ class EncryptedBackupRepository(private val context: Context, private val databa
                 val ruleId = c.getString(7)
                 val recurrenceDate = if (c.isNull(8)) null else LocalDate.ofEpochDay(c.getLong(8))
                 require((ruleId == null) == (recurrenceDate == null))
-                require(ruleId == null || ruleId in rules)
+                require(ruleId == null || ruleId in rules.keys)
                 require(recurrenceDate == null || recurrenceDate in TransactionDateCodec.MIN_DATE..today)
-                require(db.version == 3 || ruleId == null || type == TransactionType.EXPENSE)
-                // 2. Las copias v3 pueden contener el antiguo ingreso vinculado; el destino lo desvincula.
-                val transaction = Transaction(c.getString(0), type, Money(c.getLong(2), c.getString(3)), Instant.ofEpochMilli(c.getLong(4)), c.getString(5), c.getString(6), ruleId.takeIf { type == TransactionType.EXPENSE }, recurrenceDate.takeIf { type == TransactionType.EXPENSE })
+                // 2. Desde v4 una cuota tiene el tipo de su regla; las copias v3 pueden contener el
+                // antiguo ingreso vinculado, que el destino desvincula.
+                val linked = ruleId != null && rules[ruleId] == type
+                require(db.version == 3 || ruleId == null || linked)
+                val transaction = Transaction(c.getString(0), type, Money(c.getLong(2), c.getString(3)), Instant.ofEpochMilli(c.getLong(4)), c.getString(5), c.getString(6), ruleId.takeIf { linked }, recurrenceDate.takeIf { linked })
                 require(transaction.occurredAt.atZone(clock.zone).toLocalDate() in TransactionDateCodec.MIN_DATE..today)
                 require(transaction.categoryId == null || transaction.categoryId in categories)
             }
@@ -245,7 +250,7 @@ class EncryptedBackupRepository(private val context: Context, private val databa
         if (db.version == 4) query(db, "SELECT ruleId, monthEpoch FROM recurring_occurrences", signal).use { c ->
             while (c.moveToNext()) {
                 signal.throwIfCanceled()
-                require(c.getString(0) in rules)
+                require(c.getString(0) in rules.keys)
                 require(c.getLong(1) in recurrenceMonth(TransactionDateCodec.MIN_DATE)..recurrenceMonth(today))
             }
         }
@@ -271,7 +276,9 @@ class EncryptedBackupRepository(private val context: Context, private val databa
         )
         val nullable = setOf("description", "categoryId", "recurringExpenseId", "recurrenceDateEpochDay")
         tables.forEach { table ->
-            val expected = database.openHelper.writableDatabase.query("SELECT * FROM $table LIMIT 0").use { it.columnNames.toSet() }
+            val current = database.openHelper.writableDatabase.query("SELECT * FROM $table LIMIT 0").use { it.columnNames.toSet() }
+            // Las copias anteriores a la v5 no tienen el tipo de regla; al restaurar toma su valor por defecto.
+            val expected = if (table == "recurring_expenses" && db.version < 5) current - "type" else current
             // table_info excluye columnas generadas ocultas; SELECT * debe coincidir exactamente también.
             query(db, "PRAGMA table_xinfo($table)", signal).use { c ->
                 while (c.moveToNext()) require(c.getInt(c.getColumnIndexOrThrow("hidden")) == 0)

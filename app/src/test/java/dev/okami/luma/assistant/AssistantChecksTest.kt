@@ -99,4 +99,16 @@ class AssistantChecksTest {
             bytes[i * 2 + 1] = ((v shr 8) and 0xFF).toByte()
         }
     }
+
+    /** Las reglas se buscan por palabras e importe, y sin palabras coincidentes no hay candidatos. */
+    @Test fun `rules are ranked by words and amount`() {
+        val rules = listOf(
+            dev.okami.luma.domain.model.RecurringExpense("rent", dev.okami.luma.domain.model.Money(70000, "EUR"), 1, java.time.LocalDate.of(2026, 1, 1), "Alquiler", null, true),
+            dev.okami.luma.domain.model.RecurringExpense("salary", dev.okami.luma.domain.model.Money(100000, "EUR"), 1, java.time.LocalDate.of(2026, 1, 1), "Nómina", null, true,
+                dev.okami.luma.domain.model.TransactionType.INCOME),
+        )
+        assertEquals(listOf("salary"), MovementMatcher.rankRules(rules, MovementQuery("la nomina", null, null), emptyList(), "EUR").map { it.id })
+        assertEquals("rent", MovementMatcher.rankRules(rules, MovementQuery(null, null, "700"), emptyList(), "EUR").first().id)
+        assertTrue(MovementMatcher.rankRules(rules, MovementQuery("gimnasio", null, null), emptyList(), "EUR").isEmpty())
+    }
 }

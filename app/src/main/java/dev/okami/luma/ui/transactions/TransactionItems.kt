@@ -161,8 +161,8 @@ fun TransactionDetailSheet(
             Text(formatSignedMoney(transaction.signedAmountMinor(), transaction.money.currencyCode),
                 style = MaterialTheme.typography.displaySmall,
                 color = if (isIncome) LumaThemeTokens.financeColors.income else MaterialTheme.colorScheme.onSurface)
-            if (!isIncome) {
-                // Solo los gastos pueden convertirse en mensualidad; el cambio requiere confirmación.
+            run {
+                // Gastos e ingresos pueden repetirse cada mes; el cambio requiere confirmación.
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.monthly_expense), style = MaterialTheme.typography.bodyLarge)

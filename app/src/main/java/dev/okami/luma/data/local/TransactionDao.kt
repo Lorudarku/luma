@@ -32,6 +32,17 @@ interface TransactionDao {
         return deleteById(id)
     }
 
+    /**
+     * Elimina varias filas a la vez, registrando sus mensualidades, en una sola transacción.
+     * Entrada: identificadores. Salida: filas borradas; si falta alguna se revierte todo.
+     */
+    @Transaction
+    suspend fun deleteAllPreservingOccurrence(ids: List<String>): Int {
+        val deleted = ids.sumOf { deletePreservingOccurrence(it) }
+        check(deleted == ids.size) { "Some transactions no longer exist." }
+        return deleted
+    }
+
     /** Registra la cuota asociada a una entidad, si existe; efecto: impide su regeneración futura. */
     suspend fun rememberOccurrence(transaction: TransactionEntity) {
         val ruleId = transaction.recurringExpenseId ?: return
@@ -87,6 +98,30 @@ interface TransactionDao {
             "WHERE currencyCode = :currency AND occurredAtEpochMillis < :beforeMillis GROUP BY type"
     )
     suspend fun totalsBefore(currency: String, beforeMillis: Long): List<TypeTotal>
+
+    /**
+     * Cuenta los movimientos creados por una regla mensual.
+     *
+     * Entrada: identificador de la regla. Salida: número de movimientos vinculados.
+     */
+    @Query("SELECT COUNT(*) FROM transactions WHERE recurringExpenseId = :ruleId")
+    suspend fun countByRule(ruleId: String): Int
+
+    /**
+     * Borra los movimientos creados por una regla mensual.
+     *
+     * Entrada: identificador de la regla. Salida: filas borradas.
+     */
+    @Query("DELETE FROM transactions WHERE recurringExpenseId = :ruleId")
+    suspend fun deleteByRule(ruleId: String): Int
+
+    /**
+     * Conserva los movimientos de una regla que se elimina, ya como movimientos normales.
+     *
+     * Entrada: identificador de la regla. Salida: filas desvinculadas.
+     */
+    @Query("UPDATE transactions SET recurringExpenseId = NULL, recurrenceDateEpochDay = NULL WHERE recurringExpenseId = :ruleId")
+    suspend fun unlinkRule(ruleId: String): Int
 
     /**
      * Inserta una ocurrencia recurrente sin duplicarla si ya existe.

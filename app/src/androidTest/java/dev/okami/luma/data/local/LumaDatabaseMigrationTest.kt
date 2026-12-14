@@ -116,6 +116,24 @@ class LumaDatabaseMigrationTest {
         }
     }
 
+    /** v4→v5 añade el tipo de regla: las reglas existentes siguen siendo gastos y sus cuotas intactas. */
+    @Test fun migrationToFiveKeepsRulesAsExpenses() {
+        val name = "luma-migration-v5-test"
+        helper.createDatabase(name, 4).apply {
+            execSQL("INSERT INTO recurring_expenses VALUES ('rule',1250,'EUR',1,20484,NULL,NULL,1)")
+            execSQL("INSERT INTO transactions (id,type,amountMinor,currencyCode,occurredAtEpochMillis,recurringExpenseId,recurrenceDateEpochDay) VALUES ('occurrence','EXPENSE',1250,'EUR',1769904000000,'rule',20484)")
+            close()
+        }
+        helper.runMigrationsAndValidate(name, 5, true, LumaDatabase.MIGRATION_4_5).use { db ->
+            db.query("SELECT type, amountMinor FROM recurring_expenses").use {
+                it.moveToFirst(); assertEquals("EXPENSE", it.getString(0)); assertEquals(1250L, it.getLong(1))
+            }
+            db.query("SELECT recurringExpenseId FROM transactions").use {
+                it.moveToFirst(); assertEquals("rule", it.getString(0))
+            }
+        }
+    }
+
     /** v1→v4 completa preserva el importe exacto y valida todos los índices/esquema Room. */
     @Test fun migrationFromOneToFourPreservesMoney() {
         val name = "luma-migration-v1-v4-test"

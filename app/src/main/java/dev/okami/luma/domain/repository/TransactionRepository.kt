@@ -46,6 +46,13 @@ interface TransactionRepository {
     suspend fun addAll(transactions: List<Transaction>)
 
     /**
+     * Elimina varias transacciones de una vez: todas o ninguna.
+     *
+     * Entrada: identificadores existentes. Errores: falla si alguna ya no existe.
+     */
+    suspend fun deleteAll(ids: List<String>)
+
+    /**
      * Busca transacciones de un intervalo para localizar una que el usuario quiere cambiar.
      *
      * Entradas: instantes inclusivos y número máximo de resultados.

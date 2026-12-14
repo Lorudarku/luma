@@ -45,7 +45,16 @@ import dev.okami.luma.domain.validation.AmountInputError
 import dev.okami.luma.ui.common.CategorySelector
 import dev.okami.luma.ui.common.LumaCard
 import dev.okami.luma.ui.common.PastDatePickerField
-import dev.okami.luma.ui.common.formatMoneyDisplay
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.Role
+import dev.okami.luma.domain.model.TransactionType
+import dev.okami.luma.ui.common.formatSignedMoney
+import dev.okami.luma.ui.theme.LumaThemeTokens
 import java.time.LocalDate
 
 /**
@@ -65,6 +74,8 @@ fun RecurringExpensesRoute(
         onAdd = viewModel::showAddForm,
         onEdit = viewModel::edit,
         onDeactivate = { viewModel.requestDeactivate(it.id) },
+        onDelete = viewModel::requestDelete,
+        onTypeChange = viewModel::updateType,
         onDismissForm = viewModel::dismissForm,
         onAmountChange = viewModel::updateAmount,
         onDateChange = viewModel::updateStartDate,
@@ -73,6 +84,9 @@ fun RecurringExpensesRoute(
         onSave = viewModel::save,
         onDismissDeactivate = viewModel::dismissDeactivate,
         onConfirmDeactivate = viewModel::confirmDeactivate,
+        onDeleteMovementsChange = viewModel::updateDeleteMovements,
+        onDismissDelete = viewModel::dismissDelete,
+        onConfirmDelete = viewModel::confirmDelete,
         onDismissError = viewModel::dismissError,
         modifier = modifier,
     )
@@ -90,6 +104,8 @@ fun RecurringExpensesScreen(
     onAdd: () -> Unit,
     onEdit: (RecurringExpense) -> Unit,
     onDeactivate: (RecurringExpense) -> Unit,
+    onDelete: (RecurringExpense) -> Unit,
+    onTypeChange: (TransactionType) -> Unit,
     onDismissForm: () -> Unit,
     onAmountChange: (String) -> Unit,
     onDateChange: (String) -> Unit,
@@ -98,6 +114,9 @@ fun RecurringExpensesScreen(
     onSave: () -> Unit,
     onDismissDeactivate: () -> Unit,
     onConfirmDeactivate: () -> Unit,
+    onDeleteMovementsChange: (Boolean) -> Unit,
+    onDismissDelete: () -> Unit,
+    onConfirmDelete: () -> Unit,
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -138,6 +157,7 @@ fun RecurringExpensesScreen(
                             category = state.categories.firstOrNull { it.id == rule.categoryId },
                             onEdit = { onEdit(rule) },
                             onDeactivate = { onDeactivate(rule) },
+                            onDelete = { onDelete(rule) },
                         )
                     }
                 }
@@ -152,6 +172,7 @@ fun RecurringExpensesScreen(
             today = state.today,
             isSaving = state.isSaving,
             onDismiss = onDismissForm,
+            onTypeChange = onTypeChange,
             onAmountChange = onAmountChange,
             onDateChange = onDateChange,
             onDescriptionChange = onDescriptionChange,
@@ -172,6 +193,52 @@ fun RecurringExpensesScreen(
             },
         )
     }
+    state.pendingDelete?.let { pending ->
+        DeleteRuleDialog(pending, onDeleteMovementsChange, onDismissDelete, onConfirmDelete)
+    }
+}
+
+/**
+ * Confirma el borrado de una regla mensual.
+ *
+ * Entradas: borrado pendiente y acciones. Si la regla ya creó movimientos, deja elegir si se
+ * borran también (marcado por defecto, pensado para reglas creadas por error).
+ */
+@Composable
+private fun DeleteRuleDialog(
+    pending: PendingRuleDelete,
+    onDeleteMovementsChange: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.delete_rule_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.delete_rule_message))
+                if (pending.movementCount > 0) {
+                    Row(
+                        Modifier.fillMaxWidth().toggleable(
+                            value = pending.deleteMovements, role = Role.Checkbox,
+                            onValueChange = onDeleteMovementsChange,
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = pending.deleteMovements, onCheckedChange = null)
+                        Text(
+                            pluralStringResource(R.plurals.delete_rule_movements, pending.movementCount, pending.movementCount),
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 /**
@@ -186,7 +253,9 @@ private fun RecurringRuleRow(
     category: Category?,
     onEdit: () -> Unit,
     onDeactivate: () -> Unit,
+    onDelete: () -> Unit,
 ) {
+    val isIncome = rule.type == TransactionType.INCOME
     LumaCard(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(
@@ -194,7 +263,8 @@ private fun RecurringRuleRow(
                 contentAlignment = Alignment.Center,
             ) { Text(rule.dayOfMonth.toString(), style = MaterialTheme.typography.titleMedium) }
             Column(Modifier.weight(1f)) {
-                Text(rule.description ?: stringResource(R.string.monthly_expense), style = MaterialTheme.typography.bodyLarge)
+                Text(rule.description ?: stringResource(if (isIncome) R.string.monthly_income_label else R.string.monthly_expense_label),
+                    style = MaterialTheme.typography.bodyLarge)
                 Text(
                     listOfNotNull(category?.let { "${it.emoji} ${it.name}" }, stringResource(R.string.monthly_day, rule.dayOfMonth),
                         stringResource(if (rule.active) R.string.active else R.string.inactive)).joinToString(" · "),
@@ -202,17 +272,25 @@ private fun RecurringRuleRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Text(formatMoneyDisplay(-rule.money.amountMinor, rule.money.currencyCode), style = MaterialTheme.typography.titleSmall)
+            Text(
+                formatSignedMoney(if (isIncome) rule.money.amountMinor else -rule.money.amountMinor, rule.money.currencyCode),
+                style = MaterialTheme.typography.titleSmall,
+                color = if (isIncome) LumaThemeTokens.financeColors.income else MaterialTheme.colorScheme.onSurface,
+            )
         }
-        if (rule.active) Row(modifier = Modifier.align(Alignment.End)) {
-            TextButton(onClick = onEdit) { Text(stringResource(R.string.edit)) }
-            TextButton(onClick = onDeactivate) { Text(stringResource(R.string.deactivate)) }
+        Row(modifier = Modifier.align(Alignment.End)) {
+            if (rule.active) {
+                TextButton(onClick = onEdit) { Text(stringResource(R.string.edit)) }
+                TextButton(onClick = onDeactivate) { Text(stringResource(R.string.deactivate)) }
+            }
+            TextButton(onClick = onDelete) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
         }
     }
 }
 
 /**
- * Edita una regla de gasto mensual con fecha, categoría y validación visibles.
+ * Edita una regla mensual (gasto o ingreso) con fecha, categoría y validación visibles; el
+ * tipo solo se elige al crearla.
  *
  * Entradas: formulario, catálogo y callbacks.
  * Salida: diálogo desplazable que delega el guardado al ViewModel.
@@ -224,6 +302,7 @@ private fun RecurringRuleFormDialog(
     today: LocalDate,
     isSaving: Boolean,
     onDismiss: () -> Unit,
+    onTypeChange: (TransactionType) -> Unit,
     onAmountChange: (String) -> Unit,
     onDateChange: (String) -> Unit,
     onDescriptionChange: (String) -> Unit,
@@ -250,6 +329,18 @@ private fun RecurringRuleFormDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                if (form.editingId == null) {
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        listOf(TransactionType.EXPENSE to R.string.expense, TransactionType.INCOME to R.string.income_singular)
+                            .forEachIndexed { index, (type, label) ->
+                                SegmentedButton(
+                                    selected = form.type == type,
+                                    onClick = { onTypeChange(type) },
+                                    shape = SegmentedButtonDefaults.itemShape(index, 2),
+                                ) { Text(stringResource(label)) }
+                            }
+                    }
+                }
                 OutlinedTextField(
                     value = form.amountText,
                     onValueChange = onAmountChange,

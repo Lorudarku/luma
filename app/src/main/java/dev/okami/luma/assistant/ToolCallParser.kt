@@ -1,6 +1,8 @@
 package dev.okami.luma.assistant
 
 import dev.okami.luma.domain.model.Category
+import dev.okami.luma.domain.model.MAX_CATEGORY_EMOJI_CODE_POINTS
+import dev.okami.luma.domain.model.MAX_CATEGORY_NAME_LENGTH
 import dev.okami.luma.domain.model.MAX_TRANSACTION_DESCRIPTION_LENGTH
 import dev.okami.luma.domain.model.TransactionType
 import dev.okami.luma.domain.validation.TransactionDateCodec
@@ -9,6 +11,9 @@ import java.text.Normalizer
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
 import java.util.Locale
+
+/** Emoji de una categoría nueva cuando el modelo no propone ninguno. */
+const val DEFAULT_CATEGORY_EMOJI = "🏷️"
 
 /** Límite de movimientos en una sola petición; evita tarjetas enormes por una salida desbocada. */
 const val MAX_DRAFTS_PER_REQUEST = 20
@@ -34,8 +39,11 @@ object ToolCallParser {
             AssistantToolNames.CREATE_MOVEMENTS -> parseMovements(arguments, categories, today)
             AssistantToolNames.CREATE_MONTHLY -> parseMonthly(arguments, categories)
             AssistantToolNames.EDIT_MOVEMENT -> parseEdit(arguments, categories, today)
-            AssistantToolNames.DELETE_MOVEMENT -> ParsedRequest.Delete(parseQuery(arguments, today))
+            AssistantToolNames.DELETE_MOVEMENT -> ParsedRequest.Delete(parseQuery(arguments, today), arguments["todos"] == true)
             AssistantToolNames.ADJUST_BALANCE -> parseAdjustment(arguments)
+            AssistantToolNames.DELETE_MONTHLY -> ParsedRequest.DeleteMonthly(parseQuery(arguments, today))
+            AssistantToolNames.CREATE_CATEGORY -> parseNewCategory(arguments)
+            AssistantToolNames.DELETE_CATEGORY -> cleanText(arguments["nombre"])?.let { ParsedRequest.DeleteCategory(it) } ?: ParsedRequest.Unusable
             else -> ParsedRequest.Unusable
         }
 
@@ -71,6 +79,27 @@ object ToolCallParser {
     }
 
     /**
+     * Lee una categoría nueva.
+     *
+     * Entrada: argumentos con `nombre` y `emoji`. Salida: propuesta o [ParsedRequest.Unusable] sin nombre.
+     * Pasos: 1) recorta el nombre al máximo permitido y pone mayúscula inicial; 2) el emoji se
+     * limita a los puntos de código admitidos y, si falta o trae letras en vez de un emoji, se usa uno genérico que el usuario puede
+     * cambiar en la tarjeta.
+     */
+    private fun parseNewCategory(arguments: Map<String, Any?>): ParsedRequest {
+        // 1. «pan» y «Pan» son la misma categoría; se muestra como un nombre propio.
+        val name = (arguments["nombre"] as? String)?.trim()?.take(MAX_CATEGORY_NAME_LENGTH)?.trim()
+            ?.replaceFirstChar { it.titlecase(Locale.forLanguageTag("es-ES")) }
+            ?.ifEmpty { null } ?: return ParsedRequest.Unusable
+        // 2. Un texto largo en vez de un emoji se corta; el validador final vuelve a comprobarlo.
+        val emoji = (arguments["emoji"] as? String)?.trim()?.let { text ->
+            val codePoints = text.codePointCount(0, text.length)
+            text.substring(0, text.offsetByCodePoints(0, codePoints.coerceAtMost(MAX_CATEGORY_EMOJI_CODE_POINTS))).trim()
+        }?.takeIf { text -> text.isNotEmpty() && text.none(Char::isLetterOrDigit) } ?: DEFAULT_CATEGORY_EMOJI
+        return ParsedRequest.Ready(AssistantProposal.CreateCategory(name, emoji))
+    }
+
+    /**
      * Lee el saldo real que dice tener el usuario.
      *
      * Entrada: argumentos con `saldo_real`. Salida: petición de ajuste o [ParsedRequest.Unusable].
@@ -91,7 +120,7 @@ object ToolCallParser {
     }
 
     /**
-     * Lee un gasto mensual nuevo.
+     * Lee un gasto o ingreso mensual nuevo; sin tipo legible se entiende gasto.
      *
      * Entradas: argumentos con importe, día, categoría y nota.
      * Salida: propuesta mensual o [ParsedRequest.Unusable] si el día no existe.
@@ -99,7 +128,7 @@ object ToolCallParser {
     private fun parseMonthly(arguments: Map<String, Any?>, categories: List<Category>): ParsedRequest {
         val day = parseInt(arguments["dia_del_mes"])?.takeIf { it in 1..31 } ?: return ParsedRequest.Unusable
         val draft = MovementDraft(
-            type = TransactionType.EXPENSE,
+            type = parseType(arguments["tipo"]) ?: TransactionType.EXPENSE,
             amountText = normalizeAmount(arguments["importe"]).orEmpty(),
             dateText = "",
             categoryId = resolveCategory(arguments["categoria"], categories),
@@ -138,6 +167,7 @@ object ToolCallParser {
         text = cleanText(arguments["buscar_texto"]),
         dateText = parseDate(arguments["buscar_fecha"], today),
         amountText = normalizeAmount(arguments["buscar_importe"]),
+        type = parseType(arguments["buscar_tipo"]),
     )
 
     /**

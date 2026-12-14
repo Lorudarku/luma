@@ -97,6 +97,25 @@ class TransactionRepositoryImplTest {
                 .sortedByDescending { it.occurredAtEpochMillis }
                 .take(limit)
 
+        /** Cuenta las filas de una regla. */
+        override suspend fun countByRule(ruleId: String) = entities.value.count { it.recurringExpenseId == ruleId }
+
+        /** Borra las filas de una regla. */
+        override suspend fun deleteByRule(ruleId: String): Int {
+            val before = entities.value.size
+            entities.value = entities.value.filterNot { it.recurringExpenseId == ruleId }
+            return before - entities.value.size
+        }
+
+        /** Desvincula las filas de una regla. */
+        override suspend fun unlinkRule(ruleId: String): Int {
+            val count = countByRule(ruleId)
+            entities.value = entities.value.map {
+                if (it.recurringExpenseId == ruleId) it.copy(recurringExpenseId = null, recurrenceDateEpochDay = null) else it
+            }
+            return count
+        }
+
         /** Suma por tipo como la consulta real. */
         override suspend fun totalsBefore(currency: String, beforeMillis: Long): List<dev.okami.luma.data.local.TypeTotal> =
             entities.value.filter { it.currencyCode == currency && it.occurredAtEpochMillis < beforeMillis }

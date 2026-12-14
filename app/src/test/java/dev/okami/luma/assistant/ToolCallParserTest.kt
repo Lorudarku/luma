@@ -102,6 +102,29 @@ class ToolCallParserTest {
     }
 
     /** Gasto mensual con día numérico (el JSON llega como Double). */
+    /** Borrar varios lleva la marca «todos», la fecha y el tipo. */
+    @Test fun `delete all reads type and flag`() {
+        val result = ToolCallParser.parse(AssistantToolNames.DELETE_MOVEMENT,
+            mapOf("buscar_fecha" to "hoy", "buscar_tipo" to "gasto", "todos" to true), categories, today) as ParsedRequest.Delete
+        assertTrue(result.all)
+        assertEquals(TransactionType.EXPENSE, result.query.type)
+        assertEquals("14/12/2026", result.query.dateText)
+        val single = ToolCallParser.parse(AssistantToolNames.DELETE_MOVEMENT, mapOf("buscar_texto" to "cine", "todos" to "sí"), categories, today)
+        assertFalse((single as ParsedRequest.Delete).all)
+    }
+
+    /** «Nómina de 1.000 el día 1» es un ingreso mensual; borrar un mensual busca por texto. */
+    @Test fun `monthly income and monthly delete`() {
+        val income = ToolCallParser.parse(AssistantToolNames.CREATE_MONTHLY,
+            mapOf("tipo" to "ingreso", "importe" to "1.000", "dia_del_mes" to 1, "nota" to "Nómina"), categories, today)
+        val monthly = (income as ParsedRequest.Ready).proposal as AssistantProposal.CreateMonthly
+        assertEquals(TransactionType.INCOME, monthly.draft.type)
+        assertEquals("1000", monthly.draft.amountText)
+        assertEquals(1, monthly.dayOfMonth)
+        val delete = ToolCallParser.parse(AssistantToolNames.DELETE_MONTHLY, mapOf("buscar_texto" to "netflix"), categories, today)
+        assertEquals("netflix", (delete as ParsedRequest.DeleteMonthly).query.text)
+    }
+
     @Test fun `monthly expense reads day and amount`() {
         val result = parse(AssistantToolNames.CREATE_MONTHLY, mapOf("importe" to "13.99", "dia_del_mes" to 5.0, "nota" to "Netflix"))
         val monthly = (result as ParsedRequest.Ready).proposal as AssistantProposal.CreateMonthly
@@ -143,7 +166,7 @@ class ToolCallParserTest {
 
     @Test fun `tool schemas are valid json`() {
         val schemas = assistantToolSchemas(today, listOf("Casa \"nueva\"", "Ocio\\Viajes"))
-        assertEquals(5, schemas.size)
+        assertEquals(8, schemas.size)
         schemas.forEach { assertTrue(JsonParser.parseString(it).isJsonObject) }
         assertTrue(assistantToolSchemas(today, emptyList()).all { JsonParser.parseString(it).isJsonObject })
     }
@@ -154,6 +177,33 @@ class ToolCallParserTest {
         assertTrue(text.contains("ayer 2026-12-13"))
         assertTrue(text.contains("sábado 2026-12-12"))
         assertTrue(text.contains("Comer fuera"))
+    }
+
+    /** Categoría nueva: nombre con mayúscula inicial y emoji; sin emoji válido se usa uno genérico. */
+    @Test fun `new category reads name and emoji`() {
+        assertEquals(ParsedRequest.Ready(AssistantProposal.CreateCategory("Pan", "🍞")),
+            parse("crear_categoria", mapOf("nombre" to " pan ", "emoji" to "🍞")))
+        assertEquals(ParsedRequest.Ready(AssistantProposal.CreateCategory("Pan", DEFAULT_CATEGORY_EMOJI)),
+            parse("crear_categoria", mapOf("nombre" to "pan", "emoji" to "pan")))
+        assertEquals(ParsedRequest.Ready(AssistantProposal.CreateCategory("Pan", DEFAULT_CATEGORY_EMOJI)),
+            parse("crear_categoria", mapOf("nombre" to "pan")))
+        assertEquals(ParsedRequest.Unusable, parse("crear_categoria", mapOf("emoji" to "🍞")))
+        assertEquals(ParsedRequest.DeleteCategory("Pan"), parse("borrar_categoria", mapOf("nombre" to "Pan")))
+        assertEquals(ParsedRequest.Unusable, parse("borrar_categoria", emptyMap()))
+    }
+
+    /** Las palabras que describen la petición no se exigen en la nota del movimiento. */
+    @Test fun `generic words are not search words`() {
+        assertEquals(emptyList<String>(), MovementMatcher.searchWords("todos los gastos de hoy"))
+        assertEquals(listOf("cafe"), MovementMatcher.searchWords("el último café"))
+    }
+
+    /** Una categoría se busca por nombre exacto, después parcial y después por palabras. */
+    @Test fun `categories are matched by name`() {
+        assertEquals(listOf("fuel"), MovementMatcher.matchCategories("combustible", categories).map { it.id })
+        assertEquals(listOf("out"), MovementMatcher.matchCategories("comer", categories).map { it.id })
+        assertEquals(listOf("out"), MovementMatcher.matchCategories("la de comer fuera de casa", categories).map { it.id })
+        assertTrue(MovementMatcher.matchCategories("viajes", categories).isEmpty())
     }
 
     private fun parse(name: String, arguments: Map<String, Any?>) = ToolCallParser.parse(name, arguments, categories, today)

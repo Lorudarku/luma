@@ -23,6 +23,8 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +67,8 @@ class ProposalActions(
     val onMonthlyDay: (Int) -> Unit,
     val onSelectCandidate: (String) -> Unit,
     val onChanges: (MovementChanges) -> Unit,
+    val onDeleteMovements: (Boolean) -> Unit,
+    val onCategoryChange: (name: String, emoji: String) -> Unit,
     val onConfirm: () -> Unit,
     val onDiscard: () -> Unit,
 )
@@ -101,8 +105,27 @@ fun ProposalCard(
                 stringResource(R.string.assistant_save_changes)
             }
             is AssistantProposal.DeleteMovement -> {
-                Text(stringResource(R.string.assistant_delete_title), style = MaterialTheme.typography.titleMedium)
-                CandidateList(proposal.candidates, proposal.selectedId, categories, actions.onSelectCandidate)
+                if (proposal.multiple) {
+                    Text(pluralStringResource(R.plurals.assistant_delete_many_title, proposal.candidates.size, proposal.candidates.size),
+                        style = MaterialTheme.typography.titleMedium)
+                    CandidateChecklist(proposal.candidates, proposal.selectedIds, categories, actions.onSelectCandidate)
+                    pluralStringResource(R.plurals.assistant_delete_count, proposal.selectedIds.size, proposal.selectedIds.size)
+                } else {
+                    Text(stringResource(R.string.assistant_delete_title), style = MaterialTheme.typography.titleMedium)
+                    CandidateList(proposal.candidates, proposal.selectedIds.firstOrNull(), categories, actions.onSelectCandidate)
+                    stringResource(R.string.assistant_delete_confirm)
+                }
+            }
+            is AssistantProposal.DeleteMonthly -> {
+                DeleteMonthlyContent(proposal, categories, actions)
+                stringResource(R.string.assistant_delete_confirm)
+            }
+            is AssistantProposal.CreateCategory -> {
+                CreateCategoryContent(proposal, errors[0].orEmpty(), actions.onCategoryChange)
+                stringResource(R.string.assistant_category_create)
+            }
+            is AssistantProposal.DeleteCategory -> {
+                DeleteCategoryContent(proposal, actions.onSelectCandidate)
                 stringResource(R.string.assistant_delete_confirm)
             }
         }
@@ -112,10 +135,12 @@ fun ProposalCard(
         // 2. Guardar es la única forma de escribir; descartar no deja rastro.
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = actions.onDiscard, enabled = !saving) { Text(stringResource(R.string.assistant_discard)) }
-            val destructive = proposal is AssistantProposal.DeleteMovement
+            val destructive = proposal is AssistantProposal.DeleteMovement || proposal is AssistantProposal.DeleteMonthly ||
+                proposal is AssistantProposal.DeleteCategory
+            val nothingSelected = proposal is AssistantProposal.DeleteMovement && proposal.selectedIds.isEmpty()
             Button(
                 onClick = actions.onConfirm,
-                enabled = !saving,
+                enabled = !saving && !nothingSelected,
                 colors = if (destructive) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error) else ButtonDefaults.buttonColors(),
             ) { Text(confirmLabel) }
         }
@@ -307,11 +332,13 @@ private fun MonthlyContent(
     today: LocalDate,
     actions: ProposalActions,
 ) {
-    Text(stringResource(R.string.assistant_monthly_title), style = MaterialTheme.typography.titleMedium)
+    val isIncome = proposal.draft.type == TransactionType.INCOME
+    Text(stringResource(if (isIncome) R.string.assistant_monthly_title_income else R.string.assistant_monthly_title),
+        style = MaterialTheme.typography.titleMedium)
     DraftSummary(proposal.draft, categories, errors.isNotEmpty()) {}
     Text(stringResource(R.string.assistant_monthly_every, proposal.dayOfMonth), style = MaterialTheme.typography.bodyMedium)
     Text(
-        stringResource(R.string.assistant_monthly_first,
+        stringResource(if (isIncome) R.string.assistant_monthly_first_income else R.string.assistant_monthly_first,
             TransactionDateCodec.format(AssistantViewModel.firstMonthlyDate(proposal.dayOfMonth, today))),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -321,7 +348,7 @@ private fun MonthlyContent(
         label = { Text(stringResource(R.string.assistant_monthly_day)) }, singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(),
     )
-    DraftEditor(proposal.draft, errors, categories, today, showDate = false, showType = false,
+    DraftEditor(proposal.draft, errors, categories, today, showDate = false, showType = true,
         onChange = { actions.onDraftChange(0, it) }, onRemove = null, onDone = null)
 }
 
@@ -372,6 +399,82 @@ private fun EditContent(
  *
  * Entradas: candidatos, elegido, catálogo y acción de elegir.
  */
+/**
+ * Elegir qué gasto o ingreso mensual se borra y si se llevan también sus movimientos.
+ *
+ * Entradas: propuesta, catálogo y acciones de la tarjeta.
+ */
+@Composable
+private fun DeleteMonthlyContent(proposal: AssistantProposal.DeleteMonthly, categories: List<Category>, actions: ProposalActions) {
+    Text(stringResource(R.string.assistant_delete_monthly_title), style = MaterialTheme.typography.titleMedium)
+    if (proposal.candidates.size > 1) {
+        Text(stringResource(R.string.assistant_which), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    proposal.candidates.forEach { rule ->
+        val category = categories.firstOrNull { it.id == rule.categoryId }
+        val isIncome = rule.type == TransactionType.INCOME
+        val selected = rule.id == proposal.selectedId
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .selectable(selected = selected, role = Role.RadioButton, onClick = { actions.onSelectCandidate(rule.id) }),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            RadioButton(selected = selected, onClick = null)
+            CategoryAvatar(category, isIncome, size = 32.dp)
+            Column(Modifier.weight(1f)) {
+                Text(rule.description ?: category?.name ?: stringResource(if (isIncome) R.string.monthly_income_label else R.string.monthly_expense_label),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(stringResource(R.string.monthly_day, rule.dayOfMonth), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(formatSignedMoney(if (isIncome) rule.money.amountMinor else -rule.money.amountMinor, rule.money.currencyCode),
+                style = MaterialTheme.typography.bodyLarge)
+        }
+    }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(value = proposal.deleteMovements, role = Role.Checkbox, onValueChange = actions.onDeleteMovements),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Checkbox(checked = proposal.deleteMovements, onCheckedChange = null)
+        Text(stringResource(R.string.assistant_delete_monthly_movements))
+    }
+}
+
+/**
+ * Lista de movimientos para borrar varios: todos empiezan marcados y se pueden desmarcar.
+ *
+ * Entradas: candidatos, marcados, catálogo y acción al tocar una fila.
+ */
+@Composable
+private fun CandidateChecklist(candidates: List<Transaction>, selectedIds: Set<String>, categories: List<Category>, onToggle: (String) -> Unit) {
+    candidates.forEach { transaction ->
+        val category = categories.firstOrNull { it.id == transaction.categoryId }
+        val isIncome = transaction.type == TransactionType.INCOME
+        val checked = transaction.id in selectedIds
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .toggleable(value = checked, role = Role.Checkbox, onValueChange = { onToggle(transaction.id) }),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Checkbox(checked = checked, onCheckedChange = null)
+            CategoryAvatar(category, isIncome, size = 32.dp)
+            Column(Modifier.weight(1f)) {
+                Text(transaction.description ?: category?.name ?: stringResource(if (isIncome) R.string.income_singular else R.string.expense),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(formatDateDisplay(transaction.occurredAt, ZoneId.systemDefault()), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(formatSignedMoney(if (isIncome) transaction.money.amountMinor else -transaction.money.amountMinor, transaction.money.currencyCode),
+                style = MaterialTheme.typography.bodyLarge)
+        }
+    }
+}
+
 @Composable
 private fun CandidateList(candidates: List<Transaction>, selectedId: String?, categories: List<Category>, onSelect: (String) -> Unit) {
     if (candidates.size > 1) {
@@ -400,4 +503,67 @@ private fun CandidateList(candidates: List<Transaction>, selectedId: String?, ca
                 style = MaterialTheme.typography.bodyLarge)
         }
     }
+}
+
+/**
+ * Categoría nueva: vista previa y campos de nombre y emoji, editables antes de crearla.
+ *
+ * Entradas: propuesta, errores de la fila 0 y acción al cambiar cualquiera de los dos campos.
+ */
+@Composable
+private fun CreateCategoryContent(
+    proposal: AssistantProposal.CreateCategory,
+    errors: Set<DraftError>,
+    onChange: (String, String) -> Unit,
+) {
+    Text(stringResource(R.string.new_category_title), style = MaterialTheme.typography.titleMedium)
+    // Vista previa tal y como aparecerá en los selectores de categoría.
+    Text("${proposal.emoji} ${proposal.name}".trim(), style = MaterialTheme.typography.headlineSmall)
+    OutlinedTextField(
+        value = proposal.name, onValueChange = { onChange(it, proposal.emoji) },
+        label = { Text(stringResource(R.string.category_name)) }, singleLine = true,
+        isError = DraftError.CATEGORY_NAME in errors || DraftError.CATEGORY_DUPLICATE in errors,
+        supportingText = when {
+            DraftError.CATEGORY_DUPLICATE in errors -> { { Text(stringResource(R.string.assistant_category_duplicate)) } }
+            DraftError.CATEGORY_NAME in errors -> { { Text(stringResource(R.string.category_name_error)) } }
+            else -> null
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        value = proposal.emoji, onValueChange = { onChange(proposal.name, it) },
+        label = { Text(stringResource(R.string.category_emoji)) }, singleLine = true,
+        isError = DraftError.CATEGORY_EMOJI in errors,
+        supportingText = { Text(stringResource(if (DraftError.CATEGORY_EMOJI in errors) R.string.category_emoji_error else R.string.category_emoji_hint)) },
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/**
+ * Elegir qué categoría se elimina, con el aviso de que sus movimientos se conservan sin categoría.
+ *
+ * Entradas: propuesta y acción al elegir otra.
+ */
+@Composable
+private fun DeleteCategoryContent(proposal: AssistantProposal.DeleteCategory, onSelect: (String) -> Unit) {
+    Text(stringResource(R.string.delete_category_title), style = MaterialTheme.typography.titleMedium)
+    if (proposal.candidates.size > 1) {
+        Text(stringResource(R.string.assistant_which), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    proposal.candidates.forEach { category ->
+        val selected = category.id == proposal.selectedId
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .selectable(selected = selected, role = Role.RadioButton, onClick = { onSelect(category.id) }),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            RadioButton(selected = selected, onClick = null)
+            CategoryAvatar(category, isIncome = false, size = 32.dp)
+            Text(category.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+    Text(stringResource(R.string.delete_category_message), style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
