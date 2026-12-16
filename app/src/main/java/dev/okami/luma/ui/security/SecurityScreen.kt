@@ -14,10 +14,16 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.okami.luma.R
 import dev.okami.luma.security.BackupSummary
+import dev.okami.luma.ui.settings.SettingsFrame
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.compose.BackHandler
 
-/** Ajustes privados: pide la contraseña después del selector y no la guarda en SavedState. */
+/**
+ * Ajustes privados: pide la contraseña después del selector y no la guarda en SavedState.
+ *
+ * Volver (barra superior o atrás del sistema) descarta la vista previa y llama a [onBack]; mientras
+ * se cifra o se restaura no hace nada, para no dejar la operación a medias.
+ */
 @Composable
 fun SecurityScreen(viewModel: SecurityViewModel, document: Pair<Uri, Boolean>?, onConsumed: () -> Unit,
     onExport: () -> Unit, onImport: () -> Unit, onBack: () -> Unit, onErase: () -> Unit,
@@ -27,7 +33,8 @@ fun SecurityScreen(viewModel: SecurityViewModel, document: Pair<Uri, Boolean>?, 
     var password by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
     var erase by remember { mutableStateOf(false) }
-    BackHandler { if (!busy) { viewModel.cancelPreview(); onBack() } }
+    val back = { if (!busy) { viewModel.cancelPreview(); onBack() } }
+    BackHandler(onBack = back)
     LaunchedEffect(state.completion) {
         when (viewModel.consumeCompletion()) {
             SecurityCompletion.EXPORTED -> onConsumed()
@@ -36,39 +43,40 @@ fun SecurityScreen(viewModel: SecurityViewModel, document: Pair<Uri, Boolean>?, 
         }
     }
     DisposableEffect(Unit) { onDispose { password = ""; confirmation = "" } }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        TextButton(onClick = { viewModel.cancelPreview(); onBack() }, enabled = !busy) { Text(stringResource(R.string.back_to_categories)) }
-        Text(stringResource(R.string.explore_security), style = MaterialTheme.typography.headlineMedium)
-        Text(stringResource(R.string.security_description))
-        Text(stringResource(R.string.security_limits), style = MaterialTheme.typography.bodySmall)
-        if (!recoveryOnly) Button(onClick = onExport, enabled = !busy && document == null) { Text(stringResource(R.string.security_export)) }
-        OutlinedButton(onClick = onImport, enabled = !busy && document == null) { Text(stringResource(R.string.security_import)) }
-        Text(stringResource(R.string.security_backup_warning))
-        if (document != null) {
-            Text(stringResource(if (document.second) R.string.security_password_new else R.string.security_password_existing))
-            OutlinedTextField(password, { password = it }, label = { Text(stringResource(R.string.security_password)) },
-                visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy,
-                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password))
-            if (document.second) OutlinedTextField(confirmation, { confirmation = it }, label = { Text(stringResource(R.string.security_confirm_password)) },
-                visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy,
-                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password))
-            Button(enabled = !busy && password.isNotEmpty(), onClick = {
-                if (document.second && (password.length < 20 || password != confirmation)) {
-                    viewModel.showMessage(R.string.security_password_error)
-                } else {
-                    val secret = password.toCharArray()
-                    password = ""; confirmation = ""
-                    viewModel.process(document, secret)
-                }
-            }) { Text(stringResource(if (document.second) R.string.security_export else R.string.security_verify)) }
-            TextButton(onClick = { viewModel.cancelPreview(); password = ""; confirmation = ""; onConsumed() }, enabled = !busy) { Text(stringResource(R.string.cancel)) }
+    // Misma barra con «volver» que el resto de páginas de Ajustes.
+    SettingsFrame(stringResource(R.string.explore_security), back, Modifier.safeDrawingPadding()) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(stringResource(R.string.security_description))
+            Text(stringResource(R.string.security_limits), style = MaterialTheme.typography.bodySmall)
+            if (!recoveryOnly) Button(onClick = onExport, enabled = !busy && document == null) { Text(stringResource(R.string.security_export)) }
+            OutlinedButton(onClick = onImport, enabled = !busy && document == null) { Text(stringResource(R.string.security_import)) }
+            Text(stringResource(R.string.security_backup_warning))
+            if (document != null) {
+                Text(stringResource(if (document.second) R.string.security_password_new else R.string.security_password_existing))
+                OutlinedTextField(password, { password = it }, label = { Text(stringResource(R.string.security_password)) },
+                    visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy,
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password))
+                if (document.second) OutlinedTextField(confirmation, { confirmation = it }, label = { Text(stringResource(R.string.security_confirm_password)) },
+                    visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy,
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password))
+                Button(enabled = !busy && password.isNotEmpty(), onClick = {
+                    if (document.second && (password.length < 20 || password != confirmation)) {
+                        viewModel.showMessage(R.string.security_password_error)
+                    } else {
+                        val secret = password.toCharArray()
+                        password = ""; confirmation = ""
+                        viewModel.process(document, secret)
+                    }
+                }) { Text(stringResource(if (document.second) R.string.security_export else R.string.security_verify)) }
+                TextButton(onClick = { viewModel.cancelPreview(); password = ""; confirmation = ""; onConsumed() }, enabled = !busy) { Text(stringResource(R.string.cancel)) }
+            }
+            if (busy) CircularProgressIndicator()
+            state.message?.let { Text(stringResource(it)) }
+            HorizontalDivider()
+            Text(stringResource(R.string.security_privacy_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.security_privacy))
+            if (!recoveryOnly) TextButton(onClick = { erase = true }, enabled = !busy) { Text(stringResource(R.string.security_erase), color = MaterialTheme.colorScheme.error) }
         }
-        if (busy) CircularProgressIndicator()
-        state.message?.let { Text(stringResource(it)) }
-        HorizontalDivider()
-        Text(stringResource(R.string.security_privacy_title), style = MaterialTheme.typography.titleMedium)
-        Text(stringResource(R.string.security_privacy))
-        if (!recoveryOnly) TextButton(onClick = { erase = true }, enabled = !busy) { Text(stringResource(R.string.security_erase), color = MaterialTheme.colorScheme.error) }
     }
     state.summary?.let { checked -> AlertDialog(onDismissRequest = viewModel::cancelPreview,
         title = { Text(stringResource(R.string.security_replace)) },

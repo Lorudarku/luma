@@ -75,8 +75,10 @@ private enum class AppDestination(
  * y selector de su archivo, tema aplicado y su alternancia, y pantalla de seguridad opcional.
  * Salida: Scaffold raíz con destino restaurable, barra inferior Inicio · Añadir · Movimientos y
  * hoja de periodo y filtros común.
- * Pasos: 1) seguridad, asistente y Ajustes, si están abiertos, ocupan toda la pantalla; 2) cada destino recibe
- * el periodo compartido y la apertura de filtros; 3) la hoja de filtros se compone una sola vez.
+ * Pasos: 1) seguridad, guía, asistente y Ajustes, si están abiertos, ocupan toda la pantalla con su
+ * «volver»; 2) cada destino recibe el periodo compartido y la apertura de filtros, y atrás lleva de
+ * Movimientos a Inicio; 3) la hoja de filtros se compone una sola vez. Desde Inicio, atrás llega a la
+ * confirmación de salida de la Activity.
  */
 @Composable
 fun LumaApp(
@@ -96,6 +98,8 @@ fun LumaApp(
     var security by remember { mutableStateOf(showSecurityInitially) }
     var settingsName by rememberSaveable { mutableStateOf<String?>(null) }
     val settings = settingsName?.let(SettingsPage::valueOf)
+    // La pestaña se guarda antes de las pantallas completas para volver a la misma al cerrarlas.
+    var destinationName by rememberSaveable { mutableStateOf(AppDestination.HOME.name) }
     BackHandler(security) { security = false }
     if (security && securityContent != null) {
         securityContent { security = false }
@@ -113,7 +117,9 @@ fun LumaApp(
     if (modelInstaller.guideOpen) {
         BackHandler(onBack = modelInstaller::closeGuide)
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding()) {
-            ModelDownloadGuide(install, modelInstaller.guideStep, { modelInstaller.guideStep = it }, guideActions {}, Modifier.weight(1f))
+            SettingsFrame(stringResource(R.string.assistant_title), modelInstaller::closeGuide) {
+                ModelDownloadGuide(install, modelInstaller.guideStep, { modelInstaller.guideStep = it }, guideActions {})
+            }
         }
         return
     }
@@ -128,11 +134,10 @@ fun LumaApp(
             darkTheme, onToggleTheme, securityContent?.let { { security = true } })
         return
     }
-    var destinationName by rememberSaveable {
-        mutableStateOf(AppDestination.HOME.name)
-    }
     val destination = AppDestination.valueOf(destinationName)
     val navigate = { target: AppDestination -> destinationName = target.name }
+    // Inicio es la raíz: desde otra pestaña, atrás vuelve a ella antes de ofrecer salir.
+    BackHandler(destination != AppDestination.HOME) { navigate(AppDestination.HOME) }
     // Los borradores de filtros no se guardan en SavedState: solo si la hoja está abierta.
     var showFilters by remember { mutableStateOf(false) }
     val openFilters = { showFilters = true }

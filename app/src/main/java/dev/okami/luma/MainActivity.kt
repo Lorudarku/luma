@@ -36,6 +36,7 @@ import dev.okami.luma.ui.LumaApp
 import dev.okami.luma.ui.assistant.AssistantViewModel
 import dev.okami.luma.ui.assistant.ModelInstallerViewModel
 import dev.okami.luma.ui.categories.CategoriesViewModel
+import dev.okami.luma.ui.common.ExitConfirmation
 import dev.okami.luma.ui.explorer.ExplorerViewModel
 import dev.okami.luma.ui.recurring.RecurringExpensesViewModel
 import dev.okami.luma.ui.security.LockedScreen
@@ -76,7 +77,8 @@ class MainActivity : FragmentActivity() {
      * Prepara la ventana antes de montar Compose; crea los ViewModels solo tras desbloquear.
      *
      * Pasos: 1) oculta superposiciones de otras apps; 2) resuelve el tema elegido (o el del sistema) y ajusta el
-     * contraste de las barras del sistema; 3) compone el bloqueo o la sesión abierta.
+     * contraste de las barras del sistema; 3) compone la confirmación de salida y después el bloqueo o la
+     * sesión abierta.
      */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -103,6 +105,8 @@ class MainActivity : FragmentActivity() {
             // 3. El bloqueo debe desmontar también los secretos de Compose cuando la Activity está parada.
             val status by vault.status.collectAsState()
             LumaTheme(darkTheme = darkTheme) {
+                // Antes que el resto: solo atiende «atrás» cuando ninguna pantalla puede retroceder.
+                ExitConfirmation(onExit = ::finish)
                 val session = vault.session
                 if (status == VaultStatus.OPEN && session != null) {
                     key(session) {

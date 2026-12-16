@@ -113,7 +113,6 @@
     <string name="deactivate">Desactivar</string>
     <string name="recurrence_error">No se pudieron actualizar los movimientos mensuales.</string>
     <string name="categories_title">Categorías</string>
-    <string name="back_to_categories">Volver</string>
     <string name="new_category">Nueva categoría</string>
     <string name="categories_error">No se pudieron calcular o guardar las categorías. Comprueba los datos.</string>
     <string name="categories_empty">Aún no hay categorías.</string>
@@ -172,6 +171,8 @@
     <string name="settings_open">Abrir ajustes</string>
     <string name="settings_title">Ajustes</string>
     <string name="settings_back">Volver</string>
+    <string name="exit_title">¿Salir de Luma?</string>
+    <string name="exit_confirm">Salir</string>
     <string name="settings_recurring_hint">Pagos y cobros que se repiten cada mes</string>
     <string name="settings_categories_hint">Crear, renombrar o borrar categorías</string>
     <string name="settings_dark_theme">Tema oscuro</string>

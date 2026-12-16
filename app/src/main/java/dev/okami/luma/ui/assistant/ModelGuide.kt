@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.text.format.Formatter
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -102,7 +103,8 @@ private fun Context.openAppSettings() {
  * Entradas: estado de instalación (modelos, descarga y red), paso guardado y su cambio (fuera de
  * la composición, para sobrevivir a la ida a Ajustes), acciones y modificador.
  * Pasos: 1) con una descarga pedida, la guía salta a su avance; 2) al vaciarse la cola con algún
- * modelo instalado, muestra el final; 3) cada paso es una tarjeta con su botón para seguir.
+ * modelo instalado, muestra el final; 3) atrás vuelve al paso anterior si lo hay; 4) cada paso es
+ * una tarjeta con su botón para seguir.
  */
 @Composable
 fun ModelDownloadGuide(
@@ -123,6 +125,13 @@ fun ModelDownloadGuide(
         else -> GuideStep.valueOf(stepName)
     }
     LaunchedEffect(step) { onStep(step.name) }
+    // 3. Atrás retrocede un paso; desde el primero, el avance o el final, lo atiende quien muestra la guía.
+    val previous = when (step) {
+        GuideStep.INTERNET -> GuideStep.INTRO
+        GuideStep.CHOOSE -> GuideStep.INTERNET
+        else -> null
+    }
+    BackHandler(previous != null) { previous?.let { onStep(it.name) } }
     Column(
         modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -131,7 +140,7 @@ fun ModelDownloadGuide(
             Text(stringResource(R.string.guide_step, step.ordinal + 1, GuideStep.PROGRESS.ordinal + 1),
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        // 3. Un paso cada vez.
+        // 4. Un paso cada vez.
         LumaCard(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (step) {
                 GuideStep.INTRO -> IntroStep(onNext = { onStep(GuideStep.INTERNET.name) }, onLater = actions.onClose)
