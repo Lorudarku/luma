@@ -132,22 +132,6 @@ fun formatSignedMoney(amountMinor: Long, currencyCode: String, locale: Locale = 
 }
 
 /**
- * Formatea un porcentaje ya calculado con un decimal como máximo: «39 %», «12,5 %».
- *
- * Entradas: porcentaje exacto (puede ser negativo) y configuración regional.
- * Salida: texto con separador decimal local; se redondea a una cifra decimal (mitad hacia arriba)
- * porque es una proporción de presentación, no un importe.
- */
-fun formatPercentDisplay(value: BigDecimal, locale: Locale = Locale.getDefault()): String {
-    val formatter = NumberFormat.getNumberInstance(locale).apply {
-        minimumFractionDigits = 0
-        maximumFractionDigits = 1
-        roundingMode = RoundingMode.HALF_UP
-    }
-    return "${formatter.format(value)} %"
-}
-
-/**
  * Formatea una marca del eje de una gráfica en unidades enteras: «1.000 €», «500 €».
  *
  * Entradas: cantidad en unidades mínimas, moneda y configuración regional.

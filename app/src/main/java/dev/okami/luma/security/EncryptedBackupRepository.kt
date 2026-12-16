@@ -203,7 +203,8 @@ class EncryptedBackupRepository(private val context: Context, private val databa
         requireUnique(db, "transactions", "id", signal)
         requireUnique(db, "categories", "normalizedName", signal)
         requireUnique(db, "saved_filters", "name", signal)
-        if (db.version == 4) requireUnique(db, "recurring_occurrences", "ruleId, monthEpoch", signal)
+        // El registro de meses existe desde la v4: también las copias v5 deben validarlo.
+        if (db.version >= 4) requireUnique(db, "recurring_occurrences", "ruleId, monthEpoch", signal)
         val today = LocalDate.now(clock)
         val categories = mutableSetOf<String>()
         query(db, "SELECT id, name, emoji, isDefault, normalizedName FROM categories", signal).use { c ->
@@ -247,7 +248,7 @@ class EncryptedBackupRepository(private val context: Context, private val databa
                 require(transaction.categoryId == null || transaction.categoryId in categories)
             }
         }
-        if (db.version == 4) query(db, "SELECT ruleId, monthEpoch FROM recurring_occurrences", signal).use { c ->
+        if (db.version >= 4) query(db, "SELECT ruleId, monthEpoch FROM recurring_occurrences", signal).use { c ->
             while (c.moveToNext()) {
                 signal.throwIfCanceled()
                 require(c.getString(0) in rules.keys)

@@ -11,38 +11,6 @@ enum class StatisticsPeriod {
     YEAR,
 }
 
-data class BalancePoint(
-    val date: LocalDate,
-    val balanceMinor: Long,
-)
-
-/**
- * Calcula el saldo que queda inmediatamente después de cada movimiento.
- *
- * Entrada: transacciones de una o varias monedas.
- * Salida: mapa de identificador a saldo acumulado dentro de su propia moneda.
- * Errores: lanza [ArithmeticException] si una suma o resta excede [Long].
- * Pasos: ordena cronológicamente, mantiene un acumulador por moneda y registra cada resultado.
- */
-fun calculateRunningBalances(transactions: List<Transaction>): Map<String, Long> {
-    val balancesByCurrency = mutableMapOf<String, Long>()
-    val balancesByTransaction = mutableMapOf<String, Long>()
-
-    // 1. El identificador resuelve de forma determinista operaciones con el mismo instante.
-    transactions.sortedWith(compareBy<Transaction> { it.occurredAt }.thenBy { it.id })
-        .forEach { transaction ->
-            // 2. Cada divisa mantiene su propia cuenta y nunca se convierte implícitamente.
-            val current = balancesByCurrency[transaction.money.currencyCode] ?: 0L
-            val updated = when (transaction.type) {
-                TransactionType.INCOME -> Math.addExact(current, transaction.money.amountMinor)
-                TransactionType.EXPENSE -> Math.subtractExact(current, transaction.money.amountMinor)
-            }
-            balancesByCurrency[transaction.money.currencyCode] = updated
-            balancesByTransaction[transaction.id] = updated
-        }
-    return balancesByTransaction
-}
-
 /**
  * Devuelve los límites naturales del periodo que contiene la fecha indicada.
  *

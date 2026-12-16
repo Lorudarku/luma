@@ -28,13 +28,6 @@ interface RecurringExpenseRepository {
     suspend fun add(rule: RecurringExpense)
 
     /**
-     * Actualiza una regla sin reescribir ocurrencias históricas.
-     *
-     * Entrada: regla persistida con sus nuevos campos.
-     */
-    suspend fun update(rule: RecurringExpense)
-
-    /**
      * Desactiva futuras generaciones manteniendo el histórico.
      *
      * Entrada: identificador de regla.

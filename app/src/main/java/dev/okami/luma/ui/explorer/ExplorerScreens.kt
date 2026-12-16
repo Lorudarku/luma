@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -63,17 +62,16 @@ fun ExplorerMovements(explorer: ExplorerViewModel, editor: TransactionsViewModel
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 24.dp))
         }
         // 2. peek no dispara cargas: los vecinos solo deciden la forma del grupo.
-        items(rows.itemCount, key = rows.itemKey { it.transaction.id }) { index ->
-            rows[index]?.let { row ->
-                val transaction = row.transaction
+        items(rows.itemCount, key = rows.itemKey { it.id }) { index ->
+            rows[index]?.let { transaction ->
                 val day = transaction.occurredAt.atZone(zone).toLocalDate()
-                val previousDay = if (index > 0) rows.peek(index - 1)?.transaction?.occurredAt?.atZone(zone)?.toLocalDate() else null
-                val nextDay = if (index + 1 < rows.itemCount) rows.peek(index + 1)?.transaction?.occurredAt?.atZone(zone)?.toLocalDate() else null
+                val previousDay = if (index > 0) rows.peek(index - 1)?.occurredAt?.atZone(zone)?.toLocalDate() else null
+                val nextDay = if (index + 1 < rows.itemCount) rows.peek(index + 1)?.occurredAt?.atZone(zone)?.toLocalDate() else null
                 Column {
                     if (day != previousDay) DayHeader(day, explorer.today)
                     Surface(shape = groupItemShape(day != previousDay, day != nextDay), color = lumaCardColor()) {
                         TransactionListItem(transaction, state.categories.firstOrNull { it.id == transaction.categoryId },
-                            null, transaction.recurringExpenseId in activeRules, onClick = { detailId = transaction.id })
+                            transaction.recurringExpenseId in activeRules, onClick = { detailId = transaction.id })
                     }
                 }
             }
@@ -81,7 +79,7 @@ fun ExplorerMovements(explorer: ExplorerViewModel, editor: TransactionsViewModel
         if (rows.loadState.append is LoadState.Loading) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp)) }
     }
     // 3. Cada acción cierra la hoja antes de pasar por la confirmación del editor.
-    rows.itemSnapshotList.items.firstOrNull { it.transaction.id == detailId }?.transaction?.let { transaction ->
+    rows.itemSnapshotList.items.firstOrNull { it.id == detailId }?.let { transaction ->
         TransactionDetailSheet(transaction, state.categories.firstOrNull { it.id == transaction.categoryId },
             transaction.recurringExpenseId in activeRules,
             onDismiss = { detailId = null },

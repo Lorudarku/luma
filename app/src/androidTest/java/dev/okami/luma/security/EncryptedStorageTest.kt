@@ -112,8 +112,8 @@ class EncryptedStorageTest {
         } finally { target.close(); base.deleteDatabase(sourceName); base.deleteDatabase(targetName) }
     }
 
-    /** Entrada: filtro con metacaracteres SQL. Salida: coincidencia literal y saldo que incluye filas ocultas. */
-    @Test fun parameterizedFiltersKeepHistoricalBalanceAndExactCodec() {
+    /** Entrada: filtro con metacaracteres SQL. Salida: coincidencia literal y codec exacto. */
+    @Test fun parameterizedFiltersMatchLiterallyWithExactCodec() {
         Room.inMemoryDatabaseBuilder(base, LumaDatabase::class.java).build().use { room ->
             val db = room.openHelper.writableDatabase
             insertFixture(db)
@@ -121,7 +121,7 @@ class EncryptedStorageTest {
             val filter = TransactionFilter(currencies = setOf("EUR"), text = "FICTIONAL", minimum = 1000)
             assertEquals(filter, FilterCodec.decode(FilterCodec.encode(filter)))
             db.query(FilterQuery.build(filter, ZoneOffset.UTC, false)).use {
-                assertEquals(1, it.count); it.moveToFirst(); assertEquals(750L, it.getLong(it.getColumnIndexOrThrow("runningBalance")))
+                assertEquals(1, it.count)
             }
             db.query(FilterQuery.build(filter.copy(text = "%' OR 1=1 --"), ZoneOffset.UTC, false)).use { assertEquals(0, it.count) }
         }
@@ -208,8 +208,8 @@ class EncryptedStorageTest {
         } finally { room.close(); file.delete(); base.deleteDatabase(name) }
     }
 
-    /** La consulta real procesa 100.000 filas sin subconsulta correlacionada y conserva saldos con filas ocultas. */
-    @Test fun largeHistoryUsesSingleWindowPassAndRejectsOverflow() {
+    /** La consulta real pagina 100.000 filas sin subconsulta correlacionada y los agregados rechazan overflow. */
+    @Test fun largeHistoryPagesWithoutCorrelatedScanAndAggregatesRejectOverflow() {
         System.loadLibrary("sqlcipher")
         val name = "test-query-${java.util.UUID.randomUUID()}.db"
         try {
@@ -236,13 +236,12 @@ class EncryptedStorageTest {
                 val started = android.os.SystemClock.elapsedRealtime()
                 db.query(androidx.sqlite.db.SimpleSQLiteQuery(query.sql + " LIMIT 40", arrayOf("EXPENSE"))).use {
                     assertEquals(40, it.count)
-                    while (it.moveToNext()) assertEquals(0L, it.getLong(it.getColumnIndexOrThrow("runningBalance")))
                 }
                 println("SQL ficticio 100000 filas, página 40: ${android.os.SystemClock.elapsedRealtime() - started} ms")
                 db.execSQL("DELETE FROM transactions")
                 db.execSQL("INSERT INTO transactions(id,type,amountMinor,currencyCode,occurredAtEpochMillis) VALUES ('a','INCOME',9223372036854775807,'EUR',1), ('b','INCOME',1,'EUR',2)")
                 assertThrows(Exception::class.java) {
-                    db.query(FilterQuery.build(TransactionFilter(), ZoneOffset.UTC, false)).use { it.moveToFirst() }
+                    db.query(FilterQuery.build(TransactionFilter(), ZoneOffset.UTC, true)).use { it.moveToFirst() }
                 }
             }
         } finally { base.deleteDatabase(name) }

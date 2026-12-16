@@ -39,7 +39,7 @@ object EncryptedDatabase {
     fun build(context: Context, name: String, key: ByteArray): LumaDatabase =
         Room.databaseBuilder(context, LumaDatabase::class.java, name)
             .openHelperFactory(PreservingCipherFactory(key))
-            .addMigrations(LumaDatabase.MIGRATION_1_2, LumaDatabase.MIGRATION_2_3, LumaDatabase.MIGRATION_3_4, LumaDatabase.MIGRATION_4_5)
+            .addMigrations(*LumaDatabase.MIGRATIONS)
             .addCallback(LumaDatabase.SEED_CALLBACK)
             .setJournalMode(androidx.room.RoomDatabase.JournalMode.TRUNCATE)
             .build()
@@ -50,7 +50,7 @@ object EncryptedDatabase {
         context.deleteDatabase(temporary)
         val source = Room.databaseBuilder(context, LumaDatabase::class.java, "luma.db")
             .openHelperFactory(PreservingCipherFactory(null))
-            .addMigrations(LumaDatabase.MIGRATION_1_2, LumaDatabase.MIGRATION_2_3, LumaDatabase.MIGRATION_3_4, LumaDatabase.MIGRATION_4_5).build()
+            .addMigrations(*LumaDatabase.MIGRATIONS).build()
         val target = build(context, temporary, key)
         try {
             // 1. El único consumidor de la base antigua es esta migración, antes de crear repositorios.
@@ -79,7 +79,16 @@ object EncryptedDatabase {
         val file = context.getDatabasePath(temporary)
         java.io.RandomAccessFile(file, "rw").use { it.fd.sync() }
         check(file.renameTo(context.getDatabasePath(FILE_NAME)))
-        val directory = android.system.Os.open(requireNotNull(file.parent), android.system.OsConstants.O_RDONLY, 0)
+        syncDirectory(requireNotNull(file.parent))
+    }
+
+    /**
+     * Hace durable un rename o una creación en un directorio.
+     *
+     * Entrada: ruta del directorio. Efectos: fsync de su entrada; cierra el descriptor aunque falle.
+     */
+    fun syncDirectory(path: String) {
+        val directory = android.system.Os.open(path, android.system.OsConstants.O_RDONLY, 0)
         try { android.system.Os.fsync(directory) } finally { android.system.Os.close(directory) }
     }
 

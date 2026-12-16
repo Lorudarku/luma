@@ -19,12 +19,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okami.luma.R
 import dev.okami.luma.domain.model.*
 import dev.okami.luma.ui.common.PastDatePickerField
+import dev.okami.luma.ui.common.formatMinorForInput
 import dev.okami.luma.ui.common.formatPeriodLabel
 import dev.okami.luma.domain.validation.TransactionDateCodec
 
@@ -133,7 +133,7 @@ fun ActiveFilterChips(viewModel: ExplorerViewModel, modifier: Modifier = Modifie
             if (textChip) RemovableChip("“${filter.text}”") { viewModel.apply(filter.copy(text = "")) }
             if (filter.minimum != null || filter.maximum != null) {
                 val currency = filter.currencies.single()
-                RemovableChip("${filter.minimum?.let { minorInput(it, currency) }.orEmpty()} – ${filter.maximum?.let { minorInput(it, currency) }.orEmpty()} $currency") {
+                RemovableChip("${filter.minimum?.let { formatMinorForInput(it, currency) }.orEmpty()} – ${filter.maximum?.let { formatMinorForInput(it, currency) }.orEmpty()} $currency") {
                     viewModel.apply(filter.copy(minimum = null, maximum = null))
                 }
             }
@@ -175,8 +175,8 @@ fun FilterSheet(viewModel: ExplorerViewModel, onDismiss: () -> Unit) {
     var draft by remember { mutableStateOf(current) }
     var start by remember { mutableStateOf(current.start?.let(TransactionDateCodec::format).orEmpty()) }
     var end by remember { mutableStateOf(current.end?.let(TransactionDateCodec::format).orEmpty()) }
-    var minimum by remember { mutableStateOf(current.minimum?.let { minorInput(it, current.currencies.single()) }.orEmpty()) }
-    var maximum by remember { mutableStateOf(current.maximum?.let { minorInput(it, current.currencies.single()) }.orEmpty()) }
+    var minimum by remember { mutableStateOf(current.minimum?.let { formatMinorForInput(it, current.currencies.single()) }.orEmpty()) }
+    var maximum by remember { mutableStateOf(current.maximum?.let { formatMinorForInput(it, current.currencies.single()) }.orEmpty()) }
     var name by remember { mutableStateOf("") }
     var error by remember { mutableStateOf(false) }
     // Los criterios poco usados empiezan plegados salvo que alguno esté activo.
@@ -299,9 +299,6 @@ private fun SheetSectionTitle(text: String) {
 
 /** Alterna una selección visual sin mutar el conjunto compartido. */
 private fun <T> toggle(values: Set<T>, value: T): Set<T> = if (value in values) values - value else values + value
-
-/** Formatea un límite exacto editable según la escala ISO de su moneda. */
-private fun minorInput(minor: Long, currency: String): String = java.math.BigDecimal.valueOf(minor, java.util.Currency.getInstance(currency).defaultFractionDigits).toPlainString()
 
 /** Resuelve etiqueta localizada de recurrencia. */
 private fun recurrenceLabel(value: RecurrenceFilter): Int = when (value) {

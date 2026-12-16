@@ -7,21 +7,10 @@ import dev.okami.luma.domain.model.Transaction
 import dev.okami.luma.domain.model.TransactionType
 import dev.okami.luma.domain.repository.TransactionRepository
 import java.time.Instant
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
 
 class TransactionRepositoryImpl(
     private val transactionDao: TransactionDao,
 ) : TransactionRepository {
-    /**
-     * Expone entidades observadas como modelos de dominio sin filtrar tipos de Room hacia UI.
-     *
-     * Salida: [Flow] de transacciones ordenadas por el DAO.
-     * Efectos: mantiene una observación activa mientras el consumidor esté suscrito.
-     */
-    override fun observeTransactions(): Flow<List<Transaction>> =
-        transactionDao.observeAll().map { entities -> entities.map { it.toDomain() } }
-
     /**
      * Convierte y persiste una transacción nueva.
      *

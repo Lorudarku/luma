@@ -441,6 +441,8 @@ private fun CategoryBar(label: String, amount: String, fraction: Float, color: C
 private fun UpcomingCard(upcoming: List<Pair<RecurringExpense, LocalDate>>, categoryOf: (String?) -> Category?, today: LocalDate,
     onManage: () -> Unit) {
     val locale = Locale.getDefault()
+    // Un solo formateador para todas las filas.
+    val shortDate = remember(locale) { DateTimeFormatter.ofPattern("d MMM", locale) }
     LumaCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
         SectionHeader(stringResource(R.string.home_upcoming), actionLabel = stringResource(R.string.home_manage), onAction = onManage)
         upcoming.forEach { (rule, date) ->
@@ -451,7 +453,7 @@ private fun UpcomingCard(upcoming: List<Pair<RecurringExpense, LocalDate>>, cate
                 Column(Modifier.weight(1f)) {
                     Text(rule.description ?: category?.name ?: stringResource(if (rule.type == TransactionType.INCOME) R.string.monthly_income_label else R.string.monthly_expense_label),
                         style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${pluralStringResource(R.plurals.home_in_days, days, days)} · ${date.format(DateTimeFormatter.ofPattern("d MMM", locale))}",
+                    Text("${pluralStringResource(R.plurals.home_in_days, days, days)} · ${date.format(shortDate)}",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text(formatMoneyDisplay(if (rule.type == TransactionType.INCOME) rule.money.amountMinor else -rule.money.amountMinor, rule.money.currencyCode), style = MaterialTheme.typography.titleSmall)

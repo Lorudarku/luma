@@ -39,16 +39,15 @@ class TransactionsViewModelTest {
 
     @Test
     /**
-     * Comprueba que el ViewModel deja de cargar y usa la fecha del reloj inyectado.
+     * Comprueba que el ViewModel usa la fecha del reloj inyectado y arranca sin errores.
      *
-     * Pasos: crea repositorio vacío, deja ejecutar la colección y verifica el estado resultante.
+     * Pasos: crea repositorio vacío, deja generar las mensualidades y verifica el estado resultante.
      */
-    fun `loads empty state and current date`() = runTest {
+    fun `starts with current date and no error`() = runTest {
         val viewModel = viewModel(FakeRepository())
         runCurrent()
 
-        assertFalse(viewModel.uiState.value.isLoading)
-        assertTrue(viewModel.uiState.value.transactions.isEmpty())
+        assertNull(viewModel.uiState.value.error)
         assertEquals("30/08/2026", viewModel.uiState.value.form.dateText)
     }
 
@@ -160,6 +159,21 @@ class TransactionsViewModelTest {
         assertNull(viewModel.uiState.value.pendingRecurrenceTransactionId)
     }
 
+    /** Regresión: el interruptor mensual del detalle de un ingreso también pide confirmación y se aplica. */
+    @Test fun `income recurrence from details is confirmed and applied`() = runTest {
+        val income = transaction("salary", TransactionType.INCOME, 150_000)
+        val recurringRepository = FakeRecurringExpenseRepository()
+        val viewModel = TransactionsViewModel(FakeRepository(listOf(income)), FakeCategoryRepository(), recurringRepository, clock)
+        runCurrent()
+
+        viewModel.requestRecurrenceChange(income, true)
+        assertEquals(income.id, viewModel.uiState.value.pendingRecurrenceTransactionId)
+        viewModel.confirmRecurrenceChange()
+        runCurrent()
+
+        assertEquals(income to true, recurringRepository.recurrenceChanges.single())
+    }
+
     @Test
     /**
      * Comprueba que un error de repositorio es visible sin perder el formulario de reintento.
@@ -203,17 +217,15 @@ class TransactionsViewModelTest {
 
     @Test
     /**
-     * Comprueba edición, eliminación y balance negativo usando un repositorio falso observable.
+     * Comprueba edición y eliminación usando un repositorio falso.
      *
      * Pasos: carga un gasto, edita el importe, confirma, solicita eliminación y verifica llamadas.
      */
-    fun `edit delete and totals remain deterministic`() = runTest {
+    fun `edit and delete remain deterministic`() = runTest {
         val existing = transaction("expense", TransactionType.EXPENSE, 500)
         val repository = FakeRepository(listOf(existing))
         val viewModel = viewModel(repository)
         runCurrent()
-
-        assertEquals(-500L, viewModel.uiState.value.totals.single().balanceMinor)
 
         viewModel.edit(existing)
         viewModel.updateAmount("7,50")
@@ -265,12 +277,6 @@ class TransactionsViewModelTest {
         val updated = mutableListOf<Transaction>()
         val deleted = mutableListOf<String>()
 
-        /**
-         * Expone el flujo mutable que simula las emisiones de Room.
-         *
-         * Salida: Flow de transacciones actuales del fake.
-         */
-        override fun observeTransactions(): Flow<List<Transaction>> = transactions
 
         /**
          * Simula un alta, registra la llamada y publica la nueva lista.
@@ -376,9 +382,6 @@ class TransactionsViewModelTest {
         override suspend fun add(rule: RecurringExpense) {
             added += rule
         }
-
-        /** No se usa en los escenarios manuales actuales. */
-        override suspend fun update(rule: RecurringExpense) = Unit
 
         /** No se usa en los escenarios manuales actuales. */
         override suspend fun deactivate(id: String) = Unit

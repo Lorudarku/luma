@@ -51,7 +51,6 @@ import dev.okami.luma.ui.home.HomeActions
 import dev.okami.luma.ui.home.HomeScreen
 import dev.okami.luma.ui.recurring.RecurringExpensesRoute
 import dev.okami.luma.ui.recurring.RecurringExpensesViewModel
-import dev.okami.luma.ui.settings.CategoryManagementList
 import dev.okami.luma.ui.settings.LicensesContent
 import dev.okami.luma.ui.settings.SettingsFrame
 import dev.okami.luma.ui.settings.SettingsMenu
@@ -178,7 +177,7 @@ fun LumaApp(
                         ),
                         Modifier.weight(1f).periodSwipe(explorer),
                     )
-                    TransactionsRoute(transactionsViewModel, dialogsOnly = true)
+                    TransactionsRoute(transactionsViewModel)
                 }
                 AppDestination.TRANSACTIONS -> TransactionsRoute(
                     transactionsViewModel,
@@ -189,7 +188,6 @@ fun LumaApp(
                         ActiveFilterChips(explorer, showText = false)
                     },
                     listContent = { ExplorerMovements(explorer, transactionsViewModel) },
-                    showAddButton = false,
                 )
             }
         }
@@ -244,7 +242,7 @@ private fun SettingsHost(page: SettingsPage, onPage: (SettingsPage?) -> Unit, re
                 RecurringExpensesRoute(recurring, Modifier.fillMaxSize())
             }
             SettingsPage.CATEGORIES -> SettingsFrame(stringResource(R.string.categories_title), back) {
-                CategoriesRoute(categories, Modifier.fillMaxSize()) { state, actions -> CategoryManagementList(state, actions) }
+                CategoriesRoute(categories, Modifier.fillMaxSize())
             }
             SettingsPage.ASSISTANT -> SettingsFrame(stringResource(R.string.settings_assistant), back) {
                 AssistantModelSettings(assistant.viewModel, assistant.installer, assistant.onOpenGuide)

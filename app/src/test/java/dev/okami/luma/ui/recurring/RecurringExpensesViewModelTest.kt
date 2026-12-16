@@ -95,8 +95,6 @@ class RecurringExpensesViewModelTest {
         }
         /** Las operaciones separadas no deben utilizarse al guardar desde el ViewModel. */
         override suspend fun add(rule: RecurringExpense) { error("non atomic save") }
-        /** Las operaciones separadas no deben utilizarse al editar desde el ViewModel. */
-        override suspend fun update(rule: RecurringExpense) { error("non atomic update") }
         /** No interviene en los escenarios de guardado. */
         override suspend fun deactivate(id: String) = Unit
         val deleted = mutableListOf<Pair<String, Boolean>>()

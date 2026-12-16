@@ -41,7 +41,7 @@ class ExplorerScreenTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             explorer = ExplorerViewModel(ExplorerRepositoryImpl(database.explorerDao()), Categories(), clock)
             editor = TransactionsViewModel(TransactionRepositoryImpl(database.transactionDao()), Categories(),
-                RecurringExpenseRepositoryImpl(database, database.recurringExpenseDao(), database.transactionDao()), clock, paged = true)
+                RecurringExpenseRepositoryImpl(database, database.recurringExpenseDao(), database.transactionDao()), clock)
             store.put("explorer", explorer); store.put("editor", editor)
         }
         compose.setContent { LumaTheme { TransactionsRoute(editor, listContent = { ExplorerMovements(explorer, editor) }) } }

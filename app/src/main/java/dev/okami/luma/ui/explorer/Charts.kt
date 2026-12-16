@@ -36,7 +36,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import dev.okami.luma.domain.model.SpendingHistory
 import dev.okami.luma.domain.model.SpendingPace
-import dev.okami.luma.domain.model.StatisticsPeriod
 import dev.okami.luma.domain.model.currencyScale
 import dev.okami.luma.ui.common.formatAxisMoney
 import java.math.BigDecimal

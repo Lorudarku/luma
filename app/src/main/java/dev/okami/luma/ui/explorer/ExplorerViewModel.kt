@@ -12,18 +12,17 @@ import dev.okami.luma.domain.model.*
 import dev.okami.luma.domain.repository.CategoryRepository
 import dev.okami.luma.domain.repository.ExplorerRepository
 import dev.okami.luma.domain.repository.SavedFilter
+import dev.okami.luma.domain.validation.TransactionDateCodec
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.time.format.ResolverStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
-data class ExplorerSummary(val rows: List<AggregateRow> = emptyList(), val dashboards: List<ExplorerDashboard> = emptyList(), val loading: Boolean = true, val error: Boolean = false)
+data class ExplorerSummary(val dashboards: List<ExplorerDashboard> = emptyList(), val loading: Boolean = true, val error: Boolean = false)
 
 /** Fuente compartida de filtros, páginas y agregados; no conserva movimientos del histórico completo. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -33,8 +32,6 @@ class ExplorerViewModel(private val repository: ExplorerRepository, categories: 
     val filter = mutableFilter.asStateFlow()
     val today: LocalDate get() = LocalDate.now(clock)
     private val mutableError = MutableStateFlow(false)
-    /** Selección vigente antes de abrir el detalle de una categoría; se restaura al cerrarlo. */
-    private var filterBeforeCategoryFocus: TransactionFilter? = null
     val error = mutableError.asStateFlow()
     val catalog = categories.observeCategories().recoverReadError().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val currencies = repository.currencies().recoverReadError().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -63,7 +60,7 @@ class ExplorerViewModel(private val repository: ExplorerRepository, categories: 
             val dashboards = (rows + history).map { it.currencyCode }.distinct().sorted().map { currency ->
                 calculateExplorerDashboard(rows, history, filtered, selected, currency, today)
             }
-            ExplorerSummary(rows, dashboards, loading = false)
+            ExplorerSummary(dashboards, loading = false)
         }
             .onStart { emit(ExplorerSummary()) }
             .catch { cause ->
@@ -81,13 +78,15 @@ class ExplorerViewModel(private val repository: ExplorerRepository, categories: 
 
     /** Valida fechas e importes del borrador; devuelve false sin alterar la selección ante error. */
     fun applyDraft(draft: TransactionFilter, start: String, end: String, min: String, max: String): Boolean = try {
-        val formatter = DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(ResolverStyle.STRICT)
         val currency = draft.currencies.singleOrNull()
-        apply(draft.copy(start = start.takeIf { it.isNotBlank() }?.let { LocalDate.parse(it, formatter) },
-            end = end.takeIf { it.isNotBlank() }?.let { LocalDate.parse(it, formatter) },
+        apply(draft.copy(start = parseDate(start), end = parseDate(end),
             minimum = parseLimit(min, currency), maximum = parseLimit(max, currency)))
         true
     } catch (_: Exception) { false }
+
+    /** Interpreta una fecha `dd/MM/aaaa` opcional; un texto no vacío e inválido lanza para rechazar el borrador. */
+    private fun parseDate(text: String): LocalDate? =
+        if (text.isBlank()) null else requireNotNull(TransactionDateCodec.parse(text))
 
     /** Convierte un límite no negativo sin redondear ni aceptar separadores de miles ambiguos. */
     private fun parseLimit(text: String, currency: String?): Long? {
@@ -131,9 +130,6 @@ class ExplorerViewModel(private val repository: ExplorerRepository, categories: 
     /** Descarta un error de preferencias después de mostrarlo. */
     fun dismissError() { mutableError.value = false }
 
-    /** Acota el contexto a una categoría; los demás criterios continúan activos. */
-    fun category(id: String?) { apply(filter.value.copy(categoryIds = setOfNotNull(id), uncategorized = id == null, types = setOf(TransactionType.EXPENSE))) }
-
     /**
      * Muestra el mes o el año natural que contiene una fecha, como al tocar una barra del gasto por meses.
      *
@@ -154,47 +150,6 @@ class ExplorerViewModel(private val repository: ExplorerRepository, categories: 
     fun drillDownToCategory(currency: String, categoryId: String?) {
         apply(filter.value.copy(currencies = setOf(currency), categoryIds = setOfNotNull(categoryId),
             uncategorized = categoryId == null, types = setOf(TransactionType.EXPENSE)))
-    }
-
-    /**
-     * Abre el contexto de una categoría recordando la selección anterior.
-     *
-     * Entrada: categoría elegida en el resumen.
-     * Efectos: guarda el filtro vigente solo la primera vez y acota a esa categoría. Al vivir en el
-     * ViewModel, la selección anterior sobrevive a rotaciones.
-     */
-    fun focusCategory(id: String) {
-        if (filterBeforeCategoryFocus == null) filterBeforeCategoryFocus = filter.value
-        category(id)
-    }
-
-    /**
-     * Cierra el contexto de categoría y restaura la selección guardada, si existe.
-     *
-     * Efectos: publica el filtro anterior y olvida la copia guardada.
-     */
-    fun clearCategoryFocus() {
-        filterBeforeCategoryFocus?.let { apply(it) }
-        filterBeforeCategoryFocus = null
-    }
-
-    /**
-     * Cambia la escala del periodo (semana, mes, año o todo el histórico) sin perder el contexto.
-     *
-     * Entrada: escala natural, o `null` para todo el histórico hasta hoy.
-     * Efectos: publica un rango que contiene el final de la selección actual (o hoy) y conserva
-     * los demás criterios; nunca termina después de hoy.
-     */
-    fun selectScale(period: StatisticsPeriod?) {
-        val current = filter.value
-        if (period == null) {
-            apply(current.copy(start = null, end = today, period = null))
-            return
-        }
-        // El ancla es el final visible para que «mes» tras ver una semana muestre ese mismo mes.
-        val anchor = (current.end ?: today).coerceAtMost(today)
-        val (start, end) = periodRange(period, anchor)
-        apply(current.copy(start = start, end = end.coerceAtMost(today), period = period))
     }
 
     /** Desplaza un rango completo manteniendo su longitud; rechaza todo avance al futuro. */

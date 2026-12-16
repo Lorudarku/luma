@@ -50,9 +50,8 @@ object FilterQuery {
         val sql = if (aggregate) {
             "SELECT strftime('%Y-%m-%d', t.occurredAtEpochMillis / 1000, 'unixepoch', 'localtime') AS day, t.currencyCode, t.type, t.categoryId, SUM(t.amountMinor) AS amountMinor, COUNT(*) AS count FROM transactions t" + where + " GROUP BY day, t.currencyCode, t.type, t.categoryId ORDER BY day"
         } else {
-            // 3. SQLCipher incluye SQLite moderno en todas las API soportadas. El saldo se calcula
-            // una vez por histórico y antes de filtrar, con SUM entero que falla ante overflow.
-            "WITH balances AS (SELECT transactions.*, SUM(CASE WHEN type = 'INCOME' THEN amountMinor ELSE -amountMinor END) OVER (PARTITION BY currencyCode ORDER BY occurredAtEpochMillis, id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS runningBalance FROM transactions) SELECT t.* FROM balances t" + where + " ORDER BY " + order
+            // 3. Las filas no muestran saldo, así que cada página solo lee los movimientos filtrados.
+            "SELECT t.* FROM transactions t" + where + " ORDER BY " + order
         }
         return SimpleSQLiteQuery(sql, args.toTypedArray())
     }

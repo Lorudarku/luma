@@ -124,9 +124,7 @@ class DatabaseKeyManager(private val context: Context, val slot: String = active
             pointer.finishWrite(stream)
         } catch (error: Exception) { pointer.failWrite(stream); throw error }
         // No ejecutar failWrite tras finishWrite: el puntero publicado debe reconciliarse por lectura.
-        val directory = android.system.Os.open(context.noBackupFilesDir.absolutePath,
-            android.system.OsConstants.O_RDONLY, 0)
-        try { android.system.Os.fsync(directory) } finally { android.system.Os.close(directory) }
+        EncryptedDatabase.syncDirectory(context.noBackupFilesDir.absolutePath)
     }
 
     companion object {

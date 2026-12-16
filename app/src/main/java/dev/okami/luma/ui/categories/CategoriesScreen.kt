@@ -2,12 +2,11 @@
 
 package dev.okami.luma.ui.categories
 
-import android.content.res.Configuration
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,87 +17,39 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okami.luma.R
 import dev.okami.luma.domain.model.Category
-import dev.okami.luma.domain.model.CategoryCurrencySpending
-import dev.okami.luma.domain.model.CategorySpendingSummary
-import dev.okami.luma.domain.model.Transaction
-import dev.okami.luma.ui.common.formatDateDisplay
-import dev.okami.luma.ui.common.formatMoneyDisplay
-import dev.okami.luma.ui.theme.LumaTheme
+import dev.okami.luma.ui.common.CategoryAvatar
+import dev.okami.luma.ui.common.LumaCard
 
 private val COMMON_EMOJIS = listOf("🍎", "💻", "🍽️", "⛽", "🏠", "🚗", "💊", "🎮", "📦")
 
 /**
- * Acciones de una categoría que la pantalla entrega a un contenido alternativo.
+ * Recoge el estado de categorías y conecta la lista con sus operaciones de gestión.
  *
- * Permite que quien compone la app (p. ej. el explorador) dibuje la lista sin depender del ViewModel.
- */
-class CategoryContentActions(
-    val onSelect: (Category) -> Unit,
-    val onEdit: (Category) -> Unit,
-    val onDelete: (Category) -> Unit,
-)
-
-/**
- * Recoge el estado de categorías y conecta lista, detalle y operaciones de gestión.
- *
- * Entradas: ViewModel retenido por la sesión, modificador y, opcionalmente, ganchos que aporta quien
- * compone la app: avisos al abrir/cerrar un detalle, diálogos adicionales y un contenido alternativo.
+ * Entradas: ViewModel retenido por la sesión y modificador.
  * Salida: superficie Compose reactiva y lifecycle-aware sin dependencia de otras pantallas.
- * Pasos: 1) abrir y cerrar notifican al exterior y después al ViewModel; 2) atrás cierra el detalle;
- * 3) los diálogos externos se componen junto a la pantalla.
  */
 @Composable
-fun CategoriesRoute(
-    viewModel: CategoriesViewModel,
-    modifier: Modifier = Modifier,
-    onCategoryOpened: (String) -> Unit = {},
-    onCategoryClosed: () -> Unit = {},
-    dialogs: @Composable () -> Unit = {},
-    content: (@Composable (CategoriesUiState, CategoryContentActions) -> Unit)? = null,
-) {
+fun CategoriesRoute(viewModel: CategoriesViewModel, modifier: Modifier = Modifier) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    // 1. El exterior se entera antes que el ViewModel para acotar o restaurar su propio contexto.
-    val open: (Category) -> Unit = { category ->
-        onCategoryOpened(category.id)
-        viewModel.openDetails(category.id)
-    }
-    val close: () -> Unit = {
-        onCategoryClosed()
-        viewModel.closeDetails()
-    }
-    // 2. Atrás vuelve al resumen en lugar de abandonar la pantalla.
-    BackHandler(state.selectedCategoryId != null, onBack = close)
-    // 3. Diálogos aportados desde fuera, como el editor de movimientos del detalle.
-    dialogs()
-    val actions = CategoryContentActions(
-        onSelect = open,
-        onEdit = viewModel::edit,
-        onDelete = { viewModel.requestDelete(it.id) },
-    )
     CategoriesScreen(
         state = state,
         onAdd = viewModel::showAddForm,
-        onOpenDetails = { viewModel.openDetails(it.id) },
-        onCloseDetails = close,
         onEdit = viewModel::edit,
         onDelete = { viewModel.requestDelete(it.id) },
         onDismissForm = viewModel::dismissForm,
@@ -109,22 +60,21 @@ fun CategoriesRoute(
         onConfirmDelete = viewModel::confirmDelete,
         onDismissError = viewModel::dismissError,
         modifier = modifier,
-        contentOverride = content?.let { slot -> { slot(state, actions) } },
     )
 }
 
 /**
- * Alterna entre el resumen de categorías y el desglose de la selección actual.
+ * Gestión de categorías: lista con editar y borrar, botón de nueva categoría y sus diálogos.
  *
- * Entradas: estado inmutable y callbacks explícitos.
+ * Entradas: estado inmutable y callbacks explícitos. El gasto por categoría se consulta en Inicio
+ * («En qué se ha ido»), así que aquí no se repite.
  * Salida: pantalla Material 3 sin acceso directo a repositorios.
+ * Pasos: 1) error recuperable; 2) carga, vacío o lista; 3) formulario y confirmación de borrado.
  */
 @Composable
 fun CategoriesScreen(
     state: CategoriesUiState,
     onAdd: () -> Unit,
-    onOpenDetails: (Category) -> Unit,
-    onCloseDetails: () -> Unit,
     onEdit: (Category) -> Unit,
     onDelete: (Category) -> Unit,
     onDismissForm: () -> Unit,
@@ -135,59 +85,34 @@ fun CategoriesScreen(
     onConfirmDelete: () -> Unit,
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
-    contentOverride: (@Composable () -> Unit)? = null,
 ) {
-    val selectedCategory = state.categories.firstOrNull { it.id == state.selectedCategoryId }
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        // En el resumen el título lo aporta la pestaña; el detalle muestra la categoría y «volver».
+        // El título y «volver» los aporta la página de Ajustes que aloja la lista.
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = {
-            if (selectedCategory != null) TopAppBar(
-                title = { Text("${selectedCategory.emoji} ${selectedCategory.name}") },
-                navigationIcon = {
-                    IconButton(onClick = onCloseDetails) {
-                        Icon(painterResource(R.drawable.ic_chevron_left), contentDescription = stringResource(R.string.back_to_categories))
-                    }
-                },
-            )
-        },
         floatingActionButton = {
-            if (selectedCategory == null) {
-                ExtendedFloatingActionButton(
-                    onClick = onAdd,
-                    icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
-                    text = { Text(stringResource(R.string.new_category)) },
-                )
-            }
+            ExtendedFloatingActionButton(
+                onClick = onAdd,
+                icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
+                text = { Text(stringResource(R.string.new_category)) },
+            )
         },
     ) { padding ->
         Column(
             modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp).padding(top = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // 1-2. Error arriba y, debajo, el contenido según su estado.
             if (state.error) CategoryErrorCard(onDismissError)
             when {
-                contentOverride != null -> contentOverride()
                 state.isLoading -> CircularProgressIndicator()
-                selectedCategory != null -> CategoryDetails(
-                    category = selectedCategory,
-                    summary = state.summaries[selectedCategory.id],
-                    onEdit = { onEdit(selectedCategory) },
-                    onDelete = { onDelete(selectedCategory) },
-                    modifier = Modifier.weight(1f),
-                )
                 state.categories.isEmpty() -> Text(stringResource(R.string.categories_empty))
-                else -> CategorySummaryList(
-                    categories = state.categories,
-                    summaries = state.summaries,
-                    onOpenDetails = onOpenDetails,
-                    modifier = Modifier.weight(1f),
-                )
+                else -> CategoryList(state.categories, onEdit, onDelete)
             }
         }
     }
 
+    // 3. Diálogos de alta/edición y de borrado.
     if (state.isFormVisible) {
         CategoryFormDialog(state.form, onDismissForm, onNameChange, onEmojiChange, onSave)
     }
@@ -213,122 +138,27 @@ private fun CategoryErrorCard(onDismiss: () -> Unit) {
     }
 }
 
-/** Renderiza tarjetas pulsables con gasto del mes y del año por moneda. */
+/**
+ * Lista de categorías: nombre con su icono y las acciones de editar y borrar.
+ *
+ * Entradas: catálogo y acciones de editar y borrar.
+ * Salida: lista desplazable con un margen final para no quedar bajo el botón de nueva categoría.
+ */
 @Composable
-private fun CategorySummaryList(
-    categories: List<Category>,
-    summaries: Map<String, CategorySpendingSummary>,
-    onOpenDetails: (Category) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    LazyColumn(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        items(categories, key = Category::id) { category ->
-            CategorySummaryCard(category, summaries[category.id], onClick = { onOpenDetails(category) })
-        }
-    }
-}
-
-/** Presenta el resumen financiero sin acciones destructivas en la lista. */
-@Composable
-private fun CategorySummaryCard(
-    category: Category,
-    summary: CategorySpendingSummary?,
-    onClick: () -> Unit,
-) {
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("${category.emoji} ${category.name}", style = MaterialTheme.typography.titleMedium)
-            if (summary == null || summary.totals.isEmpty()) {
-                Text(stringResource(R.string.no_expenses), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                summary.totals.forEach { total ->
-                    SpendingTotalRow(stringResource(R.string.month_label, total.currencyCode), total.monthMinor, total.currencyCode)
-                    SpendingTotalRow(stringResource(R.string.year_label, total.currencyCode), total.yearMinor, total.currencyCode)
-                }
-            }
-            Text(stringResource(R.string.view_breakdown), color = MaterialTheme.colorScheme.primary)
-        }
-    }
-}
-
-/** Alinea una etiqueta temporal con un total monetario exacto. */
-@Composable
-private fun SpendingTotalRow(label: String, amountMinor: Long, currencyCode: String) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label)
-        Text(formatMoneyDisplay(amountMinor, currencyCode), fontWeight = FontWeight.SemiBold)
-    }
-}
-
-/** Muestra totales, movimientos históricos y las únicas acciones de gestión. */
-@Composable
-private fun CategoryDetails(
-    category: Category,
-    summary: CategorySpendingSummary?,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val expenses = summary?.expenses.orEmpty()
-    LazyColumn(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${category.emoji} ${category.name}", style = MaterialTheme.typography.headlineSmall)
-                    summary?.totals.orEmpty().forEach { total ->
-                        Text(
-                            stringResource(
-                                R.string.this_month_amount,
-                                formatMoneyDisplay(total.monthMinor, total.currencyCode),
-                            ),
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            stringResource(
-                                R.string.this_year_amount,
-                                formatMoneyDisplay(total.yearMinor, total.currencyCode),
-                            )
-                        )
-                    }
-                    if (summary?.totals.isNullOrEmpty()) Text(stringResource(R.string.no_expenses))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = onEdit) { Text(stringResource(R.string.edit)) }
-                        TextButton(onClick = onDelete) {
-                            Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
-                        }
+private fun CategoryList(categories: List<Category>, onEdit: (Category) -> Unit, onDelete: (Category) -> Unit) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 96.dp)) {
+        items(categories, key = { it.id }) { category ->
+            LumaCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CategoryAvatar(category, isIncome = false)
+                    Text(category.name, style = MaterialTheme.typography.titleMedium, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { onEdit(category) }) { Text(stringResource(R.string.edit)) }
+                    TextButton(onClick = { onDelete(category) }) {
+                        Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
-        }
-        item { Text(stringResource(R.string.movements), style = MaterialTheme.typography.titleMedium) }
-        if (expenses.isEmpty()) {
-            item { Text(stringResource(R.string.category_no_expenses)) }
-        } else {
-            items(expenses, key = Transaction::id) { transaction ->
-                CategoryExpenseRow(transaction)
-            }
-        }
-    }
-}
-
-/** Presenta una operación individual con fecha, descripción e importe. */
-@Composable
-private fun CategoryExpenseRow(transaction: Transaction) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(transaction.description ?: stringResource(R.string.expense_without_description))
-                Text(formatDateDisplay(transaction.occurredAt), style = MaterialTheme.typography.bodySmall)
-            }
-            Text(
-                formatMoneyDisplay(-transaction.money.amountMinor, transaction.money.currencyCode),
-                color = MaterialTheme.colorScheme.error,
-                fontWeight = FontWeight.Bold,
-            )
         }
     }
 }
@@ -398,35 +228,4 @@ private fun CategoryDeleteDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
         confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.delete)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
-}
-
-/** Proporciona un resumen ficticio para revisar contraste y jerarquía visual. */
-@Preview(name = "Categorías claro", showBackground = true, widthDp = 360)
-@Preview(
-    name = "Categorías oscuro",
-    showBackground = true,
-    widthDp = 360,
-    uiMode = Configuration.UI_MODE_NIGHT_YES,
-)
-@Composable
-private fun CategoriesScreenPreview() {
-    val category = Category("preview", "Alimentación y supermercado", "🍎", false)
-    LumaTheme {
-        CategoriesScreen(
-            state = CategoriesUiState(
-                categories = listOf(category),
-                summaries = mapOf(
-                    category.id to CategorySpendingSummary(
-                        category.id,
-                        listOf(CategoryCurrencySpending("EUR", 12_345, 98_765)),
-                        emptyList(),
-                    )
-                ),
-                isLoading = false,
-            ),
-            onAdd = {}, onOpenDetails = {}, onCloseDetails = {}, onEdit = {}, onDelete = {},
-            onDismissForm = {}, onNameChange = {}, onEmojiChange = {}, onSave = {},
-            onDismissDelete = {}, onConfirmDelete = {}, onDismissError = {},
-        )
-    }
 }

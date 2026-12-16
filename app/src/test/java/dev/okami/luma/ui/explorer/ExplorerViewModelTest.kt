@@ -66,25 +66,18 @@ class ExplorerViewModelTest {
         assertEquals(model.today, model.filter.value.end)
     }
 
-    /** Cambiar de escala parte del final visible, no supera hoy y conserva los demás criterios. */
-    @Test fun selectScaleAnchorsOnVisibleEndAndKeepsCriteria() = runTest {
+    /** Las flechas recorren meses completos, conservan criterios y nunca avanzan al futuro. */
+    @Test fun shiftMovesWholePeriodsWithoutReachingTheFuture() = runTest {
         val model = ExplorerViewModel(Queries(), Categories(), clock)
         model.apply(model.filter.value.copy(types = setOf(TransactionType.EXPENSE)))
-        model.selectScale(StatisticsPeriod.WEEK)
-        assertEquals(LocalDate.of(2026, 8, 31), model.filter.value.start)
-        assertEquals(LocalDate.of(2026, 9, 5), model.filter.value.end)
-        assertEquals(StatisticsPeriod.WEEK, model.filter.value.period)
-        model.shift(-1); model.shift(-1)
-        model.selectScale(StatisticsPeriod.MONTH)
+        model.shift(-1)
         assertEquals(LocalDate.of(2026, 8, 1), model.filter.value.start)
         assertEquals(LocalDate.of(2026, 8, 31), model.filter.value.end)
-        model.selectScale(StatisticsPeriod.YEAR)
-        assertEquals(LocalDate.of(2026, 1, 1), model.filter.value.start)
+        model.shift(1)
+        assertEquals(LocalDate.of(2026, 9, 1), model.filter.value.start)
         assertEquals(LocalDate.of(2026, 9, 5), model.filter.value.end)
-        model.selectScale(null)
-        assertNull(model.filter.value.start)
-        assertEquals(LocalDate.of(2026, 9, 5), model.filter.value.end)
-        assertNull(model.filter.value.period)
+        model.shift(1)
+        assertEquals(LocalDate.of(2026, 9, 1), model.filter.value.start)
         assertEquals(setOf(TransactionType.EXPENSE), model.filter.value.types)
     }
 
@@ -104,28 +97,15 @@ class ExplorerViewModelTest {
         assertFalse(model.filter.value.uncategorized)
     }
 
-    /** Cerrar el detalle restaura la selección previa aunque se abran varias categorías seguidas. */
-    @Test fun categoryFocusRestoresPreviousSelection() = runTest {
-        val model = ExplorerViewModel(Queries(), Categories(), clock)
-        val original = model.filter.value
-        model.focusCategory("food")
-        model.focusCategory("home")
-        assertEquals(setOf("home"), model.filter.value.categoryIds)
-        model.clearCategoryFocus()
-        assertEquals(original, model.filter.value)
-        model.clearCategoryFocus()
-        assertEquals(original, model.filter.value)
-    }
-
     private class Queries : ExplorerRepository {
         val savedWrites = mutableListOf<SavedFilter>()
         var failRead = false
         /** Fuente vacía; entradas criterio/zona; permite construir el ViewModel sin SQLite. */
-        override fun pages(filter: TransactionFilter, zone: ZoneId) = object : PagingSource<Int, MovementWithBalance>() {
+        override fun pages(filter: TransactionFilter, zone: ZoneId) = object : PagingSource<Int, Transaction>() {
             /** Devuelve una página ficticia vacía. */
-            override suspend fun load(params: LoadParams<Int>): LoadResult<Int, MovementWithBalance> = LoadResult.Page(emptyList(), null, null)
+            override suspend fun load(params: LoadParams<Int>): LoadResult<Int, Transaction> = LoadResult.Page(emptyList(), null, null)
             /** No hay posición que restaurar en una página vacía. */
-            override fun getRefreshKey(state: PagingState<Int, MovementWithBalance>): Int? = null
+            override fun getRefreshKey(state: PagingState<Int, Transaction>): Int? = null
         }
         /** Emite agregados vacíos para aislar los casos de formulario/preferencias. */
         override fun aggregates(filter: TransactionFilter, zone: ZoneId): Flow<List<AggregateRow>> = flowOf(emptyList())

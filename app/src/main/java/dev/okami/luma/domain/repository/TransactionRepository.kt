@@ -2,17 +2,8 @@ package dev.okami.luma.domain.repository
 
 import dev.okami.luma.domain.model.Transaction
 import java.time.Instant
-import kotlinx.coroutines.flow.Flow
 
 interface TransactionRepository {
-    /**
-     * Expone el flujo local de transacciones para que la UI reaccione a cambios.
-     *
-     * Entrada: ninguna.
-     * Salida: flujo que emite la lista ordenada por fecha.
-     */
-    fun observeTransactions(): Flow<List<Transaction>>
-
     /**
      * Persiste una transacción previamente validada.
      *

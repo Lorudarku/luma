@@ -29,6 +29,9 @@ private const val NEAR_DAY_SCORE = 1
 private const val NEAR_DAY_LIMIT = 3L
 private const val MIN_WORD_LENGTH = 3
 
+/** Separa palabras: todo lo que no es letra ni número. */
+private val WORD_SEPARATOR = Regex("[^\\p{L}\\p{N}]+")
+
 /**
  * Palabras que describen la petición y no el movimiento («todos los gastos de hoy»): si el modelo
  * las copia en el texto de búsqueda, no deben exigir que aparezcan en la nota.
@@ -53,7 +56,7 @@ object MovementMatcher {
      * letras, sin las que solo describen la petición ([GENERIC_WORDS]) ni números.
      */
     fun searchWords(text: String?): List<String> =
-        text?.let(::normalize)?.split(Regex("[^\\p{L}\\p{N}]+"))
+        text?.let(::normalize)?.split(WORD_SEPARATOR)
             ?.filter { it.length >= MIN_WORD_LENGTH && it !in GENERIC_WORDS && !it.all(Char::isDigit) }
             .orEmpty()
 
@@ -104,15 +107,14 @@ object MovementMatcher {
     ): List<Transaction> {
         // 1. Palabras significativas, importe exacto en unidades mínimas y fecha local.
         val words = searchWords(query.text)
-        val amountMinor = query.amountText?.let { MoneyInputParser.parse(it, currencyCode) }
-            .let { (it as? AmountParseResult.Valid)?.money?.amountMinor }
+        val amountMinor = amountMinor(query, currencyCode)
         val date = query.dateText?.let(TransactionDateCodec::parse)
         val categoryNames = categories.associate { it.id to normalize(it.name) }
 
         // El tipo dicho («el gasto de…») descarta el resto.
         val scored = transactions.filter { query.type == null || it.type == query.type }.map { transaction ->
             // 2. Cada señal suma; ninguna basta por sí sola salvo que sea la única dada.
-            val haystack = normalize(transaction.description.orEmpty()) + " " + categoryNames[transaction.categoryId].orEmpty()
+            val haystack = haystack(transaction.description, transaction.categoryId, categoryNames)
             val wordHits = words.count { haystack.contains(it) }
             var score = wordHits * TEXT_WORD_SCORE
             if (amountMinor != null && transaction.money.amountMinor == amountMinor) score += AMOUNT_SCORE
@@ -151,11 +153,10 @@ object MovementMatcher {
     ): List<RecurringExpense> {
         // 1. Palabras e importe como en [rank].
         val words = searchWords(query.text)
-        val amountMinor = query.amountText?.let { MoneyInputParser.parse(it, currencyCode) }
-            .let { (it as? AmountParseResult.Valid)?.money?.amountMinor }
+        val amountMinor = amountMinor(query, currencyCode)
         val categoryNames = categories.associate { it.id to normalize(it.name) }
         val scored = rules.map { rule ->
-            val haystack = normalize(rule.description.orEmpty()) + " " + categoryNames[rule.categoryId].orEmpty()
+            val haystack = haystack(rule.description, rule.categoryId, categoryNames)
             val wordHits = words.count { haystack.contains(it) }
             var score = wordHits * TEXT_WORD_SCORE
             if (amountMinor != null && rule.money.amountMinor == amountMinor) score += AMOUNT_SCORE
@@ -186,18 +187,32 @@ object MovementMatcher {
         currencyCode: String,
     ): List<Transaction> {
         val words = searchWords(query.text)
-        val amountMinor = query.amountText?.let { MoneyInputParser.parse(it, currencyCode) }
-            .let { (it as? AmountParseResult.Valid)?.money?.amountMinor }
+        val amountMinor = amountMinor(query, currencyCode)
         val date = query.dateText?.let(TransactionDateCodec::parse)
         // Una fecha dada pero ilegible no se ignora: sin ella, «todos» abarcaría meses.
         if (query.dateText != null && date == null) return emptyList()
         val categoryNames = categories.associate { it.id to normalize(it.name) }
         return transactions.filter { transaction ->
-            val haystack = normalize(transaction.description.orEmpty()) + " " + categoryNames[transaction.categoryId].orEmpty()
             (date == null || transaction.occurredAt.atZone(zoneId).toLocalDate() == date) &&
                 (query.type == null || transaction.type == query.type) &&
                 (amountMinor == null || transaction.money.amountMinor == amountMinor) &&
-                (words.isEmpty() || words.any { haystack.contains(it) })
+                (words.isEmpty() || haystack(transaction.description, transaction.categoryId, categoryNames).let { text -> words.any(text::contains) })
         }.sortedByDescending { it.occurredAt }.take(MAX_BULK_CANDIDATES)
     }
+
+    /**
+     * Importe exacto de los criterios en unidades mínimas.
+     *
+     * Entradas: criterios y moneda. Salida: unidades mínimas o `null` si no se dio o no se lee.
+     */
+    private fun amountMinor(query: MovementQuery, currencyCode: String): Long? =
+        query.amountText?.let { (MoneyInputParser.parse(it, currencyCode) as? AmountParseResult.Valid)?.money?.amountMinor }
+
+    /**
+     * Texto en el que se buscan las palabras: nota y nombre de la categoría, ya normalizados.
+     *
+     * Entradas: nota, categoría y nombres normalizados por id. Salida: texto normalizado.
+     */
+    private fun haystack(description: String?, categoryId: String?, categoryNames: Map<String, String>): String =
+        normalize(description.orEmpty()) + " " + categoryNames[categoryId].orEmpty()
 }

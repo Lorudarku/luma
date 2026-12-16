@@ -131,10 +131,10 @@ class MainActivity : FragmentActivity() {
         val container = session.container
         val transactions = ViewModelProvider(session, TransactionsViewModel.factory(
             container.transactionRepository, container.categoryRepository,
-            container.recurringExpenseRepository, paged = true,
+            container.recurringExpenseRepository,
         ))[TransactionsViewModel::class.java]
         val categories = ViewModelProvider(session, CategoriesViewModel.factory(
-            container.categoryRepository, container.transactionRepository, paged = true,
+            container.categoryRepository,
         ))[CategoriesViewModel::class.java]
         val recurring = ViewModelProvider(session, RecurringExpensesViewModel.factory(
             container.recurringExpenseRepository, container.categoryRepository,

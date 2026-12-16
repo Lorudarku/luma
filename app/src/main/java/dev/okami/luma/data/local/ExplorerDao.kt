@@ -2,7 +2,6 @@ package dev.okami.luma.data.local
 
 import androidx.paging.PagingSource
 import androidx.room.Dao
-import androidx.room.Embedded
 import androidx.room.Query
 import androidx.room.RawQuery
 import androidx.room.Insert
@@ -11,13 +10,11 @@ import androidx.sqlite.db.SupportSQLiteQuery
 import kotlinx.coroutines.flow.Flow
 import dev.okami.luma.domain.model.AggregateRow
 
-data class ExplorerRow(@Embedded val transaction: TransactionEntity, val runningBalance: Long)
-
 @Dao
 interface ExplorerDao {
-    /** Página de movimientos con saldo histórico; la consulta solo contiene parámetros validados. */
+    /** Página de movimientos filtrados; la consulta solo contiene parámetros validados. */
     @RawQuery(observedEntities = [TransactionEntity::class, RecurringExpenseEntity::class])
-    fun pages(query: SupportSQLiteQuery): PagingSource<Int, ExplorerRow>
+    fun pages(query: SupportSQLiteQuery): PagingSource<Int, TransactionEntity>
 
     /** Agrega el conjunto completo independientemente de las páginas visibles. */
     @RawQuery(observedEntities = [TransactionEntity::class, RecurringExpenseEntity::class])

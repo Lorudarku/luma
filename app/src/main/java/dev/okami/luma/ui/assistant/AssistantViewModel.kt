@@ -473,19 +473,24 @@ class AssistantViewModel(
     }
 
     /** Busca y ordena movimientos guardados que encajan con la descripción del usuario. */
-    private suspend fun candidates(query: MovementQuery, categories: List<Category>): List<Transaction> {
-        val window = MovementMatcher.searchWindow(query, today())
-        val from = window.start.atStartOfDay(clock.zone).toInstant()
-        val to = window.endInclusive.plusDays(1).atStartOfDay(clock.zone).toInstant().minusMillis(1)
-        return MovementMatcher.rank(transactions.findBetween(from, to, SEARCH_LIMIT), query, categories, clock.zone, ASSISTANT_CURRENCY)
-    }
+    private suspend fun candidates(query: MovementQuery, categories: List<Category>): List<Transaction> =
+        MovementMatcher.rank(inSearchWindow(query), query, categories, clock.zone, ASSISTANT_CURRENCY)
 
     /** Todos los movimientos guardados que cumplen exactamente los criterios dados. */
-    private suspend fun allMatching(query: MovementQuery, categories: List<Category>): List<Transaction> {
+    private suspend fun allMatching(query: MovementQuery, categories: List<Category>): List<Transaction> =
+        MovementMatcher.all(inSearchWindow(query), query, categories, clock.zone, ASSISTANT_CURRENCY)
+
+    /**
+     * Lee los movimientos de la ventana de búsqueda que corresponde a la petición.
+     *
+     * Entrada: criterios del usuario. Salida: hasta [SEARCH_LIMIT] movimientos entre el primer
+     * instante del primer día y el último milisegundo del último día, en la zona del reloj.
+     */
+    private suspend fun inSearchWindow(query: MovementQuery): List<Transaction> {
         val window = MovementMatcher.searchWindow(query, today())
         val from = window.start.atStartOfDay(clock.zone).toInstant()
         val to = window.endInclusive.plusDays(1).atStartOfDay(clock.zone).toInstant().minusMillis(1)
-        return MovementMatcher.all(transactions.findBetween(from, to, SEARCH_LIMIT), query, categories, clock.zone, ASSISTANT_CURRENCY)
+        return transactions.findBetween(from, to, SEARCH_LIMIT)
     }
 
     /** Sustituye un borrador de la tarjeta por su versión corregida. */

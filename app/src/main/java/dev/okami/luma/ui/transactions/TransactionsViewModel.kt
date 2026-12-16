@@ -7,8 +7,6 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.okami.luma.domain.model.Transaction
 import dev.okami.luma.domain.model.TransactionType
-import dev.okami.luma.domain.model.calculateRunningBalances
-import dev.okami.luma.domain.model.calculateTransactionTotals
 import dev.okami.luma.domain.repository.CategoryRepository
 import dev.okami.luma.domain.repository.RecurringExpenseRepository
 import dev.okami.luma.domain.repository.TransactionRepository
@@ -33,7 +31,6 @@ class TransactionsViewModel(
     private val recurringExpenseRepository: RecurringExpenseRepository,
     private val clock: Clock = Clock.systemDefaultZone(),
     private val idFactory: () -> String = { UUID.randomUUID().toString() },
-    private val paged: Boolean = false,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(
         TransactionsUiState(
@@ -49,7 +46,7 @@ class TransactionsViewModel(
     private var pendingTransactionIsRecurringRule = false
 
     init {
-        initializeData()
+        generateDueOccurrences()
         observeCategories()
         observeRecurringRules()
     }
@@ -262,9 +259,9 @@ class TransactionsViewModel(
         _uiState.update { it.copy(isSaving = true) }
         viewModelScope.launch {
             try {
-                // 2. El estado de edición decide el método del repositorio.
+                // 2. Una regla mensual se crea de forma atómica enlazando la primera fila; si no,
+                // el estado de edición decide entre actualizar y añadir.
                 if (pendingTransactionIsRecurringRule) {
-                    // 2. La operación atómica enlaza la primera fila antes de generar vencimientos.
                     recurringExpenseRepository.setMonthlyRecurrence(
                         transaction = transaction,
                         enabled = true,
@@ -305,15 +302,14 @@ class TransactionsViewModel(
     }
 
     /**
-     * Prepara el cambio de periodicidad solicitado desde una fila de gasto.
+     * Prepara el cambio de periodicidad solicitado desde el detalle de un gasto o un ingreso.
      *
      * Entradas: transacción y nuevo estado de la casilla.
-     * Efectos: abre una confirmación sin modificar todavía la base de datos.
+     * Efectos: abre una confirmación sin modificar todavía la base de datos; ignora peticiones que
+     * no cambian nada. La regla resultante genera movimientos del mismo tipo que la fila.
      */
     fun requestRecurrenceChange(transaction: Transaction, enabled: Boolean) {
-        if (transaction.type != TransactionType.EXPENSE || isRecurrenceActive(transaction) == enabled) {
-            return
-        }
+        if (isRecurrenceActive(transaction) == enabled) return
         pendingRecurrence = transaction
         _uiState.update {
             it.copy(
@@ -334,7 +330,7 @@ class TransactionsViewModel(
     }
 
     /**
-     * Confirma la activación o desactivación mensual de una fila de gasto.
+     * Confirma la activación o desactivación mensual de un movimiento.
      *
      * Efectos: delega la escritura atómica, conserva cancelación y publica un error recuperable.
      */
@@ -444,15 +440,13 @@ class TransactionsViewModel(
     }
 
     /**
-     * Suscribe el ViewModel a Room y calcula los totales derivados de cada emisión.
+     * Genera las mensualidades vencidas al abrir la sesión.
      *
-     * Efectos: mantiene un `StateFlow` actualizado durante la vida del ViewModel.
-     * Pasos: observa, conserva cancelación, traduce errores, calcula con aritmética exacta y
-     * publica lista, totales y estado de carga juntos.
+     * Efectos: escribe en Room solo cuotas ausentes (idempotente); un fallo se publica como error
+     * recuperable. La lista visible la pagina el explorador, así que aquí no se observa la tabla.
      */
-    private fun initializeData() {
+    private fun generateDueOccurrences() {
         viewModelScope.launch {
-            // 1. Generar antes de observar hace que la primera lista ya incluya vencimientos.
             try {
                 recurringExpenseRepository.generateDue(LocalDate.now(clock), clock.zone)
             } catch (error: CancellationException) {
@@ -460,47 +454,6 @@ class TransactionsViewModel(
             } catch (_: Exception) {
                 _uiState.update { it.copy(error = TransactionsUiError.RECURRENCE_FAILED) }
             }
-
-            if (paged) {
-                _uiState.update { it.copy(isLoading = false) }
-                return@launch
-            }
-            // 2. Flow elimina polling y mantiene lista y persistencia sincronizadas.
-            repository.observeTransactions()
-                .catch { error ->
-                    if (error is CancellationException) throw error
-                    // 2. Un fallo de lectura se comunica a la UI y no se silencia.
-                    _uiState.update {
-                        it.copy(isLoading = false, error = TransactionsUiError.LOAD_FAILED)
-                    }
-                }
-                .collect { transactions ->
-                    // 3. Totales y saldos se derivan juntos de la misma emisión.
-                    val analytics = try {
-                        calculateTransactionTotals(transactions) to
-                            calculateRunningBalances(transactions)
-                    } catch (_: ArithmeticException) {
-                        // 4. Un overflow conserva filas, pero evita publicar un total falso.
-                        _uiState.update {
-                            it.copy(
-                                transactions = transactions,
-                                isLoading = false,
-                                error = TransactionsUiError.TOTALS_OVERFLOW,
-                            )
-                        }
-                        return@collect
-                    }
-                    // 5. Una única actualización evita estados parcialmente renderizados.
-                    _uiState.update {
-                        it.copy(
-                            transactions = transactions,
-                            totals = analytics.first,
-                            runningBalances = analytics.second,
-                            isLoading = false,
-                            error = null,
-                        )
-                    }
-                }
         }
     }
 
@@ -562,7 +515,7 @@ class TransactionsViewModel(
         /**
          * Crea la factory que usa la composición manual de dependencias de la sesión.
          *
-         * Entradas: repositorios de movimientos, categorías y recurrencias, y si la lista es paginada.
+         * Entradas: repositorios de movimientos, categorías y recurrencias.
          * Salida: factory que solo construye [TransactionsViewModel]; rechaza otras clases.
          * Efectos: ninguno hasta que Android solicite la instancia.
          */
@@ -570,14 +523,12 @@ class TransactionsViewModel(
             repository: TransactionRepository,
             categoryRepository: CategoryRepository,
             recurringExpenseRepository: RecurringExpenseRepository,
-            paged: Boolean = false,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 TransactionsViewModel(
                     repository = repository,
                     categoryRepository = categoryRepository,
                     recurringExpenseRepository = recurringExpenseRepository,
-                    paged = paged,
                 )
             }
         }

@@ -112,7 +112,8 @@ class ModelFileStore(context: Context) : AssistantModel {
      * Entradas: URI del selector de documentos y avance (0..1).
      * Salida: resultado de la importación. Efectos: sustituye el modelo anterior solo si la copia termina.
      * Pasos: 1) mide el archivo y el espacio libre; 2) lee la cabecera `.litertlm`; 3) copia a un
-     * temporal con avance y cancelación; 4) renombra de forma atómica.
+     * temporal con cancelación, avisando del avance una vez por punto porcentual; 4) renombra de
+     * forma atómica.
      */
     override suspend fun import(uri: Uri, onProgress: (Float) -> Unit): ModelImportResult = withContext(Dispatchers.IO) {
         val resolver = appContext.contentResolver
@@ -136,13 +137,19 @@ class ModelFileStore(context: Context) : AssistantModel {
                     output.write(LITERTLM_MAGIC)
                     val buffer = ByteArray(COPY_BUFFER_BYTES)
                     var copied = LITERTLM_MAGIC.size.toLong()
+                    var reportedPercent = -1L
                     while (true) {
                         coroutineContext.ensureActive()
                         val read = stream.read(buffer)
                         if (read < 0) break
                         output.write(buffer, 0, read)
                         copied += read
-                        if (size > 0) onProgress((copied.toFloat() / size).coerceAtMost(1f))
+                        // Miles de bloques por modelo: la interfaz solo se entera de cada punto porcentual.
+                        val percent = if (size > 0) (copied * 100 / size).coerceAtMost(100) else -1L
+                        if (percent > reportedPercent) {
+                            reportedPercent = percent
+                            onProgress(percent / 100f)
+                        }
                     }
                 }
             }

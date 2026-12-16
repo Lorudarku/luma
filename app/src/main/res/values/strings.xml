@@ -63,15 +63,12 @@
     <string name="vault_private">Tus finanzas, protegidas en este dispositivo.</string>
     <string name="vault_error">No se pudo abrir la caja fuerte. Comprueba que tienes PIN, patrón o contraseña de bloqueo y vuelve a intentarlo. No es necesario disponer de TEE o StrongBox. Si la clave del dispositivo se ha perdido, necesitarás tu copia cifrada. Este mensaje no identifica la causa concreta del fallo; no borres los datos ni desinstales la app para intentar resolverlo.</string>
     <string name="app_name">Luma</string>
-    <string name="add_transaction">Añadir movimiento</string>
     <string name="new_transaction">Nuevo movimiento</string>
     <string name="edit_transaction">Editar movimiento</string>
     <string name="income">Ingresos</string>
     <string name="income_singular">Ingreso</string>
     <string name="expense">Gasto</string>
     <string name="expenses">Gastos</string>
-    <string name="balance">Balance</string>
-    <string name="summary_currency">Resumen en %1$s</string>
     <string name="amount">Cantidad</string>
     <string name="date_iso">Fecha (DD/MM/AAAA)</string>
     <string name="description_optional">Descripción opcional</string>
@@ -83,7 +80,6 @@
     <string name="edit">Editar</string>
     <string name="delete">Eliminar</string>
     <string name="dismiss">Cerrar</string>
-    <string name="loading_transactions">Cargando movimientos…</string>
     <string name="empty_transactions_title">Aún no hay movimientos</string>
     <string name="empty_transactions_message">Añade tu primer ingreso o gasto.</string>
     <string name="confirm_transaction_title">Confirma el movimiento</string>
@@ -104,7 +100,6 @@
     <string name="error_load">No se pudieron cargar los movimientos.</string>
     <string name="error_save">No se pudo guardar el movimiento.</string>
     <string name="error_delete">No se pudo eliminar el movimiento.</string>
-    <string name="error_totals">Los totales son demasiado grandes para calcularlos.</string>
     <string name="nav_transactions">Movimientos</string>
     <string name="nav_transactions_icon">Icono de movimientos</string>
     <string name="monthly_expense">Se repite cada mes</string>
@@ -122,15 +117,6 @@
     <string name="new_category">Nueva categoría</string>
     <string name="categories_error">No se pudieron calcular o guardar las categorías. Comprueba los datos.</string>
     <string name="categories_empty">Aún no hay categorías.</string>
-    <string name="no_expenses">Sin gastos registrados</string>
-    <string name="view_breakdown">Ver desglose</string>
-    <string name="month_label">%1$s · Mes</string>
-    <string name="year_label">%1$s · Año</string>
-    <string name="this_month_amount">Este mes · %1$s</string>
-    <string name="this_year_amount">Este año · %1$s</string>
-    <string name="movements">Movimientos</string>
-    <string name="category_no_expenses">No hay gastos asociados a esta categoría.</string>
-    <string name="expense_without_description">Gasto sin descripción</string>
     <string name="category_name">Nombre</string>
     <string name="category_emoji">Emoji</string>
     <string name="category_name_error">Introduce un nombre de hasta 40 caracteres.</string>
@@ -174,7 +160,6 @@
     <string name="filters_title">Periodo y filtros</string>
     <string name="today">Hoy</string>
     <string name="yesterday">Ayer</string>
-    <string name="balance_after">saldo %1$s</string>
     <string name="transaction_details">Ver detalle</string>
     <string name="home_where_money_goes">En qué se ha ido</string>
     <string name="home_upcoming">Próximos pagos</string>

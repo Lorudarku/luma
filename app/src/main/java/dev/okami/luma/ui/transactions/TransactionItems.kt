@@ -36,7 +36,6 @@ import dev.okami.luma.domain.model.TransactionType
 import dev.okami.luma.ui.common.CategoryAvatar
 import dev.okami.luma.ui.common.formatDateDisplay
 import dev.okami.luma.ui.common.formatDayHeader
-import dev.okami.luma.ui.common.formatMoneyDisplay
 import dev.okami.luma.ui.common.formatSignedMoney
 import dev.okami.luma.ui.theme.LumaThemeTokens
 import java.time.LocalDate
@@ -53,8 +52,8 @@ internal fun Transaction.signedAmountMinor(): Long =
 /**
  * Fila de un movimiento: avatar de categoría, descripción, categoría y su importe con signo.
  *
- * Entradas: movimiento, categoría resuelta, saldo posterior opcional, si su regla mensual está
- * activa, si debe mostrar la fecha y acción al pulsar.
+ * Entradas: movimiento, categoría resuelta, si su regla mensual está activa, si debe mostrar la
+ * fecha y acción al pulsar.
  * Salida: fila pulsable de al menos 64 dp; el signo y el tipo se anuncian además del color.
  * Pasos: 1) el título es la descripción, o la categoría, o el tipo; 2) el subtítulo completa lo que
  * falte y marca las mensualidades; 3) el importe de ingresos va en verde y el de gastos en tinta.
@@ -63,7 +62,6 @@ internal fun Transaction.signedAmountMinor(): Long =
 fun TransactionListItem(
     transaction: Transaction,
     category: Category?,
-    runningBalance: Long?,
     isMonthlyActive: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -101,14 +99,9 @@ fun TransactionListItem(
             }
         }
         // 3. El color refuerza, pero el signo y la descripción accesible ya informan del tipo.
-        Column(horizontalAlignment = Alignment.End, modifier = Modifier.semantics { contentDescription = amountDescription }) {
-            Text(amountText, style = MaterialTheme.typography.titleSmall,
-                color = if (isIncome) LumaThemeTokens.financeColors.income else MaterialTheme.colorScheme.onSurface)
-            runningBalance?.let {
-                Text(stringResource(R.string.balance_after, formatMoneyDisplay(it, transaction.money.currencyCode)),
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+        Text(amountText, style = MaterialTheme.typography.titleSmall,
+            color = if (isIncome) LumaThemeTokens.financeColors.income else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.semantics { contentDescription = amountDescription })
     }
 }
 

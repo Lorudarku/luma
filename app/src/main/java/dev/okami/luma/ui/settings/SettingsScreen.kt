@@ -4,10 +4,6 @@ package dev.okami.luma.ui.settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,20 +14,14 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.okami.luma.R
-import dev.okami.luma.ui.categories.CategoriesUiState
-import dev.okami.luma.ui.categories.CategoryContentActions
-import dev.okami.luma.ui.common.CategoryAvatar
 import dev.okami.luma.ui.common.LumaCard
 
 /** Páginas de Ajustes: el menú y las pantallas que cuelgan de él. */
@@ -99,28 +89,3 @@ fun SettingsMenu(darkTheme: Boolean, onToggleTheme: () -> Unit, onOpen: (Setting
 /** Fila pulsable con área táctil completa. */
 private fun Modifier.clickableRow(onClick: () -> Unit): Modifier = fillMaxWidth().clickable(onClick = onClick)
 
-/**
- * Lista de gestión de categorías: nombre con su icono y las acciones de editar y borrar.
- *
- * Entradas: estado de categorías y sus acciones. El gasto por categoría se consulta en Inicio
- * («En qué se ha ido»), así que aquí no se repite.
- * Salida: lista desplazable con un margen final para no quedar bajo el botón de nueva categoría.
- */
-@Composable
-fun CategoryManagementList(state: CategoriesUiState, actions: CategoryContentActions) {
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 96.dp)) {
-        items(state.categories, key = { it.id }) { category ->
-            LumaCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CategoryAvatar(category, isIncome = false)
-                    Text(category.name, style = MaterialTheme.typography.titleMedium, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { actions.onEdit(category) }) { Text(stringResource(R.string.edit)) }
-                    TextButton(onClick = { actions.onDelete(category) }) {
-                        Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
-                    }
-                }
-            }
-        }
-    }
-}

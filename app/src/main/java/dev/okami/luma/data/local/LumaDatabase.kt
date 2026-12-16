@@ -124,6 +124,9 @@ abstract class LumaDatabase : RoomDatabase() {
             }
         }
 
+        /** Todas las migraciones del esquema, en orden; las usan la apertura y la conversión antigua. */
+        val MIGRATIONS: Array<Migration> get() = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+
         val SEED_CALLBACK = object : Callback() {
             /**
              * Inserta categorías base al crear una base de datos nueva.

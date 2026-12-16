@@ -158,8 +158,7 @@ class VaultSessionManager @JvmOverloads constructor(
                         restored?.close()
                         val file = context.getDatabasePath(replacement.databaseName)
                         java.io.RandomAccessFile(file, "rw").use { it.fd.sync() }
-                        val directory = android.system.Os.open(requireNotNull(file.parent), android.system.OsConstants.O_RDONLY, 0)
-                        try { android.system.Os.fsync(directory) } finally { android.system.Os.close(directory) }
+                        EncryptedDatabase.syncDirectory(requireNotNull(file.parent))
                         promoteRecovery(replacement.slot, replacement::activate,
                             { DatabaseKeyManager.activeSlot(context) }) {
                             check(previous.slot != replacement.slot && previous.slot != "unavailable")

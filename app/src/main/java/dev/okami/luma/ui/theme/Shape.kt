@@ -11,10 +11,3 @@ val LumaShapes = Shapes(
     large = RoundedCornerShape(24.dp),
     extraLarge = RoundedCornerShape(28.dp),
 )
-
-object LumaSpacing {
-    val compact = 8.dp
-    val regular = 12.dp
-    val content = 16.dp
-    val section = 24.dp
-}

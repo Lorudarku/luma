@@ -1,11 +1,8 @@
 package dev.okami.luma.ui.transactions
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onAllNodesWithContentDescription
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import dev.okami.luma.domain.model.Money
@@ -22,22 +19,6 @@ import org.junit.Test
 class TransactionsScreenTest {
     @get:Rule
     val composeRule = createComposeRule()
-
-    @Test
-    /**
-     * Verifica que el estado vacío se anuncia y que la acción de alta es alcanzable.
-     *
-     * Pasos: monta estado sin transacciones, comprueba textos visibles, pulsa alta y revisa callback.
-     */
-    fun emptyStateIsVisibleAndAddActionIsReachable() {
-        val callbacks = Callbacks()
-        setScreen(emptyState(), callbacks)
-
-        composeRule.onNodeWithText("Aún no hay movimientos").assertIsDisplayed()
-        composeRule.onNodeWithText("Añadir movimiento").performClick()
-
-        assertTrue(callbacks.addClicked)
-    }
 
     @Test
     /**
@@ -72,32 +53,6 @@ class TransactionsScreenTest {
 
     @Test
     /**
-     * Verifica que el detalle de una fila expone edición y eliminación con la transacción correcta.
-     *
-     * Pasos: monta una fila ficticia, abre su detalle para cada acción, pulsa y compara los objetos
-     * recibidos; cada acción cierra la hoja antes de delegar.
-     */
-    fun transactionExposesEditAndDeleteActions() {
-        val callbacks = Callbacks()
-        val transaction = transaction()
-        setScreen(
-            emptyState().copy(transactions = listOf(transaction)),
-            callbacks,
-        )
-
-        composeRule.onNodeWithText("Compra ficticia").assertIsDisplayed()
-        composeRule.onAllNodesWithText("Editar").assertCountEquals(0)
-        composeRule.onNodeWithText("Compra ficticia").performClick()
-        composeRule.onNodeWithText("Editar").performClick()
-        composeRule.onNodeWithText("Compra ficticia").performClick()
-        composeRule.onNodeWithText("Eliminar").performClick()
-
-        assertEquals(transaction, callbacks.edited)
-        assertEquals(transaction, callbacks.deleted)
-    }
-
-    @Test
-    /**
      * Verifica que eliminar requiere un segundo consentimiento explícito.
      *
      * Pasos: monta el estado de diálogo pendiente, comprueba su mensaje y confirma la acción.
@@ -117,36 +72,27 @@ class TransactionsScreenTest {
 
     @Test
     /**
-     * Verifica que el detalle de un gasto ofrece el interruptor mensual y delega el cambio solicitado.
+     * Verifica que el detalle de un movimiento expone editar, eliminar y el interruptor mensual,
+     * también para ingresos.
      */
-    fun expenseShowsMonthlyCheckbox() {
+    fun detailSheetExposesActionsForIncomeToo() {
         val callbacks = Callbacks()
-        val expense = transaction()
-        setScreen(emptyState().copy(transactions = listOf(expense)), callbacks)
+        val income = transaction().copy(type = TransactionType.INCOME)
+        composeRule.setContent {
+            LumaTheme {
+                TransactionDetailSheet(income, category = null, isMonthlyActive = false, onDismiss = {},
+                    onEdit = { callbacks.edited = income }, onDelete = { callbacks.deleted = income },
+                    onRecurrenceChange = { callbacks.recurrenceEnabled = it })
+            }
+        }
 
-        composeRule.onNodeWithText("Compra ficticia").performClick()
-        composeRule.onNodeWithContentDescription("Gasto mensual").performClick()
+        composeRule.onNodeWithContentDescription("Se repite cada mes").performClick()
+        composeRule.onNodeWithText("Editar").performClick()
+        composeRule.onNodeWithText("Eliminar").performClick()
 
-        assertEquals(expense, callbacks.recurrenceTransaction)
-        assertTrue(callbacks.recurrenceEnabled == true)
-    }
-
-    @Test
-    /**
-     * Verifica que los ingresos no pueden convertirse en gastos mensuales.
-     */
-    fun incomeDoesNotShowMonthlyCheckbox() {
-        val callbacks = Callbacks()
-        setScreen(
-            emptyState().copy(
-                transactions = listOf(transaction().copy(type = TransactionType.INCOME))
-            ),
-            callbacks,
-        )
-
-        composeRule.onNodeWithText("Compra ficticia").performClick()
-        composeRule.onNodeWithText("Editar").assertIsDisplayed()
-        composeRule.onAllNodesWithContentDescription("Gasto mensual").assertCountEquals(0)
+        assertEquals(true, callbacks.recurrenceEnabled)
+        assertEquals(income, callbacks.edited)
+        assertEquals(income, callbacks.deleted)
     }
 
     /**
@@ -162,9 +108,6 @@ class TransactionsScreenTest {
             LumaTheme {
                 TransactionsScreen(
                     state = state,
-                    onAdd = { callbacks.addClicked = true },
-                    onEdit = { callbacks.edited = it },
-                    onDelete = { callbacks.deleted = it },
                     onDismissForm = {},
                     onTypeChange = {},
                     onAmountChange = {},
@@ -177,10 +120,6 @@ class TransactionsScreenTest {
                     onConfirmSave = {},
                     onDismissDelete = {},
                     onConfirmDelete = { callbacks.deleteConfirmed = true },
-                    onRecurrenceChange = { transaction, enabled ->
-                        callbacks.recurrenceTransaction = transaction
-                        callbacks.recurrenceEnabled = enabled
-                    },
                     onDismissRecurrence = {},
                     onConfirmRecurrence = {},
                     onDismissError = {},
@@ -190,13 +129,12 @@ class TransactionsScreenTest {
     }
 
     /**
-     * Construye el estado base de una pantalla sin movimientos y sin carga pendiente.
+     * Construye el estado base de la pantalla sin diálogos abiertos.
      *
      * Salida: estado mínimo reutilizable por los tests de UI.
      */
     private fun emptyState() = TransactionsUiState(
         form = TransactionFormState(dateText = "30/08/2026"),
-        isLoading = false,
     )
 
     /**
@@ -213,12 +151,10 @@ class TransactionsScreenTest {
     )
 
     private class Callbacks {
-        var addClicked = false
         var reviewClicked = false
         var deleteConfirmed = false
         var edited: Transaction? = null
         var deleted: Transaction? = null
-        var recurrenceTransaction: Transaction? = null
         var recurrenceEnabled: Boolean? = null
     }
 }

@@ -104,36 +104,3 @@ fun CategoryAvatar(category: Category?, isIncome: Boolean, modifier: Modifier = 
         }
     }
 }
-
-/** Sentido de una variación para colorear su píldora. */
-enum class Trend { UP, DOWN, FLAT }
-
-/**
- * Píldora compacta con una variación: verde si mejora el balance, roja si empeora.
- *
- * Entradas: texto ya formateado y sentido de la variación.
- * Salida: etiqueta con flecha textual; el color nunca es la única pista.
- */
-@Composable
-fun TrendPill(text: String, trend: Trend, modifier: Modifier = Modifier) {
-    val finance = LumaThemeTokens.financeColors
-    val (container, content, arrow) = when (trend) {
-        Trend.UP -> Triple(finance.incomeContainer, finance.income, "▲")
-        Trend.DOWN -> Triple(finance.expenseContainer, MaterialTheme.colorScheme.error, "▼")
-        Trend.FLAT -> Triple(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.onSurfaceVariant, "=")
-    }
-    Surface(modifier, shape = MaterialTheme.shapes.small, color = container, contentColor = content) {
-        Text("$arrow $text", style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
-    }
-}
-
-/**
- * Punto de color de una leyenda.
- *
- * Entradas: color y diámetro.
- */
-@Composable
-fun LegendDot(color: Color, modifier: Modifier = Modifier, size: Dp = 10.dp) {
-    Box(modifier.size(size).clip(CircleShape).background(color))
-}

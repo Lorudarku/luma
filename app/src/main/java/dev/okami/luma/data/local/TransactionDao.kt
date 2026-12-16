@@ -124,15 +124,6 @@ interface TransactionDao {
     suspend fun unlinkRule(ruleId: String): Int
 
     /**
-     * Inserta una ocurrencia recurrente sin duplicarla si ya existe.
-     *
-     * Entrada: entidad con regla y fecha de ocurrencia.
-     * Salida: rowId o `-1` cuando el índice único detecta una repetición.
-     */
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertIgnoringConflict(transaction: TransactionEntity): Long
-
-    /**
      * Actualiza una entidad existente.
      *
      * Entrada: entidad con identificador persistido.

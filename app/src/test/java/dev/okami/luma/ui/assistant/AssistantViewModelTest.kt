@@ -472,8 +472,6 @@ class AssistantViewModelTest {
         val items = mutableListOf<Transaction>()
         var batches = 0
 
-        /** Expone el estado actual. */
-        override fun observeTransactions(): Flow<List<Transaction>> = MutableStateFlow(items.toList())
 
         /** Añade uno. */
         override suspend fun add(transaction: Transaction) {
@@ -525,8 +523,6 @@ class AssistantViewModelTest {
         /** No se usa. */
         override suspend fun add(rule: RecurringExpense) = Unit
 
-        /** No se usa. */
-        override suspend fun update(rule: RecurringExpense) = Unit
 
         /** No se usa. */
         override suspend fun deactivate(id: String) = Unit

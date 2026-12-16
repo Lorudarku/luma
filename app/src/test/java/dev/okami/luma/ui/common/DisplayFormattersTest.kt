@@ -76,8 +76,5 @@ class DisplayFormattersTest {
         assertEquals(formatMoneyDisplay(-4_280, "EUR", es), formatSignedMoney(-4_280, "EUR", es))
         assertEquals(formatMoneyDisplay(0, "EUR", es), formatSignedMoney(0, "EUR", es))
         assertEquals(formatMoneyDisplay(Long.MIN_VALUE, "EUR", es), formatSignedMoney(Long.MIN_VALUE, "EUR", es))
-        assertEquals("39 %", formatPercentDisplay(BigDecimal("39.0"), es))
-        assertEquals("12,5 %", formatPercentDisplay(BigDecimal("12.50"), es))
-        assertEquals("-8,1 %", formatPercentDisplay(BigDecimal("-8.05"), es))
     }
 }

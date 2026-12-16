@@ -11,7 +11,6 @@ import dev.okami.luma.data.mapper.toDomain
 import dev.okami.luma.data.mapper.toEntity
 import dev.okami.luma.domain.model.RecurringExpense
 import dev.okami.luma.domain.model.Transaction
-import dev.okami.luma.domain.model.TransactionType
 import dev.okami.luma.domain.model.calculateDueOccurrenceDates
 import dev.okami.luma.domain.repository.RecurringExpenseRepository
 import java.time.LocalDate
@@ -50,18 +49,6 @@ class RecurringExpenseRepositoryImpl(
      */
     override suspend fun add(rule: RecurringExpense) {
         recurringExpenseDao.insert(rule.toEntity())
-    }
-
-    /**
-     * Actualiza una regla y detecta reglas ya eliminadas.
-     *
-     * Entrada: regla editada.
-     * Efectos: modifica exactamente una fila.
-     */
-    override suspend fun update(rule: RecurringExpense) {
-        check(recurringExpenseDao.update(rule.toEntity()) == 1) {
-            "Recurring expense '${rule.id}' does not exist."
-        }
     }
 
     /**

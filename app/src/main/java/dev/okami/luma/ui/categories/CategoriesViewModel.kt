@@ -6,15 +6,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.okami.luma.domain.model.Category
-import dev.okami.luma.domain.model.CategorySpendingSummary
 import dev.okami.luma.domain.model.MAX_CATEGORY_EMOJI_CODE_POINTS
 import dev.okami.luma.domain.model.MAX_CATEGORY_NAME_LENGTH
-import dev.okami.luma.domain.model.Transaction
-import dev.okami.luma.domain.model.calculateCategorySpending
 import dev.okami.luma.domain.repository.CategoryRepository
-import dev.okami.luma.domain.repository.TransactionRepository
-import java.time.Clock
-import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,8 +28,6 @@ data class CategoryFormState(
 
 data class CategoriesUiState(
     val categories: List<Category> = emptyList(),
-    val summaries: Map<String, CategorySpendingSummary> = emptyMap(),
-    val selectedCategoryId: String? = null,
     val form: CategoryFormState = CategoryFormState(),
     val isFormVisible: Boolean = false,
     val pendingDeleteId: String? = null,
@@ -45,18 +37,13 @@ data class CategoriesUiState(
 
 class CategoriesViewModel(
     private val categoryRepository: CategoryRepository,
-    private val transactionRepository: TransactionRepository,
-    private val clock: Clock = Clock.systemDefaultZone(),
     private val idFactory: () -> String = { UUID.randomUUID().toString() },
-    private val paged: Boolean = false,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(CategoriesUiState())
     val uiState: StateFlow<CategoriesUiState> = _uiState.asStateFlow()
-    private var observedTransactions: List<Transaction> = emptyList()
 
     init {
         observeCategories()
-        if (!paged) observeSpending()
     }
 
     /**
@@ -66,24 +53,6 @@ class CategoriesViewModel(
      */
     fun showAddForm() {
         _uiState.update { it.copy(form = CategoryFormState(), isFormVisible = true) }
-    }
-
-    /**
-     * Abre el desglose de una categoría desde su tarjeta de resumen.
-     *
-     * Entrada: identificador visible en el catálogo actual.
-     * Efectos: selecciona únicamente IDs todavía existentes.
-     */
-    fun openDetails(id: String) {
-        if (_uiState.value.categories.none { it.id == id }) return
-        _uiState.update { it.copy(selectedCategoryId = id) }
-    }
-
-    /**
-     * Regresa del detalle al resumen general sin alterar filtros ni datos.
-     */
-    fun closeDetails() {
-        _uiState.update { it.copy(selectedCategoryId = null) }
     }
 
     /**
@@ -200,11 +169,7 @@ class CategoriesViewModel(
             try {
                 categoryRepository.delete(id)
                 _uiState.update {
-                    it.copy(
-                        pendingDeleteId = null,
-                        selectedCategoryId = null,
-                        error = false,
-                    )
+                    it.copy(pendingDeleteId = null, error = false)
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -237,55 +202,7 @@ class CategoriesViewModel(
                 }
                 .collect { categories ->
                     _uiState.update { it.copy(categories = categories, isLoading = false) }
-                    if (!paged) recalculateSummaries()
                 }
-        }
-    }
-
-    /**
-     * Cuenta cuántos movimientos usan cada categoría sin duplicar consultas específicas.
-     *
-     * Entrada: repositorio de movimientos ya existente.
-     * Efectos: publica un mapa de uso reactivo.
-     */
-    private fun observeSpending() {
-        viewModelScope.launch {
-            transactionRepository.observeTransactions()
-                .catch { cause ->
-                    if (cause is CancellationException) throw cause
-                    _uiState.update { it.copy(error = true) }
-                }
-                .collect { transactions ->
-                    observedTransactions = transactions
-                    recalculateSummaries()
-                }
-        }
-    }
-
-    /**
-     * Recalcula resúmenes mensuales/anuales desde la instantánea observable compartida.
-     *
-     * Efectos: publica todos los resúmenes juntos o un error si algún total desborda [Long].
-     */
-    private fun recalculateSummaries() {
-        try {
-            // 1. El reloj inyectado fija los límites naturales del mes y año en tests y producto.
-            val referenceDate = LocalDate.now(clock)
-            val summaries = _uiState.value.categories.associate { category ->
-                category.id to calculateCategorySpending(
-                    transactions = observedTransactions,
-                    categoryId = category.id,
-                    referenceDate = referenceDate,
-                    zoneId = clock.zone,
-                )
-            }
-            _uiState.update { state ->
-                val selected = state.selectedCategoryId?.takeIf { it in summaries }
-                state.copy(summaries = summaries, selectedCategoryId = selected, error = false)
-            }
-        } catch (_: ArithmeticException) {
-            // 2. Nunca se publica una cifra truncada si un acumulado no es representable.
-            _uiState.update { it.copy(summaries = emptyMap(), error = true) }
         }
     }
 
@@ -293,15 +210,11 @@ class CategoriesViewModel(
         /**
          * Crea la factory de categorías para la composición manual de dependencias.
          *
-         * Entradas: repositorios local de categorías y movimientos, y si el detalle es paginado.
+         * Entrada: repositorio local de categorías.
          * Salida: factory que solo construye [CategoriesViewModel]; rechaza otras clases.
          */
-        fun factory(
-            categoryRepository: CategoryRepository,
-            transactionRepository: TransactionRepository,
-            paged: Boolean = false,
-        ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { CategoriesViewModel(categoryRepository, transactionRepository, paged = paged) }
+        fun factory(categoryRepository: CategoryRepository): ViewModelProvider.Factory = viewModelFactory {
+            initializer { CategoriesViewModel(categoryRepository) }
         }
     }
 }

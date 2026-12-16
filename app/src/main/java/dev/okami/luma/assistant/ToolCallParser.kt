@@ -278,4 +278,7 @@ object ToolCallParser {
  */
 fun normalize(text: String): String =
     Normalizer.normalize(text.trim().lowercase(Locale.ROOT), Normalizer.Form.NFD)
-        .replace(Regex("\\p{M}+"), "")
+        .replace(COMBINING_MARKS, "")
+
+/** Marcas combinantes (acentos separados por NFD); compilada una vez porque se usa en cada búsqueda. */
+private val COMBINING_MARKS = Regex("\\p{M}+")

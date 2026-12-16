@@ -65,7 +65,8 @@ object DemoData {
     suspend fun seedIfEmpty(container: AppContainer, today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()) {
         // 1. Nunca toca una base con datos ni se ejecuta fuera de la demo.
         if (!BuildConfig.DEMO_VAULT) return
-        if (container.transactionRepository.observeTransactions().first().isNotEmpty()) return
+        // Sin movimientos no hay monedas: la consulta usa un índice y no lee el histórico.
+        if (container.explorerRepository.currencies().first().isNotEmpty()) return
         // 2. Nómina el día 28 de los tres últimos meses y los movimientos sueltos.
         val salaries = (0L..2L).map { monthsAgo ->
             val month = today.minusMonths(monthsAgo).withDayOfMonth(1)
