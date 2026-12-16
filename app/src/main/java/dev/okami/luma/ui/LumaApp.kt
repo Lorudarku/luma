@@ -31,6 +31,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.okami.luma.R
 import dev.okami.luma.ui.assistant.AssistantModelSettings
+import dev.okami.luma.ui.assistant.ModelDownloadGuide
+import dev.okami.luma.ui.assistant.GuideActions
+import dev.okami.luma.ui.assistant.GuideHost
 import dev.okami.luma.ui.assistant.AssistantScreen
 import dev.okami.luma.ui.assistant.AssistantViewModel
 import dev.okami.luma.ui.assistant.ModelInstallerViewModel
@@ -100,14 +103,29 @@ fun LumaApp(
         return
     }
     var showAssistant by rememberSaveable { mutableStateOf(false) }
+    // La guía de descarga se abre sola la primera vez, mientras no haya ningún modelo.
+    val install by modelInstaller.state.collectAsStateWithLifecycle()
+    val guideActions = { onClose: () -> Unit ->
+        GuideActions(modelInstaller::download, modelInstaller::cancelDownloads, onPickModel, onClose = {
+            modelInstaller.closeGuide()
+            onClose()
+        }, onProbeInternet = modelInstaller::probeInternet)
+    }
+    if (modelInstaller.guideOpen) {
+        BackHandler(onBack = modelInstaller::closeGuide)
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding()) {
+            ModelDownloadGuide(install, modelInstaller.guideStep, { modelInstaller.guideStep = it }, guideActions {}, Modifier.weight(1f))
+        }
+        return
+    }
     if (showAssistant) {
-        val install by modelInstaller.state.collectAsStateWithLifecycle()
-        AssistantScreen(assistantViewModel, install, onPickModel, modelInstaller::download) { showAssistant = false }
+        AssistantScreen(assistantViewModel, install, GuideHost(modelInstaller.guideStep, { modelInstaller.guideStep = it },
+            guideActions { showAssistant = false })) { showAssistant = false }
         return
     }
     if (settings != null) {
         SettingsHost(settings, { settingsName = it?.name }, recurringExpensesViewModel, categoriesViewModel,
-            AssistantSettingsDeps(assistantViewModel, modelInstaller, onPickModel),
+            AssistantSettingsDeps(assistantViewModel, modelInstaller, modelInstaller::openGuide),
             darkTheme, onToggleTheme, securityContent?.let { { security = true } })
         return
     }
@@ -199,7 +217,7 @@ private fun RowScope.NavItem(item: AppDestination, current: AppDestination, navi
 private class AssistantSettingsDeps(
     val viewModel: AssistantViewModel,
     val installer: ModelInstallerViewModel,
-    val onPickModel: () -> Unit,
+    val onOpenGuide: () -> Unit,
 )
 
 /**
@@ -229,7 +247,7 @@ private fun SettingsHost(page: SettingsPage, onPage: (SettingsPage?) -> Unit, re
                 CategoriesRoute(categories, Modifier.fillMaxSize()) { state, actions -> CategoryManagementList(state, actions) }
             }
             SettingsPage.ASSISTANT -> SettingsFrame(stringResource(R.string.settings_assistant), back) {
-                AssistantModelSettings(assistant.viewModel, assistant.installer, assistant.onPickModel)
+                AssistantModelSettings(assistant.viewModel, assistant.installer, assistant.onOpenGuide)
             }
             SettingsPage.LICENSES -> SettingsFrame(stringResource(R.string.settings_licenses), back) {
                 LicensesContent()

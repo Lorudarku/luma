@@ -86,17 +86,16 @@ private val EXAMPLES = listOf(
 /**
  * Pantalla del asistente: chat con texto o voz y tarjeta de confirmación.
  *
- * Entradas: ViewModel de la sesión, estado de instalación del modelo, acciones para elegir el
- * archivo del modelo y para descargarlo (con o sin datos móviles), y acción de volver.
+ * Entradas: ViewModel de la sesión, estado de instalación del modelo, acciones de la guía de
+ * descarga y acción de volver.
  * Efectos: carga el modelo al entrar (o al terminar de instalarlo) y lo libera al salir.
- * Pasos: 1) ciclo de vida del modelo; 2) sin modelo, configuración; 3) con modelo, chat y barra de entrada.
+ * Pasos: 1) ciclo de vida del modelo; 2) sin modelo, la guía de descarga; 3) con modelo, chat y barra de entrada.
  */
 @Composable
 fun AssistantScreen(
     viewModel: AssistantViewModel,
     install: ModelInstallState,
-    onPickModel: () -> Unit,
-    onDownload: (Boolean) -> Unit,
+    guide: GuideHost,
     onBack: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -104,7 +103,7 @@ fun AssistantScreen(
     DisposableEffect(viewModel) {
         onDispose { viewModel.release() }
     }
-    LaunchedEffect(viewModel, install.installedBytes) { viewModel.open() }
+    LaunchedEffect(viewModel, install.installedBytes, install.selected) { viewModel.open() }
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding().imePadding()) {
         TopAppBar(
@@ -118,81 +117,12 @@ fun AssistantScreen(
         )
         when (state.modelStatus) {
             // 2. Sin modelo no hay chat: se muestra la descarga.
-            ModelStatus.MISSING -> ModelSetup(install, onPickModel, onDownload)
+            ModelStatus.MISSING -> ModelDownloadGuide(install, guide.step, guide.onStep, guide.actions, Modifier.weight(1f))
             // 3. Con modelo, el chat ocupa el espacio y la entrada queda abajo.
             else -> {
                 ChatList(state, viewModel, Modifier.weight(1f))
                 InputBar(state, viewModel)
             }
-        }
-    }
-}
-
-/**
- * Descarga o instalación del modelo.
- *
- * Entradas: estado de instalación (descarga automática y copia manual), acción de elegir un
- * archivo ya descargado y acción de descargar (el booleano acepta datos móviles).
- * Pasos: 1) explica qué es; 2) muestra la descarga según su situación; 3) ofrece el archivo
- * propio como alternativa mientras no se está descargando ni copiando.
- */
-@Composable
-fun ModelSetup(state: ModelInstallState, onPick: () -> Unit, onDownload: (Boolean) -> Unit, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val download = state.download
-    val size = android.text.format.Formatter.formatShortFileSize(context, download.totalBytes)
-    Column(modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        LumaCard(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            // 1. Qué es y por qué ocupa.
-            Text(stringResource(R.string.assistant_setup_title), style = MaterialTheme.typography.titleMedium)
-            Text(stringResource(R.string.assistant_setup_body), style = MaterialTheme.typography.bodyMedium)
-            // 2. Situación de la descarga.
-            val copying = state.progress
-            when {
-                copying != null -> {
-                    LinearProgressIndicator(progress = { copying }, modifier = Modifier.fillMaxWidth())
-                    Text(stringResource(R.string.assistant_setup_copying, (copying * 100).toInt()), style = MaterialTheme.typography.bodySmall)
-                }
-                download.status == DownloadStatus.DOWNLOADING -> {
-                    val fraction = (download.downloadedBytes.toFloat() / download.totalBytes).coerceIn(0f, 1f)
-                    LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
-                    Text(
-                        stringResource(R.string.assistant_download_progress,
-                            android.text.format.Formatter.formatShortFileSize(context, download.downloadedBytes), size),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text(stringResource(R.string.assistant_download_background), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                download.status == DownloadStatus.WAITING_FOR_WIFI -> {
-                    Text(stringResource(R.string.assistant_download_waiting, size), style = MaterialTheme.typography.bodyMedium)
-                    OutlinedButton(onClick = { onDownload(true) }, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.assistant_download_metered))
-                    }
-                }
-                else -> {
-                    val error = when (download.status) {
-                        DownloadStatus.NO_SPACE -> R.string.assistant_download_no_space
-                        DownloadStatus.FAILED -> R.string.assistant_download_failed
-                        else -> null
-                    }
-                    if (error != null) Text(stringResource(error), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    Button(onClick = { onDownload(false) }, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.assistant_download_start, size))
-                    }
-                }
-            }
-            // 3. Quien ya tiene el archivo no necesita volver a descargarlo.
-            if (copying == null && download.status != DownloadStatus.DOWNLOADING) {
-                TextButton(onClick = onPick) { Text(stringResource(R.string.assistant_setup_pick)) }
-            }
-            val importError = when (state.result) {
-                ModelImportResult.NOT_A_MODEL -> R.string.assistant_setup_not_model
-                ModelImportResult.NO_SPACE -> R.string.assistant_setup_no_space
-                ModelImportResult.FAILED -> R.string.assistant_setup_failed
-                ModelImportResult.OK, null -> null
-            }
-            if (importError != null) Text(stringResource(importError), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -414,117 +344,6 @@ private fun InputBar(state: AssistantUiState, viewModel: AssistantViewModel) {
                         enabled = ready,
                     ) {
                         Icon(painterResource(R.drawable.ic_mic), contentDescription = stringResource(R.string.assistant_record))
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * Ajustes del asistente: instalar el modelo o borrarlo para liberar espacio.
- *
- * Entradas: ViewModel del asistente (para liberar el motor antes de borrar), instalador y acción
- * para elegir el archivo.
- * Pasos: 1) refresca si hay modelo; 2) sin modelo, la misma configuración que el chat; 3) con
- * modelo, su tamaño y un borrado con confirmación.
- */
-@Composable
-fun AssistantModelSettings(assistant: AssistantViewModel, installer: ModelInstallerViewModel, onPickModel: () -> Unit) {
-    val state by installer.state.collectAsStateWithLifecycle()
-    // 1. El archivo puede haber cambiado desde la última vez.
-    LaunchedEffect(installer) { installer.refresh() }
-    var confirmDelete by remember { mutableStateOf(false) }
-    var switchTo by remember { mutableStateOf<ModelChoice?>(null) }
-    // Elegir modelo; mientras se descarga o copia no se cambia para no pisar archivos a medias.
-    val busy = state.download.status == DownloadStatus.DOWNLOADING || state.progress != null
-    ModelChooser(state.selected, enabled = !busy) { choice -> if (choice != state.selected) switchTo = choice }
-    if (state.installedBytes == 0L || state.progress != null) {
-        // 2. Instalar desde aquí es igual que desde el chat.
-        ModelSetup(state, onPickModel, installer::download)
-    } else {
-        // 3. Instalado: cuánto ocupa y cómo quitarlo.
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            LumaCard(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.settings_assistant_installed,
-                    android.text.format.Formatter.formatShortFileSize(LocalContext.current, state.installedBytes)),
-                    style = MaterialTheme.typography.titleMedium)
-                Text(stringResource(R.string.assistant_setup_body), style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = { confirmDelete = true }) {
-                    Text(stringResource(R.string.settings_assistant_delete), color = MaterialTheme.colorScheme.error)
-                }
-            }
-        }
-    }
-    switchTo?.let { choice ->
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { switchTo = null },
-            title = { Text(stringResource(R.string.settings_model_switch_title, stringResource(choice.label()))) },
-            text = { Text(stringResource(R.string.settings_model_switch_message,
-                android.text.format.Formatter.formatShortFileSize(LocalContext.current, choice.sizeBytes))) },
-            confirmButton = {
-                TextButton(onClick = {
-                    switchTo = null
-                    // El motor deja de usar el archivo antes de borrarlo.
-                    assistant.release()
-                    installer.switchTo(choice)
-                }) { Text(stringResource(R.string.settings_model_switch_confirm)) }
-            },
-            dismissButton = { TextButton(onClick = { switchTo = null }) { Text(stringResource(R.string.cancel)) } },
-        )
-    }
-    if (confirmDelete) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text(stringResource(R.string.settings_assistant_delete_title)) },
-            text = { Text(stringResource(R.string.settings_assistant_delete_message)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDelete = false
-                    // El motor deja de usar el archivo antes de borrarlo.
-                    assistant.release()
-                    installer.delete()
-                }) {
-                    Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } },
-        )
-    }
-}
-
-/** Nombre visible de cada modelo. */
-private fun ModelChoice.label(): Int = when (this) {
-    ModelChoice.GEMMA_4_E2B -> R.string.model_gemma_name
-    ModelChoice.LFM3_1_7B -> R.string.model_lfm3_name
-}
-
-/**
- * Lista para elegir el modelo del asistente, con su tamaño y si admite voz.
- *
- * Entradas: modelo actual, si se puede cambiar ahora y acción al elegir otro.
- */
-@Composable
-private fun ModelChooser(selected: ModelChoice, enabled: Boolean, onSelect: (ModelChoice) -> Unit) {
-    val context = LocalContext.current
-    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
-        LumaCard(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(R.string.settings_model_title), style = MaterialTheme.typography.titleMedium)
-            ModelChoice.entries.forEach { choice ->
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                        .selectable(selected = choice == selected, enabled = enabled, role = Role.RadioButton) { onSelect(choice) },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    RadioButton(selected = choice == selected, onClick = null, enabled = enabled)
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(choice.label()), style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            stringResource(if (choice.supportsVoice) R.string.model_with_voice else R.string.model_text_only,
-                                android.text.format.Formatter.formatShortFileSize(context, choice.sizeBytes)),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                 }
             }

@@ -44,6 +44,9 @@ interface AssistantModel {
     /** Modelo elegido; la instalación y el motor se refieren siempre a él. */
     fun selected(): ModelChoice = ModelChoice.DEFAULT
 
+    /** Modelos ya descargados, para elegir entre ellos sin volver a bajarlos. */
+    fun installedModels(): Set<ModelChoice> = if (isInstalled()) setOf(selected()) else emptySet()
+
     /** Crea un motor sin cargarlo, o `null` si no hay modelo. */
     fun createEngine(): AssistantEngine?
 }
@@ -64,21 +67,28 @@ class ModelFileStore(context: Context) : AssistantModel {
     override fun selected(): ModelChoice = ModelChoice.fromId(preferences.getString(KEY_MODEL, null))
 
     /**
-     * Cambia el modelo elegido y borra el anterior para no ocupar dos modelos de varios GB.
+     * Cambia el modelo que usa el asistente; los demás descargados se conservan.
      *
      * Entrada: modelo nuevo. Efectos: quien use el motor debe haberlo liberado antes.
      */
     fun select(choice: ModelChoice) {
-        if (choice == selected()) return
-        delete()
         preferences.edit { putString(KEY_MODEL, choice.id) }
     }
 
-    /** Ruta del modelo instalado; Gemma conserva el nombre de versiones anteriores. */
-    val modelFile: File get() = fileFor(selected(), "litertlm")
+    /** Ruta del modelo elegido; Gemma conserva el nombre de versiones anteriores. */
+    val modelFile: File get() = modelFile(selected())
 
-    /** Descarga a medias del modelo elegido; se conserva para reanudarla. */
-    val partialDownload: File get() = fileFor(selected(), "part")
+    /** Ruta del archivo de un modelo concreto. */
+    fun modelFile(choice: ModelChoice): File = fileFor(choice, "litertlm")
+
+    /** Descarga a medias de un modelo; se conserva para reanudarla. */
+    fun partialDownload(choice: ModelChoice): File = fileFor(choice, "part")
+
+    /** Indica si un modelo concreto está descargado y completo. */
+    fun isInstalled(choice: ModelChoice): Boolean = modelFile(choice).length() >= MIN_MODEL_BYTES
+
+    /** Modelos descargados, en el orden del catálogo. */
+    override fun installedModels(): Set<ModelChoice> = ModelChoice.entries.filter(::isInstalled).toSet()
 
     /** Archivo de un modelo; Gemma usa los nombres antiguos para no perder lo ya descargado. */
     private fun fileFor(choice: ModelChoice, extension: String): File = when {
@@ -91,7 +101,7 @@ class ModelFileStore(context: Context) : AssistantModel {
     val cacheDir: File get() = File(appContext.cacheDir, "assistant").apply { mkdirs() }
 
     /** Indica si hay un modelo instalado y con un tamaño plausible. */
-    override fun isInstalled(): Boolean = modelFile.length() >= MIN_MODEL_BYTES
+    override fun isInstalled(): Boolean = isInstalled(selected())
 
     /** Tamaño en bytes del modelo instalado, o 0. */
     override fun installedBytes(): Long = if (isInstalled()) modelFile.length() else 0L
@@ -159,13 +169,20 @@ class ModelFileStore(context: Context) : AssistantModel {
         )
     }
 
-    /** Borra todos los modelos, sus descargas a medias y la caché para liberar espacio. */
-    override fun delete() {
-        ModelChoice.entries.forEach { choice ->
-            fileFor(choice, "litertlm").delete()
-            fileFor(choice, "part").delete()
-        }
+    /** Borra el modelo elegido; si queda otro descargado, el asistente pasa a usarlo. */
+    override fun delete() = delete(selected())
+
+    /**
+     * Borra un modelo, su descarga a medias y la caché de compilación para liberar espacio.
+     *
+     * Entrada: modelo. Efectos: si era el elegido y hay otro descargado, se elige ese; quien use el
+     * motor debe haberlo liberado antes.
+     */
+    fun delete(choice: ModelChoice) {
+        modelFile(choice).delete()
+        partialDownload(choice).delete()
         File(appContext.cacheDir, "assistant").deleteRecursively()
+        if (choice == selected()) installedModels().firstOrNull()?.let(::select)
     }
 
     private companion object {

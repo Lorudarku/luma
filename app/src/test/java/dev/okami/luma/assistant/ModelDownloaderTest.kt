@@ -52,6 +52,15 @@ class ModelDownloaderTest {
     private fun downloader(free: Long = Long.MAX_VALUE, expected: Long = body.size.toLong(), hash: String = sha) =
         ModelDownloader("http://127.0.0.1:${server.address.port}/model", expected, hash, part, target) { free }
 
+    /** La comprobación de la guía distingue un servidor que responde de uno inalcanzable. */
+    @Test fun `host probe detects reachable and unreachable server`() = runTest {
+        assertTrue(isModelHostReachable("http://127.0.0.1:${server.address.port}/model"))
+        val port = server.address.port
+        server.stop(0)
+        assertFalse(isModelHostReachable("http://127.0.0.1:$port/model"))
+        server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply { start() }
+    }
+
     @Test fun `complete download is installed`() = runTest {
         var last = 0L
         assertEquals(DownloadResult.DONE, downloader().download { last = it })

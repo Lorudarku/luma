@@ -12,6 +12,39 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
+/**
+ * Comprueba si se llega al servidor del modelo, con una petición `HEAD` sin seguir redirecciones.
+ *
+ * Entrada: URL del modelo. Salida: `true` si el servidor responde con cualquier código HTTP.
+ * Sirve para detectar que Luma tiene internet bloqueado aunque el sistema diga que hay red (algunas
+ * capas cortan la red por app sin avisar). No envía nada más que la petición del archivo público.
+ */
+suspend fun isModelHostReachable(url: String): Boolean = withContext(Dispatchers.IO) {
+    try {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "HEAD"
+            instanceFollowRedirects = false
+            connectTimeout = PROBE_TIMEOUT_MILLIS
+            readTimeout = PROBE_TIMEOUT_MILLIS
+            useCaches = false
+            // Una conexión reutilizada seguiría viva aunque se acabe de bloquear la red.
+            setRequestProperty("Connection", "close")
+        }
+        try {
+            connection.responseCode > 0
+        } finally {
+            connection.disconnect()
+        }
+    } catch (_: IOException) {
+        false
+    } catch (_: SecurityException) {
+        false
+    }
+}
+
+/** Espera máxima de la comprobación de conexión. */
+private const val PROBE_TIMEOUT_MILLIS = 5_000
+
 /** Resultado de un intento de descarga. */
 enum class DownloadResult { DONE, NO_SPACE, FAILED, CORRUPT }
 
