@@ -375,10 +375,18 @@
     <string name="settings_assistant">Asistente</string>
     <string name="settings_assistant_installed">Modelo instalado · %1$s</string>
     <string name="settings_assistant_delete">Borrar modelo</string>
+    <string name="settings_model_title">Modelo del asistente</string>
+    <string name="model_gemma_name">Gemma 4 E2B</string>
+    <string name="model_lfm3_name">LFM3 1.7B</string>
+    <string name="model_with_voice">Texto y voz · %1$s</string>
+    <string name="model_text_only">Más ligero, solo texto · %1$s</string>
+    <string name="settings_model_switch_title">¿Cambiar a %1$s?</string>
+    <string name="settings_model_switch_message">Se borrará el modelo actual y se descargará el nuevo (%1$s), con Wi-Fi o cuando lo pidas. Tus movimientos no cambian.</string>
+    <string name="settings_model_switch_confirm">Cambiar</string>
     <string name="settings_assistant_delete_title">Borrar el modelo del asistente</string>
     <string name="settings_assistant_delete_message">Se liberará el espacio. Tus movimientos no cambian. Podrás volver a instalarlo cuando quieras.</string>
     <string name="settings_licenses">Licencias</string>
     <string name="settings_licenses_hint">Software libre y modelo que usa Luma</string>
     <string name="licenses_model_title">Modelo del asistente</string>
-    <string name="licenses_model_body">El asistente usa Gemma 4 E2B, un modelo abierto de Google, publicado bajo la licencia Apache 2.0, y lo ejecuta con LiteRT-LM (Apache 2.0). Luma no incluye el modelo: lo instalas tú. Gemma es una marca de Google; Luma no está afiliada a Google.</string>
+    <string name="licenses_model_body">El asistente usa el modelo que elijas y lo ejecuta con LiteRT-LM (Apache 2.0). Gemma 4 E2B es un modelo abierto de Google, publicado bajo la licencia Apache 2.0. LFM3 1.7B es un modelo de Liquid AI, publicado bajo la LFM Open License v1.0. Luma no incluye ningún modelo: se descarga en tu móvil cuando lo eliges. Gemma es una marca de Google y LFM de Liquid AI; Luma no está afiliada a ninguna de las dos.</string>
 </resources>

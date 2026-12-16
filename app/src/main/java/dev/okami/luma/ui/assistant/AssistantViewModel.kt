@@ -25,6 +25,7 @@ import dev.okami.luma.assistant.MovementQuery
 import dev.okami.luma.assistant.ParsedRequest
 import dev.okami.luma.assistant.ToolCallParser
 import dev.okami.luma.assistant.ToolCallRequest
+import dev.okami.luma.assistant.UserDateHint
 import dev.okami.luma.assistant.buildAssistantInstructions
 import dev.okami.luma.domain.model.Category
 import dev.okami.luma.domain.model.MAX_CATEGORY_EMOJI_CODE_POINTS
@@ -109,6 +110,7 @@ data class AssistantUiState(
     val draftErrors: Map<Int, Set<DraftError>> = emptyMap(),
     val saving: Boolean = false,
     val categories: List<Category> = emptyList(),
+    val voiceAvailable: Boolean = true,
 )
 
 /** Cómo revertir un resultado ya guardado. */
@@ -166,6 +168,7 @@ class AssistantViewModel(
             return
         }
         engine = current
+        _uiState.update { it.copy(voiceAvailable = current.supportsVoice) }
         // 2. Volver a la pantalla con el motor ya cargado no repite la carga.
         if (_uiState.value.modelStatus == ModelStatus.READY || _uiState.value.modelStatus == ModelStatus.LOADING) return
         _uiState.update { it.copy(modelStatus = ModelStatus.LOADING) }
@@ -301,7 +304,7 @@ class AssistantViewModel(
     private suspend fun handleCalls(calls: List<ToolCallRequest>, userText: String) {
         val categories = _uiState.value.categories
         val parsed = calls.map { ToolCallParser.parse(it.name, it.arguments, categories, today()) }
-            .map { request -> widenDelete(request, userText) }
+            .map { request -> widenDelete(repairDates(request, UserDateHint.find(userText, today())), userText) }
         // 1. «Gasté 5 en café» y «10 en taxi» pueden llegar como dos llamadas: se muestran juntas.
         val creations = parsed.filterIsInstance<ParsedRequest.Ready>().map { it.proposal }
             .filterIsInstance<AssistantProposal.CreateMovements>()
@@ -363,6 +366,28 @@ class AssistantViewModel(
     }
 
     /**
+     * Sustituye las fechas que el modelo escribió rotas por la que dijo el usuario, si la dijo.
+     *
+     * Entradas: petición tipada y fecha leída del mensaje (`null` si no dijo ninguna).
+     * Salida: la misma petición con los campos de fecha ilegibles (cadena vacía) rellenados.
+     * Sin pista, la fecha ilegible se queda vacía: la tarjeta la marca o el borrado no se propone.
+     */
+    private fun repairDates(request: ParsedRequest, hint: String?): ParsedRequest {
+        if (hint == null) return request
+        val fix = { date: String? -> if (date == "") hint else date }
+        return when (request) {
+            is ParsedRequest.Delete -> request.copy(query = request.query.copy(dateText = fix(request.query.dateText)))
+            is ParsedRequest.Edit -> request.copy(query = request.query.copy(dateText = fix(request.query.dateText)))
+            is ParsedRequest.Ready -> when (val proposal = request.proposal) {
+                is AssistantProposal.CreateMovements ->
+                    ParsedRequest.Ready(proposal.copy(drafts = proposal.drafts.map { it.copy(dateText = fix(it.dateText).orEmpty()) }))
+                else -> request
+            }
+            else -> request
+        }
+    }
+
+    /**
      * Convierte un borrado de uno en un borrado de todos cuando el usuario habló en plural.
      *
      * Entradas: petición tipada y texto del usuario. Salida: la misma petición o su versión «todos».
@@ -393,9 +418,17 @@ class AssistantViewModel(
         return found.takeIf { it.isNotEmpty() }?.let { AssistantProposal.DeleteMovement(it, it.map { t -> t.id }.toSet(), multiple = true) }
     }
 
-    /** Indica si unos criterios bastan para «borrar todos»: sin ninguno se borraría el histórico. */
-    private fun hasCriteria(query: MovementQuery): Boolean =
-        query.text?.let { MovementMatcher.searchWords(it).isNotEmpty() } == true || query.dateText != null || query.amountText != null
+    /**
+     * Indica si unos criterios bastan para «borrar todos»: sin ninguno se borraría el histórico.
+     *
+     * Una fecha ilegible no cuenta como criterio y además lo impide: «todos los de <fecha rota>»
+     * no debe convertirse en «todos».
+     */
+    private fun hasCriteria(query: MovementQuery): Boolean {
+        val date = query.dateText?.let(TransactionDateCodec::parse)
+        if (query.dateText != null && date == null) return false
+        return query.text?.let { MovementMatcher.searchWords(it).isNotEmpty() } == true || date != null || query.amountText != null
+    }
 
     /**
      * Errores que ya se conocen al mostrar una categoría nueva, para avisar antes de confirmar.

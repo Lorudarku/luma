@@ -43,7 +43,7 @@ object ToolCallParser {
             AssistantToolNames.ADJUST_BALANCE -> parseAdjustment(arguments)
             AssistantToolNames.DELETE_MONTHLY -> ParsedRequest.DeleteMonthly(parseQuery(arguments, today))
             AssistantToolNames.CREATE_CATEGORY -> parseNewCategory(arguments)
-            AssistantToolNames.DELETE_CATEGORY -> cleanText(arguments["nombre"])?.let { ParsedRequest.DeleteCategory(it) } ?: ParsedRequest.Unusable
+            AssistantToolNames.DELETE_CATEGORY -> categoryName(arguments["nombre"])?.let { ParsedRequest.DeleteCategory(it) } ?: ParsedRequest.Unusable
             else -> ParsedRequest.Unusable
         }
 
@@ -88,7 +88,7 @@ object ToolCallParser {
      */
     private fun parseNewCategory(arguments: Map<String, Any?>): ParsedRequest {
         // 1. «pan» y «Pan» son la misma categoría; se muestra como un nombre propio.
-        val name = (arguments["nombre"] as? String)?.trim()?.take(MAX_CATEGORY_NAME_LENGTH)?.trim()
+        val name = categoryName(arguments["nombre"])?.take(MAX_CATEGORY_NAME_LENGTH)?.trim()
             ?.replaceFirstChar { it.titlecase(Locale.forLanguageTag("es-ES")) }
             ?.ifEmpty { null } ?: return ParsedRequest.Unusable
         // 2. Un texto largo en vez de un emoji se corta; el validador final vuelve a comprobarlo.
@@ -249,6 +249,15 @@ object ToolCallParser {
         val partial = categories.filter { normalize(it.name).contains(wanted) || wanted.contains(normalize(it.name)) }
         return partial.singleOrNull()?.id
     }
+
+    /**
+     * Nombre de categoría sin el emoji ni los signos que a veces añade el modelo («Pan 🍞»).
+     *
+     * Entrada: valor libre. Salida: nombre recortado o `null` si no queda texto.
+     * Solo se quitan símbolos de los extremos; los de dentro («Ocio & viajes») se conservan.
+     */
+    private fun categoryName(value: Any?): String? =
+        cleanText(value)?.trim { !it.isLetterOrDigit() }?.ifEmpty { null }
 
     /** Lee un entero desde número o texto; `null` si no es un entero exacto. */
     private fun parseInt(value: Any?): Int? = when (value) {

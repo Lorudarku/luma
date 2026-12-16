@@ -338,6 +338,29 @@ class AssistantViewModelTest {
         assertEquals(AssistantNote.CATEGORY_NOT_FOUND, model.uiState.value.entries.last().note)
     }
 
+    /** Una fecha rota del modelo con «todos» no borra el histórico; si el usuario dijo «ayer», se usa esa. */
+    @Test fun `broken model date never widens a bulk delete`() = runTest {
+        val yesterday = clock.instant().minusSeconds(86_400)
+        transactions.items += listOf(
+            Transaction("y", TransactionType.EXPENSE, Money(500, "EUR"), yesterday, "Café"),
+            Transaction("old", TransactionType.EXPENSE, Money(800, "EUR"), yesterday.minusSeconds(5 * 86_400), "Taxi"),
+        )
+        engine.reply = calls("borrar_movimiento", mapOf("buscar_fecha" to "20266-14", "todos" to true))
+        val model = ready()
+        model.sendText("borra todos los gastos")
+        assertNull(model.uiState.value.proposal)
+        model.sendText("elimina todos los gastos de ayer")
+        assertEquals(setOf("y"), (model.uiState.value.proposal as AssistantProposal.DeleteMovement).selectedIds)
+    }
+
+    /** Una fecha rota en un lote nuevo se sustituye por la que dijo el usuario. */
+    @Test fun `broken draft date uses the one the user said`() = runTest {
+        engine.reply = calls("crear_movimientos", mapOf("fecha" to "2026-12015", "movimientos" to listOf(mapOf("importe" to "5"))))
+        val model = ready()
+        model.sendText("ayer 5 de café")
+        assertEquals("13/12/2026", (model.uiState.value.proposal as AssistantProposal.CreateMovements).drafts.single().dateText)
+    }
+
     /** Fecha del primer cargo: hoy si coincide, el mes siguiente si ya pasó, y meses cortos. */
     @Test fun `first monthly date`() {
         val today = LocalDate.of(2026, 12, 14)

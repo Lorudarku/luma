@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.okami.luma.assistant.AssistantModel
+import dev.okami.luma.assistant.ModelChoice
 import dev.okami.luma.assistant.ModelDownloadController
 import dev.okami.luma.assistant.ModelDownloadState
 import dev.okami.luma.assistant.ModelImportResult
@@ -26,6 +27,7 @@ data class ModelInstallState(
     val progress: Float? = null,
     val result: ModelImportResult? = null,
     val download: ModelDownloadState = ModelDownloadState(),
+    val selected: ModelChoice = ModelChoice.DEFAULT,
 )
 
 /**
@@ -41,7 +43,7 @@ class ModelInstallerViewModel(
     private val model: AssistantModel,
     private val downloads: ModelDownloadController,
 ) : ViewModel() {
-    private val _state = MutableStateFlow(ModelInstallState(installedBytes = model.installedBytes()))
+    private val _state = MutableStateFlow(ModelInstallState(installedBytes = model.installedBytes(), selected = model.selected()))
     val state: StateFlow<ModelInstallState> = _state.asStateFlow()
 
     init {
@@ -59,6 +61,18 @@ class ModelInstallerViewModel(
      * Entrada: si acepta gastar datos móviles en lugar de esperar a una Wi-Fi.
      */
     fun download(allowMetered: Boolean) = downloads.downloadNow(allowMetered)
+
+    /**
+     * Cambia el modelo del asistente: borra el actual y empieza a bajar el elegido.
+     *
+     * Entrada: modelo nuevo. Efectos: quien use el motor debe haberlo liberado antes; con una
+     * descarga en curso no cambia nada.
+     */
+    fun switchTo(choice: ModelChoice) {
+        if (downloads.switchTo(choice)) {
+            _state.update { it.copy(installedBytes = model.installedBytes(), selected = model.selected(), progress = null, result = null) }
+        }
+    }
 
     /** Vuelve a leer el tamaño instalado. */
     fun refresh() = _state.update { it.copy(installedBytes = model.installedBytes()) }

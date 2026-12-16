@@ -41,6 +41,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.RadioButton
+import androidx.compose.foundation.selection.selectable
+import dev.okami.luma.assistant.ModelChoice
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -332,7 +337,7 @@ private fun ThinkingRow(onCancel: () -> Unit) {
 }
 
 /**
- * Barra de entrada: texto con botón de enviar o, con el campo vacío, micrófono.
+ * Barra de entrada: texto con botón de enviar o, con el campo vacío y un modelo con voz, micrófono.
  *
  * Entradas: estado y ViewModel.
  * Pasos: 1) el micrófono pide permiso la primera vez que se pulsa; 2) graba en memoria hasta pulsar
@@ -394,8 +399,9 @@ private fun InputBar(state: AssistantUiState, viewModel: AssistantViewModel) {
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { if (ready) { viewModel.sendText(text); text = "" } }),
                 )
-                if (text.isNotBlank()) {
-                    FilledIconButton(onClick = { viewModel.sendText(text); text = "" }, enabled = ready) {
+                // Sin voz (modelos solo de texto) el botón de enviar ocupa el sitio del micrófono.
+                if (text.isNotBlank() || !state.voiceAvailable) {
+                    FilledIconButton(onClick = { viewModel.sendText(text); text = "" }, enabled = ready && text.isNotBlank()) {
                         Icon(painterResource(R.drawable.ic_send), contentDescription = stringResource(R.string.assistant_send))
                     }
                 } else {
@@ -429,6 +435,10 @@ fun AssistantModelSettings(assistant: AssistantViewModel, installer: ModelInstal
     // 1. El archivo puede haber cambiado desde la última vez.
     LaunchedEffect(installer) { installer.refresh() }
     var confirmDelete by remember { mutableStateOf(false) }
+    var switchTo by remember { mutableStateOf<ModelChoice?>(null) }
+    // Elegir modelo; mientras se descarga o copia no se cambia para no pisar archivos a medias.
+    val busy = state.download.status == DownloadStatus.DOWNLOADING || state.progress != null
+    ModelChooser(state.selected, enabled = !busy) { choice -> if (choice != state.selected) switchTo = choice }
     if (state.installedBytes == 0L || state.progress != null) {
         // 2. Instalar desde aquí es igual que desde el chat.
         ModelSetup(state, onPickModel, installer::download)
@@ -445,6 +455,23 @@ fun AssistantModelSettings(assistant: AssistantViewModel, installer: ModelInstal
                 }
             }
         }
+    }
+    switchTo?.let { choice ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { switchTo = null },
+            title = { Text(stringResource(R.string.settings_model_switch_title, stringResource(choice.label()))) },
+            text = { Text(stringResource(R.string.settings_model_switch_message,
+                android.text.format.Formatter.formatShortFileSize(LocalContext.current, choice.sizeBytes))) },
+            confirmButton = {
+                TextButton(onClick = {
+                    switchTo = null
+                    // El motor deja de usar el archivo antes de borrarlo.
+                    assistant.release()
+                    installer.switchTo(choice)
+                }) { Text(stringResource(R.string.settings_model_switch_confirm)) }
+            },
+            dismissButton = { TextButton(onClick = { switchTo = null }) { Text(stringResource(R.string.cancel)) } },
+        )
     }
     if (confirmDelete) {
         androidx.compose.material3.AlertDialog(
@@ -463,5 +490,44 @@ fun AssistantModelSettings(assistant: AssistantViewModel, installer: ModelInstal
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } },
         )
+    }
+}
+
+/** Nombre visible de cada modelo. */
+private fun ModelChoice.label(): Int = when (this) {
+    ModelChoice.GEMMA_4_E2B -> R.string.model_gemma_name
+    ModelChoice.LFM3_1_7B -> R.string.model_lfm3_name
+}
+
+/**
+ * Lista para elegir el modelo del asistente, con su tamaño y si admite voz.
+ *
+ * Entradas: modelo actual, si se puede cambiar ahora y acción al elegir otro.
+ */
+@Composable
+private fun ModelChooser(selected: ModelChoice, enabled: Boolean, onSelect: (ModelChoice) -> Unit) {
+    val context = LocalContext.current
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
+        LumaCard(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(R.string.settings_model_title), style = MaterialTheme.typography.titleMedium)
+            ModelChoice.entries.forEach { choice ->
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                        .selectable(selected = choice == selected, enabled = enabled, role = Role.RadioButton) { onSelect(choice) },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    RadioButton(selected = choice == selected, onClick = null, enabled = enabled)
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(choice.label()), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            stringResource(if (choice.supportsVoice) R.string.model_with_voice else R.string.model_text_only,
+                                android.text.format.Formatter.formatShortFileSize(context, choice.sizeBytes)),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
     }
 }

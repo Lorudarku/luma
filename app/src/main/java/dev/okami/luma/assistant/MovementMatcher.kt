@@ -175,7 +175,8 @@ object MovementMatcher {
      * Entradas: movimientos de la ventana, criterios, categorías, zona y moneda.
      * Salida: hasta [MAX_BULK_CANDIDATES] movimientos, del más reciente al más antiguo.
      * Pasos: a diferencia de [rank], cada criterio dado es obligatorio: la fecha es exacta, el
-     * tipo y el importe deben coincidir y, si hay palabras, al menos una debe aparecer.
+     * tipo y el importe deben coincidir y, si hay palabras, al menos una debe aparecer. Una fecha
+     * ilegible no devuelve nada.
      */
     fun all(
         transactions: List<Transaction>,
@@ -188,6 +189,8 @@ object MovementMatcher {
         val amountMinor = query.amountText?.let { MoneyInputParser.parse(it, currencyCode) }
             .let { (it as? AmountParseResult.Valid)?.money?.amountMinor }
         val date = query.dateText?.let(TransactionDateCodec::parse)
+        // Una fecha dada pero ilegible no se ignora: sin ella, «todos» abarcaría meses.
+        if (query.dateText != null && date == null) return emptyList()
         val categoryNames = categories.associate { it.id to normalize(it.name) }
         return transactions.filter { transaction ->
             val haystack = normalize(transaction.description.orEmpty()) + " " + categoryNames[transaction.categoryId].orEmpty()

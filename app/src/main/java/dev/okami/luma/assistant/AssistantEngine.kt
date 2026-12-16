@@ -16,6 +16,20 @@ sealed interface ModelReply {
 }
 
 /**
+ * Medidas de la última respuesta, para comparar modelos en la batería de evaluación.
+ *
+ * Los tiempos se miden en milisegundos y las velocidades en tokens por segundo; no son importes.
+ * Cualquier campo es `null` si el motor no lo ofrece.
+ */
+data class ReplyStats(
+    val timeToFirstTokenMs: Long?,
+    val prefillTokens: Int?,
+    val decodeTokens: Int?,
+    val prefillTokensPerSecond: Double?,
+    val decodeTokensPerSecond: Double?,
+)
+
+/**
  * Motor que interpreta mensajes. La interfaz aísla el runtime concreto (hoy LiteRT-LM) para poder
  * cambiar de modelo sin tocar la app, y para probar el ViewModel con un motor falso.
  */
@@ -42,6 +56,16 @@ interface AssistantEngine {
      * Salida: lo que se oye, o texto vacío si no se entiende nada.
      */
     suspend fun transcribe(wav: ByteArray): String
+
+    /**
+     * Medidas de la última llamada a [send], si el motor las recoge.
+     *
+     * Salida: [ReplyStats] o `null`. Por defecto ningún motor mide nada; solo la evaluación lo pide.
+     */
+    fun lastReplyStats(): ReplyStats? = null
+
+    /** Si el modelo entiende notas de voz; los modelos solo de texto ocultan el micrófono. */
+    val supportsVoice: Boolean get() = true
 
     /** Olvida el contexto de la conversación; el siguiente mensaje empieza un tema nuevo. */
     fun startNewTopic()

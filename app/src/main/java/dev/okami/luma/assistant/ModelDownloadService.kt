@@ -96,7 +96,7 @@ class ModelDownloadService : Service() {
      * Entrada: bytes descargados. Salida: notificación silenciosa que abre Luma al tocarla.
      */
     private fun notification(bytes: Long): Notification {
-        val total = GemmaModelSource.SIZE_BYTES
+        val total = (application as LumaApplication).modelDownloads.state.value.totalBytes
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )

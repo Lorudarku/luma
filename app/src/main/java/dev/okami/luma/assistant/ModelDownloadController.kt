@@ -21,7 +21,7 @@ enum class DownloadStatus { NOT_STARTED, WAITING_FOR_WIFI, DOWNLOADING, INSTALLE
 data class ModelDownloadState(
     val status: DownloadStatus = DownloadStatus.NOT_STARTED,
     val downloadedBytes: Long = 0L,
-    val totalBytes: Long = GemmaModelSource.SIZE_BYTES,
+    val totalBytes: Long = ModelChoice.DEFAULT.sizeBytes,
 )
 
 /**
@@ -38,7 +38,7 @@ class ModelDownloadController(context: Context, private val store: ModelFileStor
     private val appContext = context.applicationContext
     private val preferences = appContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
     private val connectivity = appContext.getSystemService(ConnectivityManager::class.java)
-    private val _state = MutableStateFlow(ModelDownloadState())
+    private val _state = MutableStateFlow(ModelDownloadState(totalBytes = store.selected().sizeBytes))
     val state: StateFlow<ModelDownloadState> = _state.asStateFlow()
     private var waitingForNetwork = false
 
@@ -57,7 +57,7 @@ class ModelDownloadController(context: Context, private val store: ModelFileStor
         if (_state.value.status == DownloadStatus.DOWNLOADING) return
         // 2. El usuario borró el modelo: no se vuelve a bajar por su cuenta.
         if (!preferences.getBoolean(KEY_AUTOMATIC, true)) {
-            _state.update { ModelDownloadState(DownloadStatus.NOT_STARTED, store.partialDownload.length()) }
+            _state.update { ModelDownloadState(DownloadStatus.NOT_STARTED, store.partialDownload.length(), store.selected().sizeBytes) }
             return
         }
         // 3. Descarga automática.
@@ -89,7 +89,25 @@ class ModelDownloadController(context: Context, private val store: ModelFileStor
         }
         appContext.stopService(Intent(appContext, ModelDownloadService::class.java))
         store.partialDownload.delete()
-        _state.value = ModelDownloadState(DownloadStatus.NOT_STARTED)
+        _state.value = ModelDownloadState(DownloadStatus.NOT_STARTED, totalBytes = store.selected().sizeBytes)
+    }
+
+    /**
+     * Cambia de modelo: borra el anterior y descarga el nuevo.
+     *
+     * Entrada: modelo elegido. Salida: `false` si hay una descarga en curso (se cambia al
+     * terminar, para que el servicio no escriba en archivos que se están borrando).
+     * Efectos: el nuevo se baja con las mismas reglas (Wi-Fi salvo que el usuario ya aceptara datos
+     * móviles). Quien use el motor debe haberlo liberado antes.
+     */
+    fun switchTo(choice: ModelChoice): Boolean {
+        if (choice == store.selected()) return true
+        if (_state.value.status == DownloadStatus.DOWNLOADING) return false
+        store.select(choice)
+        _state.value = ModelDownloadState(DownloadStatus.NOT_STARTED, totalBytes = choice.sizeBytes)
+        preferences.edit { putBoolean(KEY_AUTOMATIC, true) }
+        request()
+        return true
     }
 
     /**
@@ -99,16 +117,17 @@ class ModelDownloadController(context: Context, private val store: ModelFileStor
      * Pasos: 1) publica el avance solo cada [PROGRESS_STEP_BYTES]; 2) traduce el resultado.
      */
     suspend fun run(onProgress: (Long) -> Unit): DownloadStatus {
-        _state.update { it.copy(status = DownloadStatus.DOWNLOADING, downloadedBytes = store.partialDownload.length()) }
+        val choice = store.selected()
+        _state.update { it.copy(status = DownloadStatus.DOWNLOADING, downloadedBytes = store.partialDownload.length(), totalBytes = choice.sizeBytes) }
         val downloader = ModelDownloader(
-            GemmaModelSource.URL, GemmaModelSource.SIZE_BYTES, GemmaModelSource.SHA256,
+            choice.url, choice.sizeBytes, choice.sha256,
             store.partialDownload, store.modelFile,
             freeBytes = { StatFs(appContext.noBackupFilesDir.path).availableBytes },
         )
         // 1. Miles de bloques por descarga: la interfaz no necesita verlos todos.
         var published = 0L
         val result = downloader.download { bytes ->
-            if (bytes - published >= PROGRESS_STEP_BYTES || bytes == GemmaModelSource.SIZE_BYTES) {
+            if (bytes - published >= PROGRESS_STEP_BYTES || bytes == choice.sizeBytes) {
                 published = bytes
                 _state.update { it.copy(downloadedBytes = bytes) }
                 onProgress(bytes)
@@ -141,7 +160,7 @@ class ModelDownloadController(context: Context, private val store: ModelFileStor
         val allowMetered = preferences.getBoolean(KEY_METERED, false)
         // 2. Sin red o solo con datos móviles no pedidos.
         if (!hasUsableNetwork(allowMetered)) {
-            _state.update { ModelDownloadState(DownloadStatus.WAITING_FOR_WIFI, store.partialDownload.length()) }
+            _state.update { ModelDownloadState(DownloadStatus.WAITING_FOR_WIFI, store.partialDownload.length(), store.selected().sizeBytes) }
             waitForNetwork()
             return
         }

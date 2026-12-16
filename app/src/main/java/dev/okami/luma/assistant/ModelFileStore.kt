@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.StatFs
 import android.provider.OpenableColumns
+import androidx.core.content.edit
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -40,6 +41,9 @@ interface AssistantModel {
     /** Borra el modelo y su caché. */
     fun delete()
 
+    /** Modelo elegido; la instalación y el motor se refieren siempre a él. */
+    fun selected(): ModelChoice = ModelChoice.DEFAULT
+
     /** Crea un motor sin cargarlo, o `null` si no hay modelo. */
     fun createEngine(): AssistantEngine?
 }
@@ -54,12 +58,34 @@ interface AssistantModel {
 class ModelFileStore(context: Context) : AssistantModel {
     private val appContext = context.applicationContext
     private val directory = File(appContext.noBackupFilesDir, "assistant")
+    private val preferences = appContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
 
-    /** Ruta del modelo instalado. */
-    val modelFile: File get() = File(directory, "model.litertlm")
+    /** Modelo elegido en Ajustes (no es un dato del usuario: vive fuera de la base cifrada). */
+    override fun selected(): ModelChoice = ModelChoice.fromId(preferences.getString(KEY_MODEL, null))
 
-    /** Descarga a medias; se conserva para reanudarla. */
-    val partialDownload: File get() = File(directory, "download.part")
+    /**
+     * Cambia el modelo elegido y borra el anterior para no ocupar dos modelos de varios GB.
+     *
+     * Entrada: modelo nuevo. Efectos: quien use el motor debe haberlo liberado antes.
+     */
+    fun select(choice: ModelChoice) {
+        if (choice == selected()) return
+        delete()
+        preferences.edit { putString(KEY_MODEL, choice.id) }
+    }
+
+    /** Ruta del modelo instalado; Gemma conserva el nombre de versiones anteriores. */
+    val modelFile: File get() = fileFor(selected(), "litertlm")
+
+    /** Descarga a medias del modelo elegido; se conserva para reanudarla. */
+    val partialDownload: File get() = fileFor(selected(), "part")
+
+    /** Archivo de un modelo; Gemma usa los nombres antiguos para no perder lo ya descargado. */
+    private fun fileFor(choice: ModelChoice, extension: String): File = when {
+        choice == ModelChoice.GEMMA_4_E2B && extension == "litertlm" -> File(directory, "model.litertlm")
+        choice == ModelChoice.GEMMA_4_E2B -> File(directory, "download.part")
+        else -> File(directory, "${choice.id}.$extension")
+    }
 
     /** Carpeta de caché privada que el runtime usa para acelerar cargas posteriores. */
     val cacheDir: File get() = File(appContext.cacheDir, "assistant").apply { mkdirs() }
@@ -124,14 +150,27 @@ class ModelFileStore(context: Context) : AssistantModel {
     }
 
     /** Crea el motor LiteRT-LM sobre el modelo instalado; la carga real ocurre al prepararlo. */
-    override fun createEngine(): AssistantEngine? =
-        if (isInstalled()) LiteRtAssistantEngine(modelFile.path, cacheDir.path) else null
+    override fun createEngine(): AssistantEngine? {
+        if (!isInstalled()) return null
+        val choice = selected()
+        return LiteRtAssistantEngine(
+            modelFile.path, cacheDir.path, thinking = choice.thinking, withAudio = choice.supportsVoice,
+            freshEngineEachTopic = choice.freshEngineEachTopic,
+        )
+    }
 
-    /** Borra el modelo, una descarga a medias y su caché para liberar espacio. */
+    /** Borra todos los modelos, sus descargas a medias y la caché para liberar espacio. */
     override fun delete() {
-        modelFile.delete()
-        partialDownload.delete()
+        ModelChoice.entries.forEach { choice ->
+            fileFor(choice, "litertlm").delete()
+            fileFor(choice, "part").delete()
+        }
         File(appContext.cacheDir, "assistant").deleteRecursively()
+    }
+
+    private companion object {
+        const val PREFERENCES = "luma_assistant"
+        const val KEY_MODEL = "model"
     }
 
     /** Lee los primeros bytes y comprueba la firma de LiteRT-LM. */

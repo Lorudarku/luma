@@ -190,6 +190,11 @@ class ToolCallParserTest {
         assertEquals(ParsedRequest.Unusable, parse("crear_categoria", mapOf("emoji" to "🍞")))
         assertEquals(ParsedRequest.DeleteCategory("Pan"), parse("borrar_categoria", mapOf("nombre" to "Pan")))
         assertEquals(ParsedRequest.Unusable, parse("borrar_categoria", emptyMap()))
+        // El modelo a veces pega el emoji al nombre: se quita de los extremos.
+        assertEquals(ParsedRequest.Ready(AssistantProposal.CreateCategory("Pan", "🍞")),
+            parse("crear_categoria", mapOf("nombre" to "Pan 🍞", "emoji" to "🍞")))
+        assertEquals(ParsedRequest.DeleteCategory("Tecnología"), parse("borrar_categoria", mapOf("nombre" to "Tecnología 💻")))
+        assertEquals(ParsedRequest.DeleteCategory("Ocio & viajes"), parse("borrar_categoria", mapOf("nombre" to "Ocio & viajes")))
     }
 
     /** Las palabras que describen la petición no se exigen en la nota del movimiento. */
@@ -204,6 +209,17 @@ class ToolCallParserTest {
         assertEquals(listOf("out"), MovementMatcher.matchCategories("comer", categories).map { it.id })
         assertEquals(listOf("out"), MovementMatcher.matchCategories("la de comer fuera de casa", categories).map { it.id })
         assertTrue(MovementMatcher.matchCategories("viajes", categories).isEmpty())
+    }
+
+    /** Fechas dichas por el usuario, leídas sin el modelo. */
+    @Test fun `user date hints`() {
+        assertEquals("13/12/2026", UserDateHint.find("los gastos de ayer", today))
+        assertEquals("12/12/2026", UserDateHint.find("anteayer", today))
+        assertEquals("14/12/2026", UserDateHint.find("los de hoy", today))
+        assertEquals("03/12/2026", UserDateHint.find("los del día 3", today))
+        assertEquals("20/11/2026", UserDateHint.find("los del dia 20", today))
+        assertNull(UserDateHint.find("los del día 31 y algo", LocalDate.of(2026, 12, 1)))
+        assertNull(UserDateHint.find("cinco de café", today))
     }
 
     private fun parse(name: String, arguments: Map<String, Any?>) = ToolCallParser.parse(name, arguments, categories, today)

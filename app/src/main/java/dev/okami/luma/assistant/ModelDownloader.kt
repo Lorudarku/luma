@@ -12,21 +12,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-/**
- * Archivo exacto del modelo que Luma descarga.
- *
- * La URL fija una revisión concreta del repositorio público de Hugging Face y el SHA-256 del
- * archivo: si el servidor entregase otra cosa, Luma la descarta sin cargarla. Para cambiar de
- * modelo hay que actualizar los tres valores juntos.
- */
-object GemmaModelSource {
-    const val URL =
-        "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/" +
-            "0cf3bf1bda4b23e529296ca85ea8ba97807e027c/gemma-4-E2B-it.litertlm"
-    const val SIZE_BYTES = 2_588_147_712L
-    const val SHA256 = "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c"
-}
-
 /** Resultado de un intento de descarga. */
 enum class DownloadResult { DONE, NO_SPACE, FAILED, CORRUPT }
 
