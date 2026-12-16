@@ -13,7 +13,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SavedFilterEntity::class,
         RecurringOccurrenceEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class LumaDatabase : RoomDatabase() {
@@ -42,6 +42,15 @@ abstract class LumaDatabase : RoomDatabase() {
     abstract fun recurringExpenseDao(): RecurringExpenseDao
 
     companion object {
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            /**
+             * Permite reglas mensuales de ingreso.
+             * Entrada: esquema v4. Efectos: añade el tipo de regla; las existentes siguen siendo gastos.
+             */
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE recurring_expenses ADD COLUMN type TEXT NOT NULL DEFAULT 'EXPENSE'")
+            }
+        }
         val MIGRATION_3_4 = object : Migration(3, 4) {
             /**
              * Conserva meses ya contabilizados antes de reparar vínculos antiguos incompatibles.

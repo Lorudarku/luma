@@ -1,6 +1,9 @@
-package dev.okami.luma.ui.transactions
+package dev.okami.luma.ui.common
 
 import dev.okami.luma.domain.model.currencyScale
+
+/** Moneda inicial de los formularios de alta mientras la app no permite elegir otra. */
+const val DEFAULT_CURRENCY_CODE = "EUR"
 
 /**
  * Formatea unidades monetarias mínimas para volver a mostrarlas en un campo editable.

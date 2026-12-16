@@ -86,6 +86,41 @@ class TransactionRepositoryImplTest {
             entities.value += transaction
         }
 
+        /** Simula la inserción de un lote con las mismas reglas que [insert]. */
+        override suspend fun insertAll(transactions: List<TransactionEntity>) {
+            transactions.forEach { insert(it) }
+        }
+
+        /** Filtra el intervalo, ordena del más reciente al más antiguo y aplica el límite. */
+        override suspend fun findBetween(fromMillis: Long, toMillis: Long, limit: Int): List<TransactionEntity> =
+            entities.value.filter { it.occurredAtEpochMillis in fromMillis..toMillis }
+                .sortedByDescending { it.occurredAtEpochMillis }
+                .take(limit)
+
+        /** Cuenta las filas de una regla. */
+        override suspend fun countByRule(ruleId: String) = entities.value.count { it.recurringExpenseId == ruleId }
+
+        /** Borra las filas de una regla. */
+        override suspend fun deleteByRule(ruleId: String): Int {
+            val before = entities.value.size
+            entities.value = entities.value.filterNot { it.recurringExpenseId == ruleId }
+            return before - entities.value.size
+        }
+
+        /** Desvincula las filas de una regla. */
+        override suspend fun unlinkRule(ruleId: String): Int {
+            val count = countByRule(ruleId)
+            entities.value = entities.value.map {
+                if (it.recurringExpenseId == ruleId) it.copy(recurringExpenseId = null, recurrenceDateEpochDay = null) else it
+            }
+            return count
+        }
+
+        /** Suma por tipo como la consulta real. */
+        override suspend fun totalsBefore(currency: String, beforeMillis: Long): List<dev.okami.luma.data.local.TypeTotal> =
+            entities.value.filter { it.currencyCode == currency && it.occurredAtEpochMillis < beforeMillis }
+                .groupBy { it.type }.map { (type, rows) -> dev.okami.luma.data.local.TypeTotal(type, rows.sumOf { it.amountMinor }) }
+
         /**
          * Simula la inserción idempotente de una ocurrencia recurrente.
          *

@@ -142,3 +142,10 @@ org.jetbrains.kotlinx:kotlinx-serialization-bom:1.7.3 — Apache-2.0 — https:/
 org.jetbrains.kotlinx:kotlinx-serialization-core:1.7.3 — Apache-2.0 — https://www.apache.org/licenses/LICENSE-2.0.txt
 org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.7.3 — Apache-2.0 — https://www.apache.org/licenses/LICENSE-2.0.txt
 org.jspecify:jspecify:1.0.0 — Apache-2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+
+Local assistant (added 2026-12-14):
+com.google.ai.edge.litertlm:litertlm-android:0.16.1 — Apache-2.0 — https://github.com/google-ai-edge/LiteRT-LM (native notices: LITERTLM-THIRD-PARTY-NOTICES.txt)
+com.google.code.gson:gson:2.13.2 — Apache-2.0 — https://github.com/google/gson
+com.google.errorprone:error_prone_annotations:2.41.0 — Apache-2.0 — https://github.com/google/error-prone
+org.jetbrains.kotlin:kotlin-reflect:2.2.21 — Apache-2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+Gemma 4 E2B model (not bundled; installed by the user) — Apache-2.0 — https://huggingface.co/google/gemma-4-E2B-it

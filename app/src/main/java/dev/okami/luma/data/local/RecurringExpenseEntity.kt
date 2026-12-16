@@ -1,5 +1,6 @@
 package dev.okami.luma.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -17,4 +18,6 @@ data class RecurringExpenseEntity(
     val description: String?,
     val categoryId: String?,
     val active: Boolean,
+    /** `EXPENSE` o `INCOME`; las filas anteriores a la v5 son gastos. */
+    @ColumnInfo(defaultValue = "EXPENSE") val type: String = "EXPENSE",
 )

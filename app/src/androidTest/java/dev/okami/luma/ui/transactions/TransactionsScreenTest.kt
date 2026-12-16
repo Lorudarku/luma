@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import dev.okami.luma.domain.model.Money
@@ -71,9 +72,10 @@ class TransactionsScreenTest {
 
     @Test
     /**
-     * Verifica que una fila expone edición y eliminación con la transacción correcta.
+     * Verifica que el detalle de una fila expone edición y eliminación con la transacción correcta.
      *
-     * Pasos: monta una fila ficticia, pulsa ambas acciones y compara los objetos recibidos.
+     * Pasos: monta una fila ficticia, abre su detalle para cada acción, pulsa y compara los objetos
+     * recibidos; cada acción cierra la hoja antes de delegar.
      */
     fun transactionExposesEditAndDeleteActions() {
         val callbacks = Callbacks()
@@ -84,7 +86,10 @@ class TransactionsScreenTest {
         )
 
         composeRule.onNodeWithText("Compra ficticia").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Editar").assertCountEquals(0)
+        composeRule.onNodeWithText("Compra ficticia").performClick()
         composeRule.onNodeWithText("Editar").performClick()
+        composeRule.onNodeWithText("Compra ficticia").performClick()
         composeRule.onNodeWithText("Eliminar").performClick()
 
         assertEquals(transaction, callbacks.edited)
@@ -112,13 +117,14 @@ class TransactionsScreenTest {
 
     @Test
     /**
-     * Verifica que solo un gasto ofrece la casilla mensual y delega el cambio solicitado.
+     * Verifica que el detalle de un gasto ofrece el interruptor mensual y delega el cambio solicitado.
      */
     fun expenseShowsMonthlyCheckbox() {
         val callbacks = Callbacks()
         val expense = transaction()
         setScreen(emptyState().copy(transactions = listOf(expense)), callbacks)
 
+        composeRule.onNodeWithText("Compra ficticia").performClick()
         composeRule.onNodeWithContentDescription("Gasto mensual").performClick()
 
         assertEquals(expense, callbacks.recurrenceTransaction)
@@ -138,6 +144,8 @@ class TransactionsScreenTest {
             callbacks,
         )
 
+        composeRule.onNodeWithText("Compra ficticia").performClick()
+        composeRule.onNodeWithText("Editar").assertIsDisplayed()
         composeRule.onAllNodesWithContentDescription("Gasto mensual").assertCountEquals(0)
     }
 

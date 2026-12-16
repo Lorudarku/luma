@@ -69,4 +69,20 @@ interface RecurringExpenseDao {
      */
     @Query("SELECT * FROM recurring_expenses WHERE id = :id LIMIT 1")
     suspend fun findById(id: String): RecurringExpenseEntity?
+
+    /**
+     * Elimina una regla.
+     *
+     * Entrada: identificador. Salida: filas borradas (0 si ya no existía).
+     */
+    @Query("DELETE FROM recurring_expenses WHERE id = :id")
+    suspend fun delete(id: String): Int
+
+    /**
+     * Olvida los meses ya tratados de una regla que se elimina.
+     *
+     * Entrada: identificador de la regla.
+     */
+    @Query("DELETE FROM recurring_occurrences WHERE ruleId = :ruleId")
+    suspend fun forgetOccurrences(ruleId: String)
 }

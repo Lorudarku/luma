@@ -3,6 +3,8 @@ package dev.okami.luma.ui.transactions
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.okami.luma.domain.model.Transaction
 import dev.okami.luma.domain.model.TransactionType
 import dev.okami.luma.domain.model.calculateRunningBalances
@@ -10,11 +12,12 @@ import dev.okami.luma.domain.model.calculateTransactionTotals
 import dev.okami.luma.domain.repository.CategoryRepository
 import dev.okami.luma.domain.repository.RecurringExpenseRepository
 import dev.okami.luma.domain.repository.TransactionRepository
+import dev.okami.luma.domain.validation.TransactionDateCodec
 import dev.okami.luma.domain.validation.TransactionValidationResult
 import dev.okami.luma.domain.validation.TransactionValidator
+import dev.okami.luma.ui.common.formatMinorForInput
 import java.time.Clock
 import java.time.LocalDate
-import dev.okami.luma.domain.validation.TransactionDateCodec
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -124,14 +127,15 @@ class TransactionsViewModel(
      * Cambia el tipo de movimiento manteniendo el resto del formulario.
      *
      * Entrada: [TransactionType] elegido por el usuario.
-     * Efectos: al pasar a ingreso elimina el vínculo de cuota; el repositorio conserva su mes tratado.
+     * Efectos: una cuota que cambia de tipo deja de pertenecer a su regla (que genera el tipo
+     * original); el repositorio conserva su mes tratado.
      */
     fun updateType(type: TransactionType) = updateForm {
+        val sameType = type == this.type
         copy(
             type = type,
-            repeatMonthly = repeatMonthly && type == TransactionType.EXPENSE,
-            recurringExpenseId = recurringExpenseId.takeIf { type == TransactionType.EXPENSE },
-            recurrenceDate = recurrenceDate.takeIf { type == TransactionType.EXPENSE },
+            recurringExpenseId = recurringExpenseId.takeIf { sameType },
+            recurrenceDate = recurrenceDate.takeIf { sameType },
         )
     }
 
@@ -176,13 +180,13 @@ class TransactionsViewModel(
     }
 
     /**
-     * Activa la creación de una regla mensual para un gasto nuevo.
+     * Activa la creación de una regla mensual para un gasto o ingreso nuevo.
      *
      * Entrada: valor del interruptor.
-     * Efectos: solo permite recurrencia en altas de tipo gasto.
+     * Efectos: solo permite recurrencia en altas; la regla tendrá el tipo del movimiento.
      */
     fun updateRepeatMonthly(enabled: Boolean) = updateForm {
-        copy(repeatMonthly = enabled && editingId == null && type == TransactionType.EXPENSE)
+        copy(repeatMonthly = enabled && editingId == null)
     }
 
     /**
@@ -556,10 +560,10 @@ class TransactionsViewModel(
 
     companion object {
         /**
-         * Crea una factory mínima para inyectar el repositorio desde la Activity.
+         * Crea la factory que usa la composición manual de dependencias de la sesión.
          *
-         * Entrada: contrato de repositorio de dominio.
-         * Salida: factory que acepta únicamente [TransactionsViewModel].
+         * Entradas: repositorios de movimientos, categorías y recurrencias, y si la lista es paginada.
+         * Salida: factory que solo construye [TransactionsViewModel]; rechaza otras clases.
          * Efectos: ninguno hasta que Android solicite la instancia.
          */
         fun factory(
@@ -567,25 +571,15 @@ class TransactionsViewModel(
             categoryRepository: CategoryRepository,
             recurringExpenseRepository: RecurringExpenseRepository,
             paged: Boolean = false,
-        ): ViewModelProvider.Factory =
-            object : ViewModelProvider.Factory {
-                /**
-                 * Construye el ViewModel solicitado por el ciclo de vida de Android.
-                 *
-                 * Entrada: clase que pide la instancia.
-                 * Salida: [TransactionsViewModel] con el repositorio inyectado.
-                 * Errores: rechaza clases no compatibles para evitar una instancia incorrecta.
-                 */
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    require(modelClass.isAssignableFrom(TransactionsViewModel::class.java))
-                    return TransactionsViewModel(
-                        repository = repository,
-                        categoryRepository = categoryRepository,
-                        recurringExpenseRepository = recurringExpenseRepository,
-                        paged = paged,
-                    ) as T
-                }
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                TransactionsViewModel(
+                    repository = repository,
+                    categoryRepository = categoryRepository,
+                    recurringExpenseRepository = recurringExpenseRepository,
+                    paged = paged,
+                )
             }
+        }
     }
 }

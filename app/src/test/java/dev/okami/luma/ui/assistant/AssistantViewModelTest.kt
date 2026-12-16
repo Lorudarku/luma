@@ -1,0 +1,551 @@
+package dev.okami.luma.ui.assistant
+
+import android.net.Uri
+import dev.okami.luma.MainDispatcherRule
+import dev.okami.luma.assistant.AssistantContext
+import dev.okami.luma.assistant.AssistantEngine
+import dev.okami.luma.assistant.AssistantModel
+import dev.okami.luma.assistant.AssistantProposal
+import dev.okami.luma.assistant.ModelImportResult
+import dev.okami.luma.assistant.ModelReply
+import dev.okami.luma.assistant.ToolCallRequest
+import dev.okami.luma.assistant.VOICE_SAMPLE_RATE
+import dev.okami.luma.assistant.VoiceRecorder
+import dev.okami.luma.domain.model.Category
+import dev.okami.luma.domain.model.Money
+import dev.okami.luma.domain.model.RecurringExpense
+import dev.okami.luma.domain.model.Transaction
+import dev.okami.luma.domain.model.TransactionType
+import dev.okami.luma.domain.repository.CategoryRepository
+import dev.okami.luma.domain.repository.RecurringExpenseRepository
+import dev.okami.luma.domain.repository.TransactionRepository
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+/** El asistente solo escribe lo que el usuario confirma y siempre con las reglas de Luma. */
+class AssistantViewModelTest {
+    @get:Rule val main = MainDispatcherRule()
+    private val clock = Clock.fixed(Instant.parse("2026-12-14T12:00:00Z"), ZoneOffset.UTC)
+    private val transactions = FakeTransactions()
+    private val recurring = FakeRecurring()
+    private val engine = FakeEngine()
+    private val categories = FakeCategories()
+    private var nextId = 0
+
+    /** Texto → tarjeta → confirmar guarda el lote de una vez; nada se escribe antes. */
+    @Test fun `confirmed movements are saved together`() = runTest {
+        engine.reply = calls("crear_movimientos", mapOf("fecha" to "2026-12-13", "movimientos" to listOf(
+            mapOf("tipo" to "gasto", "importe" to "30", "categoria" to "Combustible"),
+            mapOf("tipo" to "gasto", "importe" to "8"),
+        )))
+        val model = ready()
+        model.sendText("ayer 30 de gasolina y 8 de café")
+        assertTrue(model.uiState.value.proposal is AssistantProposal.CreateMovements)
+        assertTrue(transactions.items.isEmpty())
+
+        model.confirm()
+        assertEquals(listOf(3000L, 800L), transactions.items.map { it.money.amountMinor })
+        assertEquals(1, transactions.batches)
+        assertEquals("fuel", transactions.items.first().categoryId)
+        assertNull(model.uiState.value.proposal)
+        assertEquals(AssistantNote.SAVED, model.uiState.value.entries.last().note)
+    }
+
+    /** Un importe inválido bloquea todo el lote y se señala en su fila. */
+    @Test fun `invalid draft blocks the batch`() = runTest {
+        engine.reply = calls("crear_movimientos", mapOf("movimientos" to listOf(mapOf("importe" to "5"), mapOf("importe" to "0"))))
+        val model = ready()
+        model.sendText("5 y 0")
+        model.confirm()
+        assertTrue(transactions.items.isEmpty())
+        assertEquals(setOf(1), model.uiState.value.draftErrors.keys)
+        assertEquals(setOf(DraftError.AMOUNT), model.uiState.value.draftErrors[1])
+    }
+
+    /** Un importe que no se escribió llega marcado para revisar. */
+    @Test fun `invented amounts are flagged`() = runTest {
+        engine.reply = calls("crear_movimientos", mapOf("movimientos" to listOf(mapOf("importe" to "12.50"))))
+        val model = ready()
+        model.sendText("12 en el super")
+        val drafts = (model.uiState.value.proposal as AssistantProposal.CreateMovements).drafts
+        assertTrue(drafts.single().amountNeedsReview)
+    }
+
+    /** Deshacer elimina lo que se acaba de crear. */
+    @Test fun `undo removes created movements`() = runTest {
+        engine.reply = calls("crear_movimientos", mapOf("movimientos" to listOf(mapOf("importe" to "5"))))
+        val model = ready()
+        model.sendText("5 de pan")
+        model.confirm()
+        val saved = model.uiState.value.entries.last()
+        assertTrue(saved.canUndo)
+        model.undo(saved.id)
+        assertTrue(transactions.items.isEmpty())
+        assertEquals(AssistantNote.UNDONE, model.uiState.value.entries.last().note)
+    }
+
+    /** Corregir busca candidatos en Luma, cambia solo lo pedido y se puede deshacer. */
+    @Test fun `edit changes only requested fields and can be undone`() = runTest {
+        val cinema = Transaction("cine", TransactionType.EXPENSE, Money(1500, "EUR"),
+            LocalDate.of(2026, 12, 12).atStartOfDay(ZoneOffset.UTC).toInstant(), "Cine", "leisure")
+        transactions.items += cinema
+        engine.reply = calls("editar_movimiento", mapOf("buscar_texto" to "cine", "nuevo_importe" to "18"))
+        val model = ready()
+        model.sendText("el cine eran 18, no 15")
+        val proposal = model.uiState.value.proposal as AssistantProposal.EditMovement
+        assertEquals("cine", proposal.selectedId)
+
+        model.confirm()
+        val updated = transactions.items.single()
+        assertEquals(1800L, updated.money.amountMinor)
+        assertEquals("Cine", updated.description)
+        assertEquals("leisure", updated.categoryId)
+        assertEquals(cinema.occurredAt, updated.occurredAt)
+
+        model.undo(model.uiState.value.entries.last().id)
+        assertEquals(cinema, transactions.items.single())
+    }
+
+    /** Sin candidatos no hay tarjeta, solo un aviso. */
+    @Test fun `edit without candidates explains it`() = runTest {
+        engine.reply = calls("borrar_movimiento", mapOf("buscar_texto" to "cine"))
+        val model = ready()
+        model.sendText("borra el cine")
+        assertNull(model.uiState.value.proposal)
+        assertEquals(AssistantNote.NOT_FOUND, model.uiState.value.entries.last().note)
+    }
+
+    /** Borrar y deshacer devuelve el movimiento intacto. */
+    @Test fun `delete can be undone`() = runTest {
+        val coffee = Transaction("cafe", TransactionType.EXPENSE, Money(150, "EUR"), clock.instant(), "Café")
+        transactions.items += coffee
+        engine.reply = calls("borrar_movimiento", mapOf("buscar_texto" to "café"))
+        val model = ready()
+        model.sendText("borra el último café")
+        model.confirm()
+        assertTrue(transactions.items.isEmpty())
+        model.undo(model.uiState.value.entries.last().id)
+        assertEquals(listOf(coffee), transactions.items)
+    }
+
+    /** El gasto mensual empieza en la próxima fecha con ese día y nunca inventa cargos pasados. */
+    @Test fun `monthly expense starts on next matching day`() = runTest {
+        engine.reply = calls("crear_pago_mensual", mapOf("importe" to "13.99", "dia_del_mes" to 5, "nota" to "Netflix"))
+        val model = ready()
+        model.sendText("Netflix 13,99 todos los días 5")
+        model.confirm()
+        val rule = recurring.saved.single()
+        assertEquals(LocalDate.of(2027, 1, 5), rule.startDate)
+        assertEquals(1399L, rule.money.amountMinor)
+        assertEquals(5, rule.dayOfMonth)
+    }
+
+    /** El ajuste usa el saldo de Luma hasta hoy y propone solo la diferencia, en «Otros». */
+    @Test fun `balance adjustment proposes the difference`() = runTest {
+        transactions.items += Transaction("salary", TransactionType.INCOME, Money(212_700, "EUR"), clock.instant().minusSeconds(3600), "Nómina")
+        transactions.items += Transaction("future", TransactionType.EXPENSE, Money(5_000, "EUR"), clock.instant().plusSeconds(86_400 * 2), "Futuro")
+        engine.reply = calls("ajustar_saldo", mapOf("saldo_real" to "1950"))
+        val model = ready()
+        model.sendText("Luma dice 2.127 pero tengo 1.950, ajústalo")
+        val proposal = model.uiState.value.proposal as AssistantProposal.CreateMovements
+        val draft = proposal.drafts.single()
+        assertEquals(TransactionType.EXPENSE, draft.type)
+        assertEquals("177,00", draft.amountText)
+        assertEquals("default-other", draft.categoryId)
+        assertEquals(212_700L, proposal.adjustment?.currentMinor)
+        assertTrue(!draft.amountNeedsReview)
+
+        model.confirm()
+        assertEquals(17_700L, transactions.items.last().money.amountMinor)
+    }
+
+    /** Un saldo que ya cuadra no crea nada. */
+    @Test fun `matching balance needs no adjustment`() = runTest {
+        engine.reply = calls("ajustar_saldo", mapOf("saldo_real" to "0"))
+        val model = ready()
+        model.sendText("tengo 0 euros")
+        assertNull(model.uiState.value.proposal)
+        assertEquals(AssistantNote.BALANCE_MATCHES, model.uiState.value.entries.last().note)
+    }
+
+    /** Un ingreso mensual se guarda como regla de ingreso. */
+    @Test fun `monthly income is saved as income rule`() = runTest {
+        engine.reply = calls("crear_pago_mensual", mapOf("tipo" to "ingreso", "importe" to "1000", "dia_del_mes" to 1, "nota" to "Nómina"))
+        val model = ready()
+        model.sendText("genérame un ingreso mensual de 1000 euros el día 1")
+        model.confirm()
+        val rule = recurring.saved.single()
+        assertEquals(TransactionType.INCOME, rule.type)
+        assertEquals(100_000L, rule.money.amountMinor)
+        assertEquals(LocalDate.of(2027, 1, 1), rule.startDate)
+    }
+
+    /** Borrar un mensual elige la regla parecida y respeta si se borran sus movimientos. */
+    @Test fun `delete monthly removes chosen rule`() = runTest {
+        recurring.rules += RecurringExpense("netflix", Money(1399, "EUR"), 5, LocalDate.of(2026, 1, 5), "Netflix", "leisure", true)
+        recurring.rules += RecurringExpense("rent", Money(70000, "EUR"), 1, LocalDate.of(2026, 1, 1), "Alquiler", null, true)
+        engine.reply = calls("borrar_pago_mensual", mapOf("buscar_texto" to "netflix"))
+        val model = ready()
+        model.sendText("borra el mensual de netflix, lo creé por error")
+        val proposal = model.uiState.value.proposal as AssistantProposal.DeleteMonthly
+        assertEquals(listOf("netflix"), proposal.candidates.map { it.id })
+        model.updateDeleteMovements(false)
+        model.confirm()
+        assertEquals(listOf("netflix" to false), recurring.deleted)
+        assertEquals(AssistantNote.MONTHLY_DELETED, model.uiState.value.entries.last().note)
+    }
+
+    /** «Borra todos los gastos de hoy» marca exactamente esos, permite desmarcar y deshacer. */
+    @Test fun `delete all expenses of today`() = runTest {
+        val today = clock.instant()
+        transactions.items += listOf(
+            Transaction("a", TransactionType.EXPENSE, Money(500, "EUR"), today, "Pan"),
+            Transaction("b", TransactionType.EXPENSE, Money(1200, "EUR"), today.minusSeconds(3600), "Taxi"),
+            Transaction("c", TransactionType.EXPENSE, Money(300, "EUR"), today.minusSeconds(7200), null),
+            Transaction("income", TransactionType.INCOME, Money(5000, "EUR"), today, "Bizum"),
+            Transaction("yesterday", TransactionType.EXPENSE, Money(800, "EUR"), today.minusSeconds(86_400), "Café"),
+        )
+        engine.reply = calls("borrar_movimiento", mapOf("buscar_fecha" to "2026-12-14", "buscar_tipo" to "gasto", "todos" to true))
+        val model = ready()
+        model.sendText("borra todos los gastos del día de hoy")
+        val proposal = model.uiState.value.proposal as AssistantProposal.DeleteMovement
+        assertEquals(setOf("a", "b", "c"), proposal.candidates.map { it.id }.toSet())
+        assertEquals(setOf("a", "b", "c"), proposal.selectedIds)
+        model.selectCandidate("c")
+        model.confirm()
+        assertEquals(setOf("c", "income", "yesterday"), transactions.items.map { it.id }.toSet())
+        assertEquals(2, model.uiState.value.entries.last().count)
+        model.undo(model.uiState.value.entries.last().id)
+        assertEquals(5, transactions.items.size)
+    }
+
+    /** «Todos» sin ningún criterio no propone borrar el histórico. */
+    @Test fun `delete all without criteria finds nothing`() = runTest {
+        transactions.items += Transaction("a", TransactionType.EXPENSE, Money(500, "EUR"), clock.instant(), "Pan")
+        engine.reply = calls("borrar_movimiento", mapOf("todos" to true))
+        val model = ready()
+        model.sendText("borra todo")
+        assertNull(model.uiState.value.proposal)
+        assertEquals(1, transactions.items.size)
+    }
+
+    /** «5 de café, 2 de parking y 20 de gasolina» crea tres movimientos, cada uno con su categoría. */
+    @Test fun `three movements from one sentence keep their categories`() = runTest {
+        engine.reply = calls("crear_movimientos", mapOf("movimientos" to listOf(
+            mapOf("tipo" to "gasto", "importe" to "5", "categoria" to "Ocio", "nota" to "Café"),
+            mapOf("tipo" to "gasto", "importe" to "2", "categoria" to "Otros", "nota" to "Parking"),
+            mapOf("tipo" to "gasto", "importe" to "20", "categoria" to "Combustible", "nota" to "Gasolina"),
+        )))
+        val model = ready()
+        model.sendText("me he gastado 5 euros en café, 2 en un parking y 20 en gasolina")
+        val drafts = (model.uiState.value.proposal as AssistantProposal.CreateMovements).drafts
+        assertTrue(drafts.none { it.amountNeedsReview })
+        model.confirm()
+        assertEquals(listOf("leisure", "default-other", "fuel"), transactions.items.map { it.categoryId })
+        assertEquals(1, transactions.batches)
+    }
+
+    /** Si el modelo olvida `todos` en «elimina los gastos de hoy», el plural del usuario lo decide. */
+    @Test fun `plural request selects every match`() = runTest {
+        val today = clock.instant()
+        transactions.items += listOf(
+            Transaction("a", TransactionType.EXPENSE, Money(500, "EUR"), today, "Café"),
+            Transaction("b", TransactionType.EXPENSE, Money(200, "EUR"), today.minusSeconds(60), "Parking"),
+            Transaction("c", TransactionType.EXPENSE, Money(2000, "EUR"), today.minusSeconds(120), "Gasolina"),
+            Transaction("old", TransactionType.EXPENSE, Money(800, "EUR"), today.minusSeconds(86_400), "Café"),
+        )
+        engine.reply = calls("borrar_movimiento", mapOf("buscar_fecha" to "2026-12-14", "buscar_texto" to "gastos de hoy", "buscar_tipo" to "gasto"))
+        val model = ready()
+        model.sendText("elimíname todos los gastos del día 14")
+        val proposal = model.uiState.value.proposal as AssistantProposal.DeleteMovement
+        assertTrue(proposal.multiple)
+        assertEquals(setOf("a", "b", "c"), proposal.selectedIds)
+        model.confirm()
+        assertEquals(listOf("old"), transactions.items.map { it.id })
+    }
+
+    /** Dos borrados en la misma respuesta se confirman juntos en una lista. */
+    @Test fun `several delete calls become one list`() = runTest {
+        transactions.items += listOf(
+            Transaction("a", TransactionType.EXPENSE, Money(500, "EUR"), clock.instant(), "Café"),
+            Transaction("b", TransactionType.EXPENSE, Money(1200, "EUR"), clock.instant(), "Taxi"),
+        )
+        engine.reply = ModelReply.ToolCalls(listOf(
+            ToolCallRequest("borrar_movimiento", mapOf("buscar_texto" to "café")),
+            ToolCallRequest("borrar_movimiento", mapOf("buscar_texto" to "taxi")),
+        ))
+        val model = ready()
+        model.sendText("borra el café y el taxi")
+        val proposal = model.uiState.value.proposal as AssistantProposal.DeleteMovement
+        assertEquals(setOf("a", "b"), proposal.selectedIds)
+    }
+
+    /** Crear una categoría: se puede cambiar antes de guardar, se guarda al confirmar y se puede deshacer. */
+    @Test fun `new category is editable confirmed and undoable`() = runTest {
+        engine.reply = calls("crear_categoria", mapOf("nombre" to "panadería", "emoji" to "🥐"))
+        val model = ready()
+        model.sendText("créame una categoría de gasto para la panadería")
+        assertEquals(AssistantProposal.CreateCategory("Panadería", "🥐"), model.uiState.value.proposal)
+        model.updateCategory("Bollos", "🥐")
+        model.confirm()
+        assertTrue(categories.items.value.any { it.name == "Bollos" && it.emoji == "🥐" && !it.isDefault })
+        assertEquals(AssistantNote.CATEGORY_SAVED, model.uiState.value.entries.last().note)
+        model.undo(model.uiState.value.entries.last().id)
+        assertTrue(categories.items.value.none { it.name == "Bollos" })
+    }
+
+    /** Una categoría repetida se avisa al mostrarla y no se guarda. */
+    @Test fun `duplicate category is flagged and not saved`() = runTest {
+        engine.reply = calls("crear_categoria", mapOf("nombre" to "pan", "emoji" to "🍞"))
+        val model = ready()
+        model.sendText("créame una categoría solo de comprar pan")
+        assertEquals(setOf(DraftError.CATEGORY_DUPLICATE), model.uiState.value.draftErrors[0])
+        model.confirm()
+        assertEquals(1, categories.items.value.count { it.name == "Pan" })
+        assertTrue(model.uiState.value.proposal is AssistantProposal.CreateCategory)
+    }
+
+    /** Eliminar una categoría la busca en el catálogo local y la borra al confirmar. */
+    @Test fun `delete category by name`() = runTest {
+        engine.reply = calls("borrar_categoria", mapOf("nombre" to "pan"))
+        val model = ready()
+        model.sendText("elimina la categoría del pan")
+        val proposal = model.uiState.value.proposal as AssistantProposal.DeleteCategory
+        assertEquals("bread", proposal.selectedId)
+        model.confirm()
+        assertTrue(categories.items.value.none { it.id == "bread" })
+        assertEquals(AssistantNote.CATEGORY_DELETED, model.uiState.value.entries.last().note)
+    }
+
+    /** Una categoría que no existe no abre tarjeta. */
+    @Test fun `unknown category is not deleted`() = runTest {
+        engine.reply = calls("borrar_categoria", mapOf("nombre" to "viajes"))
+        val model = ready()
+        model.sendText("borra la categoría viajes")
+        assertNull(model.uiState.value.proposal)
+        assertEquals(AssistantNote.CATEGORY_NOT_FOUND, model.uiState.value.entries.last().note)
+    }
+
+    /** Una fecha rota del modelo con «todos» no borra el histórico; si el usuario dijo «ayer», se usa esa. */
+    @Test fun `broken model date never widens a bulk delete`() = runTest {
+        val yesterday = clock.instant().minusSeconds(86_400)
+        transactions.items += listOf(
+            Transaction("y", TransactionType.EXPENSE, Money(500, "EUR"), yesterday, "Café"),
+            Transaction("old", TransactionType.EXPENSE, Money(800, "EUR"), yesterday.minusSeconds(5 * 86_400), "Taxi"),
+        )
+        engine.reply = calls("borrar_movimiento", mapOf("buscar_fecha" to "20266-14", "todos" to true))
+        val model = ready()
+        model.sendText("borra todos los gastos")
+        assertNull(model.uiState.value.proposal)
+        model.sendText("elimina todos los gastos de ayer")
+        assertEquals(setOf("y"), (model.uiState.value.proposal as AssistantProposal.DeleteMovement).selectedIds)
+    }
+
+    /** Una fecha rota en un lote nuevo se sustituye por la que dijo el usuario. */
+    @Test fun `broken draft date uses the one the user said`() = runTest {
+        engine.reply = calls("crear_movimientos", mapOf("fecha" to "2026-12015", "movimientos" to listOf(mapOf("importe" to "5"))))
+        val model = ready()
+        model.sendText("ayer 5 de café")
+        assertEquals("13/12/2026", (model.uiState.value.proposal as AssistantProposal.CreateMovements).drafts.single().dateText)
+    }
+
+    /** Fecha del primer cargo: hoy si coincide, el mes siguiente si ya pasó, y meses cortos. */
+    @Test fun `first monthly date`() {
+        val today = LocalDate.of(2026, 12, 14)
+        assertEquals(today, AssistantViewModel.firstMonthlyDate(14, today))
+        assertEquals(LocalDate.of(2026, 12, 20), AssistantViewModel.firstMonthlyDate(20, today))
+        assertEquals(LocalDate.of(2027, 2, 28), AssistantViewModel.firstMonthlyDate(31, LocalDate.of(2027, 2, 1)))
+    }
+
+    /** Una pregunta del modelo se muestra y mantiene el tema abierto. */
+    @Test fun `text reply keeps the topic`() = runTest {
+        engine.reply = ModelReply.Text("¿Cuánto fue?")
+        val model = ready()
+        model.sendText("gasté en el cine")
+        assertEquals("¿Cuánto fue?", model.uiState.value.entries.last().text)
+        assertEquals(0, engine.newTopics)
+    }
+
+    /** Una nota de voz en silencio no llega al modelo. */
+    @Test fun `silent voice note is not sent`() = runTest {
+        val model = ready()
+        model.sendVoice(VoiceRecorder.wav(ByteArray(VOICE_SAMPLE_RATE * 2)), 1)
+        assertEquals(0, engine.transcriptions)
+        assertEquals(AssistantNote.NOT_HEARD, model.uiState.value.entries.last().note)
+    }
+
+    /** Descartar no escribe nada. */
+    @Test fun `discard writes nothing`() = runTest {
+        engine.reply = calls("crear_movimientos", mapOf("movimientos" to listOf(mapOf("importe" to "5"))))
+        val model = ready()
+        model.sendText("5 de pan")
+        model.discard()
+        assertTrue(transactions.items.isEmpty())
+        assertEquals(AssistantNote.DISCARDED, model.uiState.value.entries.last().note)
+    }
+
+    private fun ready(): AssistantViewModel = AssistantViewModel(
+        transactions, recurring, categories, FakeModel(engine), clock, idFactory = { "id-${nextId++}" },
+    ).also { it.open() }
+
+    private fun calls(name: String, arguments: Map<String, Any?>) = ModelReply.ToolCalls(listOf(ToolCallRequest(name, arguments)))
+
+    private class FakeEngine : AssistantEngine {
+        var reply: ModelReply = ModelReply.Text("")
+        var newTopics = 0
+        var transcriptions = 0
+
+        /** Sin carga real. */
+        override suspend fun prepare() = Unit
+
+        /** Devuelve la respuesta preparada por el test. */
+        override suspend fun send(text: String, context: AssistantContext): ModelReply = reply
+
+        /** Cuenta las transcripciones pedidas. */
+        override suspend fun transcribe(wav: ByteArray): String {
+            transcriptions++
+            return "5 de pan"
+        }
+
+        /** Cuenta los temas cerrados. */
+        override fun startNewTopic() {
+            newTopics++
+        }
+
+        /** Nada que liberar. */
+        override fun close() = Unit
+    }
+
+    private class FakeModel(private val engine: AssistantEngine) : AssistantModel {
+        /** Siempre instalado. */
+        override fun isInstalled() = true
+
+        /** Tamaño ficticio. */
+        override fun installedBytes() = 1L
+
+        /** No se usa en estos tests. */
+        override suspend fun import(uri: Uri, onProgress: (Float) -> Unit) = ModelImportResult.OK
+
+        /** No se usa en estos tests. */
+        override fun delete() = Unit
+
+        /** Devuelve el motor falso. */
+        override fun createEngine(): AssistantEngine = engine
+    }
+
+    private class FakeCategories : CategoryRepository {
+        val items = MutableStateFlow(listOf(
+            Category("fuel", "Combustible", "⛽", true), Category("leisure", "Ocio", "🎮", true),
+            Category("default-other", "Otros", "📦", true), Category("bread", "Pan", "🍞", false),
+        ))
+
+        /** Catálogo ficticio observable. */
+        override fun observeCategories(): Flow<List<Category>> = items
+
+        /** Añade al catálogo. */
+        override suspend fun add(category: Category) {
+            items.value = items.value + category
+        }
+
+        /** No se usa. */
+        override suspend fun update(category: Category) = Unit
+
+        /** Quita del catálogo. */
+        override suspend fun delete(id: String) {
+            items.value = items.value.filterNot { it.id == id }
+        }
+    }
+
+    private class FakeTransactions : TransactionRepository {
+        val items = mutableListOf<Transaction>()
+        var batches = 0
+
+        /** Expone el estado actual. */
+        override fun observeTransactions(): Flow<List<Transaction>> = MutableStateFlow(items.toList())
+
+        /** Añade uno. */
+        override suspend fun add(transaction: Transaction) {
+            items += transaction
+        }
+
+        /** Sustituye por identificador. */
+        override suspend fun update(transaction: Transaction) {
+            items.replaceAll { if (it.id == transaction.id) transaction else it }
+        }
+
+        /** Quita por identificador. */
+        override suspend fun delete(id: String) {
+            items.removeAll { it.id == id }
+        }
+
+        /** Añade un lote y lo cuenta. */
+        override suspend fun addAll(transactions: List<Transaction>) {
+            batches++
+            items += transactions
+        }
+
+        /** Filtra por intervalo y ordena del más reciente al más antiguo. */
+        override suspend fun findBetween(from: Instant, to: Instant, limit: Int): List<Transaction> =
+            items.filter { it.occurredAt in from..to }.sortedByDescending { it.occurredAt }.take(limit)
+
+        /** Borra un lote. */
+        override suspend fun deleteAll(ids: List<String>) {
+            items.removeAll { it.id in ids }
+        }
+
+        /** Ingresos menos gastos anteriores a [before]. */
+        override suspend fun balanceBefore(currency: String, before: Instant): Long =
+            items.filter { it.money.currencyCode == currency && it.occurredAt < before }
+                .sumOf { if (it.type == TransactionType.INCOME) it.money.amountMinor else -it.money.amountMinor }
+    }
+
+    private class FakeRecurring : RecurringExpenseRepository {
+        val saved = mutableListOf<RecurringExpense>()
+
+        /** Registra la regla guardada. */
+        override suspend fun saveAndGenerate(rule: RecurringExpense, throughDate: LocalDate, zoneId: ZoneId) {
+            saved += rule
+        }
+
+        /** No se usa. */
+        override fun observeRules(): Flow<List<RecurringExpense>> = flowOf(rules.toList())
+
+        /** No se usa. */
+        override suspend fun add(rule: RecurringExpense) = Unit
+
+        /** No se usa. */
+        override suspend fun update(rule: RecurringExpense) = Unit
+
+        /** No se usa. */
+        override suspend fun deactivate(id: String) = Unit
+
+        val deleted = mutableListOf<Pair<String, Boolean>>()
+        val rules = mutableListOf<RecurringExpense>()
+
+        /** Registra el borrado pedido. */
+        override suspend fun delete(id: String, deleteMovements: Boolean) {
+            deleted += id to deleteMovements
+        }
+
+        /** No se usa. */
+        override suspend fun countMovements(id: String) = 0
+
+        /** No se usa. */
+        override suspend fun generateDue(throughDate: LocalDate, zoneId: ZoneId) = Unit
+
+        /** No se usa. */
+        override suspend fun setMonthlyRecurrence(transaction: Transaction, enabled: Boolean, throughDate: LocalDate, zoneId: ZoneId) = Unit
+    }
+}

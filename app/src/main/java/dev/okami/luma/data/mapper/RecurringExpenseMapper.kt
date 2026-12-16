@@ -3,6 +3,7 @@ package dev.okami.luma.data.mapper
 import dev.okami.luma.data.local.RecurringExpenseEntity
 import dev.okami.luma.domain.model.Money
 import dev.okami.luma.domain.model.RecurringExpense
+import dev.okami.luma.domain.model.TransactionType
 import java.time.LocalDate
 
 /**
@@ -20,6 +21,7 @@ fun RecurringExpense.toEntity(): RecurringExpenseEntity = RecurringExpenseEntity
     description = description,
     categoryId = categoryId,
     active = active,
+    type = type.name,
 )
 
 /**
@@ -36,4 +38,5 @@ fun RecurringExpenseEntity.toDomain(): RecurringExpense = RecurringExpense(
     description = description,
     categoryId = categoryId,
     active = active,
+    type = TransactionType.valueOf(type),
 )

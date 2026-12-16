@@ -35,6 +35,34 @@ class RecurringExpensesViewModelTest {
         assertFalse(model.uiState.value.isFormVisible)
     }
 
+    /** Una regla nueva puede ser un ingreso; al editarla ya no cambia de tipo. */
+    @Test fun incomeRuleKeepsItsType() = runTest {
+        val repository = Rules()
+        val model = RecurringExpensesViewModel(repository, Categories(), clock) { "income" }
+        model.showAddForm(); model.updateType(TransactionType.INCOME); model.updateAmount("1000")
+        model.save(); runCurrent()
+        val saved = repository.attempts.single()
+        assertEquals(TransactionType.INCOME, saved.type)
+        model.edit(saved); model.updateType(TransactionType.EXPENSE)
+        assertEquals(TransactionType.INCOME, model.uiState.value.form.type)
+    }
+
+    /** Borrar cuenta antes los movimientos, deja elegir si se borran y no hace nada sin confirmar. */
+    @Test fun deleteAsksAndRespectsChoice() = runTest {
+        val repository = Rules()
+        val model = RecurringExpensesViewModel(repository, Categories(), clock)
+        val rule = RecurringExpense("rule", Money(1000, "EUR"), 1, LocalDate.of(2026, 8, 1), null, null, true, TransactionType.INCOME)
+        model.requestDelete(rule); runCurrent()
+        assertEquals(3, model.uiState.value.pendingDelete?.movementCount)
+        assertTrue(model.uiState.value.pendingDelete!!.deleteMovements)
+        model.dismissDelete()
+        assertTrue(repository.deleted.isEmpty())
+        model.requestDelete(rule); runCurrent()
+        model.updateDeleteMovements(false); model.confirmDelete(); runCurrent()
+        assertEquals(listOf("rule" to false), repository.deleted)
+        assertNull(model.uiState.value.pendingDelete)
+    }
+
     /** Dos envíos sin ejecutar la coroutine y un tercero mientras espera no producen llamadas duplicadas. */
     @Test fun doubleSubmissionAndEditsAreBlockedDuringSave() = runTest {
         val repository = Rules()
@@ -71,6 +99,11 @@ class RecurringExpensesViewModelTest {
         override suspend fun update(rule: RecurringExpense) { error("non atomic update") }
         /** No interviene en los escenarios de guardado. */
         override suspend fun deactivate(id: String) = Unit
+        val deleted = mutableListOf<Pair<String, Boolean>>()
+        /** Registra el borrado pedido. */
+        override suspend fun delete(id: String, deleteMovements: Boolean) { deleted += id to deleteMovements }
+        /** Tres movimientos ficticios ya creados. */
+        override suspend fun countMovements(id: String) = 3
         /** No interviene en los escenarios de guardado. */
         override suspend fun generateDue(throughDate: LocalDate, zoneId: ZoneId) = Unit
         /** No interviene en los escenarios de guardado. */

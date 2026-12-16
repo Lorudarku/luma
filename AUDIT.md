@@ -36,7 +36,7 @@ Esta revisión combina lectura de código, análisis estructural local, compilac
 2. **Dinero exacto.** Unidades mínimas en `Long`, moneda separada, parsing explícito y aritmética comprobada. Los valores flotantes de gráficas se usan para coordenadas, no para persistir importes.
 3. **Cifrado estándar.** SQLCipher para la base; clave aleatoria protegida con AES-GCM de Keystore, AAD y autenticación reciente. No se observan claves constantes ni criptografía propia.
 4. **Conservación de datos.** Migraciones explícitas, ausencia de migración destructiva automática y rechazo de recrear la clave de una base existente. Los callbacks de corrupción conservan los archivos.
-5. **Sesiones acotadas.** Bloqueo en `onStop`, invalidación de aperturas tardías, store de ViewModels por sesión, cierre de Room y protección de capturas/overlays.
+5. **Sesiones acotadas.** Bloqueo en `onStop`, invalidación de aperturas tardías, store de ViewModels por sesión, cierre de Room y ocultación de overlays (las capturas se permiten desde diciembre de 2026).
 6. **Consultas seguras frente a inyección habitual.** Texto y selecciones se parametrizan; columnas y órdenes proceden de enums. La restauración copia valores al esquema conocido, no importa instrucciones DDL del archivo.
 7. **Documentación honesta.** `SECURITY.md`, `PRIVACY.md` e `IMPLEMENTATION_STATUS.md` explican límites, pérdida de claves y validaciones pendientes.
 

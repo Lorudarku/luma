@@ -3,6 +3,12 @@ package dev.okami.luma.domain.model
 import java.time.LocalDate
 import java.time.YearMonth
 
+/**
+ * Regla mensual: un gasto o un ingreso que Luma crea cada mes el día [dayOfMonth].
+ *
+ * El nombre conserva su origen histórico (solo gastos); [type] indica qué genera y sus
+ * ocurrencias tienen siempre ese mismo tipo.
+ */
 data class RecurringExpense(
     val id: String,
     val money: Money,
@@ -11,6 +17,7 @@ data class RecurringExpense(
     val description: String?,
     val categoryId: String?,
     val active: Boolean,
+    val type: TransactionType = TransactionType.EXPENSE,
 ) {
     init {
         require(id.isNotBlank()) { "Recurring expense id must not be blank." }
@@ -55,4 +62,25 @@ fun calculateDueOccurrenceDates(
         month = month.plusMonths(1)
     }
     return dates
+}
+
+/**
+ * Calcula la próxima fecha en la que una regla activa generará un gasto.
+ *
+ * Entradas: regla mensual y fecha de hoy.
+ * Salida: primera ocurrencia estrictamente posterior a hoy y no anterior al inicio de la regla, o
+ * `null` si la regla está desactivada.
+ * Pasos: parte de mañana (o del inicio de la regla), prueba ese mes y, si ya pasó, el siguiente; los días 29–31 se
+ * ajustan al último día real de cada mes, igual que en [calculateDueOccurrenceDates].
+ */
+fun nextOccurrenceDate(rule: RecurringExpense, today: LocalDate): LocalDate? {
+    if (!rule.active) return null
+    // 1. Una regla que aún no ha empezado se mide desde su propio inicio.
+    val from = maxOf(today.plusDays(1), rule.startDate)
+    // 2. Si el día ajustado de ese mes ya pasó, el del mes siguiente siempre es posterior.
+    val month = YearMonth.from(from)
+    val candidate = month.atDay(rule.dayOfMonth.coerceAtMost(month.lengthOfMonth()))
+    if (candidate >= from) return candidate
+    val next = month.plusMonths(1)
+    return next.atDay(rule.dayOfMonth.coerceAtMost(next.lengthOfMonth()))
 }

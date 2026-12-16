@@ -1,33 +1,61 @@
 package dev.okami.luma.ui
 
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.annotation.DrawableRes
-import androidx.annotation.StringRes
+import androidx.compose.ui.unit.dp
 import dev.okami.luma.R
+import dev.okami.luma.ui.assistant.AssistantModelSettings
+import dev.okami.luma.ui.assistant.ModelDownloadGuide
+import dev.okami.luma.ui.assistant.GuideActions
+import dev.okami.luma.ui.assistant.GuideHost
+import dev.okami.luma.ui.assistant.AssistantScreen
+import dev.okami.luma.ui.assistant.AssistantViewModel
+import dev.okami.luma.ui.assistant.ModelInstallerViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okami.luma.ui.categories.CategoriesRoute
 import dev.okami.luma.ui.categories.CategoriesViewModel
+import dev.okami.luma.ui.explorer.ActiveFilterChips
+import dev.okami.luma.ui.explorer.ExplorerMovements
+import dev.okami.luma.ui.explorer.ExplorerViewModel
+import dev.okami.luma.ui.explorer.FilterSheet
+import dev.okami.luma.ui.explorer.MovementsSearchField
+import dev.okami.luma.ui.explorer.PeriodHeader
+import dev.okami.luma.ui.explorer.periodSwipe
+import dev.okami.luma.ui.home.HomeActions
+import dev.okami.luma.ui.home.HomeScreen
 import dev.okami.luma.ui.recurring.RecurringExpensesRoute
 import dev.okami.luma.ui.recurring.RecurringExpensesViewModel
-import dev.okami.luma.ui.statistics.StatisticsRoute
-import dev.okami.luma.ui.statistics.StatisticsViewModel
+import dev.okami.luma.ui.settings.CategoryManagementList
+import dev.okami.luma.ui.settings.LicensesContent
+import dev.okami.luma.ui.settings.SettingsFrame
+import dev.okami.luma.ui.settings.SettingsMenu
+import dev.okami.luma.ui.settings.SettingsPage
 import dev.okami.luma.ui.transactions.TransactionsRoute
 import dev.okami.luma.ui.transactions.TransactionsViewModel
 
@@ -36,71 +64,193 @@ private enum class AppDestination(
     @param:StringRes val contentDescriptionRes: Int,
     @param:DrawableRes val iconRes: Int,
 ) {
+    HOME(R.string.nav_home, R.string.nav_home_icon, R.drawable.ic_nav_home),
     TRANSACTIONS(R.string.nav_transactions, R.string.nav_transactions_icon, R.drawable.ic_nav_transactions),
-    RECURRING(R.string.nav_recurring, R.string.nav_recurring_icon, R.drawable.ic_nav_recurring),
-    STATISTICS(R.string.nav_statistics, R.string.nav_statistics_icon, R.drawable.ic_nav_statistics),
-    CATEGORIES(R.string.nav_categories, R.string.nav_categories_icon, R.drawable.ic_nav_categories),
 }
 
 /**
- * Organiza las cuatro superficies principales sin incorporar un framework de navegación.
+ * Organiza las dos pantallas diarias (Inicio y Movimientos), el botón Añadir y Ajustes, sin
+ * framework de navegación.
  *
- * Entradas: ViewModels retenidos por la Activity.
- * Salida: Scaffold raíz con destino restaurable y barra inferior accesible.
+ * Entradas: ViewModels retenidos por la sesión (incluido el del asistente), instalador del modelo
+ * y selector de su archivo, tema aplicado y su alternancia, y pantalla de seguridad opcional.
+ * Salida: Scaffold raíz con destino restaurable, barra inferior Inicio · Añadir · Movimientos y
+ * hoja de periodo y filtros común.
+ * Pasos: 1) seguridad, asistente y Ajustes, si están abiertos, ocupan toda la pantalla; 2) cada destino recibe
+ * el periodo compartido y la apertura de filtros; 3) la hoja de filtros se compone una sola vez.
  */
 @Composable
 fun LumaApp(
     transactionsViewModel: TransactionsViewModel,
     recurringExpensesViewModel: RecurringExpensesViewModel,
-    explorer: dev.okami.luma.ui.explorer.ExplorerViewModel,
+    explorer: ExplorerViewModel,
     categoriesViewModel: CategoriesViewModel,
+    assistantViewModel: AssistantViewModel,
+    modelInstaller: ModelInstallerViewModel,
+    onPickModel: () -> Unit,
+    darkTheme: Boolean = false,
+    onToggleTheme: () -> Unit = {},
     securityContent: (@Composable (() -> Unit) -> Unit)? = null,
     showSecurityInitially: Boolean = false,
 ) {
-    var security by androidx.compose.runtime.remember { mutableStateOf(showSecurityInitially) }
-    androidx.activity.compose.BackHandler(security) { security = false }
+    // 1. Seguridad y copias, y Ajustes, se muestran a pantalla completa, con atrás para volver.
+    var security by remember { mutableStateOf(showSecurityInitially) }
+    var settingsName by rememberSaveable { mutableStateOf<String?>(null) }
+    val settings = settingsName?.let(SettingsPage::valueOf)
+    BackHandler(security) { security = false }
     if (security && securityContent != null) {
         securityContent { security = false }
         return
     }
+    var showAssistant by rememberSaveable { mutableStateOf(false) }
+    // La guía de descarga se abre sola la primera vez, mientras no haya ningún modelo.
+    val install by modelInstaller.state.collectAsStateWithLifecycle()
+    val guideActions = { onClose: () -> Unit ->
+        GuideActions(modelInstaller::download, modelInstaller::cancelDownloads, onPickModel, onClose = {
+            modelInstaller.closeGuide()
+            onClose()
+        }, onProbeInternet = modelInstaller::probeInternet)
+    }
+    if (modelInstaller.guideOpen) {
+        BackHandler(onBack = modelInstaller::closeGuide)
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding()) {
+            ModelDownloadGuide(install, modelInstaller.guideStep, { modelInstaller.guideStep = it }, guideActions {}, Modifier.weight(1f))
+        }
+        return
+    }
+    if (showAssistant) {
+        AssistantScreen(assistantViewModel, install, GuideHost(modelInstaller.guideStep, { modelInstaller.guideStep = it },
+            guideActions { showAssistant = false })) { showAssistant = false }
+        return
+    }
+    if (settings != null) {
+        SettingsHost(settings, { settingsName = it?.name }, recurringExpensesViewModel, categoriesViewModel,
+            AssistantSettingsDeps(assistantViewModel, modelInstaller, modelInstaller::openGuide),
+            darkTheme, onToggleTheme, securityContent?.let { { security = true } })
+        return
+    }
     var destinationName by rememberSaveable {
-        mutableStateOf(AppDestination.TRANSACTIONS.name)
+        mutableStateOf(AppDestination.HOME.name)
     }
     val destination = AppDestination.valueOf(destinationName)
+    val navigate = { target: AppDestination -> destinationName = target.name }
+    // Los borradores de filtros no se guardan en SavedState: solo si la hoja está abierta.
+    var showFilters by remember { mutableStateOf(false) }
+    val openFilters = { showFilters = true }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                AppDestination.entries.forEach { item ->
-                    NavigationBarItem(
-                        selected = item == destination,
-                        onClick = { destinationName = item.name },
-                        icon = {
-                            Icon(
-                                painter = painterResource(item.iconRes),
-                                contentDescription = stringResource(item.contentDescriptionRes),
-                            )
-                        },
-                        label = { Text(stringResource(item.labelRes)) },
-                    )
-                }
+                NavItem(AppDestination.HOME, destination, navigate)
+                // Añadir es una acción, no un destino: abre el formulario sobre la pantalla actual.
+                NavigationBarItem(
+                    selected = false,
+                    onClick = transactionsViewModel::showAddForm,
+                    icon = {
+                        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary) {
+                            Icon(painterResource(R.drawable.ic_add), contentDescription = null,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+                        }
+                    },
+                    label = { Text(stringResource(R.string.nav_add)) },
+                )
+                NavItem(AppDestination.TRANSACTIONS, destination, navigate)
             }
         },
     ) { padding ->
-        // Una única rama visible conserva ownership claro y evita navegación en composables hoja.
-        val modifier = Modifier.padding(padding)
+        // 2. Una única rama visible conserva ownership claro y evita navegación en composables hoja.
+        // consumeWindowInsets evita que los Scaffold de cada pantalla vuelvan a sumar la barra de
+        // navegación del sistema que la NavigationBar inferior ya ocupa.
+        val modifier = Modifier.padding(padding).consumeWindowInsets(padding)
         Column(modifier.fillMaxSize().statusBarsPadding()) {
-            if (securityContent != null) androidx.compose.material3.TextButton(onClick = { security = true }) {
-                Text(stringResource(R.string.explore_security))
-            }
-            if (destination != AppDestination.RECURRING) dev.okami.luma.ui.explorer.FilterBar(explorer)
             when (destination) {
-                AppDestination.TRANSACTIONS -> TransactionsRoute(transactionsViewModel, Modifier.weight(1f), explorer)
-                AppDestination.RECURRING -> RecurringExpensesRoute(recurringExpensesViewModel, Modifier.weight(1f))
-                AppDestination.STATISTICS -> dev.okami.luma.ui.explorer.ExplorerStatistics(explorer,
-                    onDrillDown = { destinationName = AppDestination.TRANSACTIONS.name }, Modifier.weight(1f))
-                AppDestination.CATEGORIES -> CategoriesRoute(categoriesViewModel, Modifier.weight(1f), explorer, transactionsViewModel)
+                AppDestination.HOME -> {
+                    HomeScreen(
+                        explorer, recurringExpensesViewModel,
+                        HomeActions(
+                            onOpenSettings = { settingsName = SettingsPage.MENU.name },
+                            onOpenFilters = openFilters,
+                            onOpenTransactions = { navigate(AppDestination.TRANSACTIONS) },
+                            onManageRecurring = { settingsName = SettingsPage.RECURRING.name },
+                            onOpenAssistant = { showAssistant = true },
+                        ),
+                        Modifier.weight(1f).periodSwipe(explorer),
+                    )
+                    TransactionsRoute(transactionsViewModel, dialogsOnly = true)
+                }
+                AppDestination.TRANSACTIONS -> TransactionsRoute(
+                    transactionsViewModel,
+                    Modifier.weight(1f).periodSwipe(explorer),
+                    headerContent = {
+                        PeriodHeader(explorer, openFilters)
+                        MovementsSearchField(explorer)
+                        ActiveFilterChips(explorer, showText = false)
+                    },
+                    listContent = { ExplorerMovements(explorer, transactionsViewModel) },
+                    showAddButton = false,
+                )
+            }
+        }
+    }
+    // 3. Una sola hoja de filtros para todas las pantallas que comparten selección.
+    if (showFilters) FilterSheet(explorer) { showFilters = false }
+}
+
+/**
+ * Elemento de la barra inferior para un destino.
+ *
+ * Entradas: destino, destino visible y acción de navegación.
+ */
+@Composable
+private fun RowScope.NavItem(item: AppDestination, current: AppDestination, navigate: (AppDestination) -> Unit) {
+    NavigationBarItem(
+        selected = item == current,
+        onClick = { navigate(item) },
+        icon = { Icon(painterResource(item.iconRes), contentDescription = stringResource(item.contentDescriptionRes)) },
+        label = { Text(stringResource(item.labelRes)) },
+    )
+}
+
+/** Lo que necesita la página de Ajustes del asistente. */
+private class AssistantSettingsDeps(
+    val viewModel: AssistantViewModel,
+    val installer: ModelInstallerViewModel,
+    val onOpenGuide: () -> Unit,
+)
+
+/**
+ * Ajustes a pantalla completa: el menú y sus páginas de gestión.
+ *
+ * Entradas: página visible, cambio de página (`null` cierra Ajustes), ViewModels de mensualidades,
+ * categorías y asistente, tema y su alternancia, y apertura opcional de seguridad.
+ * Pasos: 1) atrás sube un nivel; 2) cada página lleva su barra con «volver».
+ */
+@Composable
+private fun SettingsHost(page: SettingsPage, onPage: (SettingsPage?) -> Unit, recurring: RecurringExpensesViewModel,
+    categories: CategoriesViewModel, assistant: AssistantSettingsDeps, darkTheme: Boolean, onToggleTheme: () -> Unit,
+    onOpenSecurity: (() -> Unit)?) {
+    // 1. Desde una página se vuelve al menú; desde el menú se cierra.
+    val back = { onPage(if (page == SettingsPage.MENU) null else SettingsPage.MENU) }
+    BackHandler(onBack = back)
+    // 2. Barras de sistema respetadas como en el resto de la app.
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding()) {
+        when (page) {
+            SettingsPage.MENU -> SettingsFrame(stringResource(R.string.settings_title), back) {
+                SettingsMenu(darkTheme, onToggleTheme, onPage, onOpenSecurity)
+            }
+            SettingsPage.RECURRING -> SettingsFrame(stringResource(R.string.recurring_title), back) {
+                RecurringExpensesRoute(recurring, Modifier.fillMaxSize())
+            }
+            SettingsPage.CATEGORIES -> SettingsFrame(stringResource(R.string.categories_title), back) {
+                CategoriesRoute(categories, Modifier.fillMaxSize()) { state, actions -> CategoryManagementList(state, actions) }
+            }
+            SettingsPage.ASSISTANT -> SettingsFrame(stringResource(R.string.settings_assistant), back) {
+                AssistantModelSettings(assistant.viewModel, assistant.installer, assistant.onOpenGuide)
+            }
+            SettingsPage.LICENSES -> SettingsFrame(stringResource(R.string.settings_licenses), back) {
+                LicensesContent()
             }
         }
     }

@@ -1,6 +1,6 @@
 # Inventario de dependencias resueltas de release
 
-Snapshot del 8 de octubre de 2026: `releaseRuntimeClasspath`. Incluye plataformas y constraints, además de bibliotecas; no incluye plugins de build ni tests. Mantenerlo sincronizado al cambiar dependencias.
+Snapshot del 8 de octubre de 2026: `releaseRuntimeClasspath`. Incluye plataformas y constraints, además de bibliotecas; no incluye plugins de build ni tests. Mantenerlo sincronizado al cambiar dependencias. Actualizado el 14 de diciembre de 2026 con el asistente local: LiteRT-LM 0.16.1 añade Gson, Error Prone annotations y kotlin-reflect, y eleva `kotlin-stdlib` de 2.2.20 a 2.2.21 en runtime (parche; el compilador Kotlin sigue en 2.2.10). LiteRT-LM incluye bibliotecas nativas cuyos avisos están en `LITERTLM-THIRD-PARTY-NOTICES.txt`.
 
 Las licencias se han leído de los POM publicados. AndroidX, Kotlin, Coroutines, annotations y Guava utilizan Apache-2.0. SQLCipher utiliza BSD-3-Clause; su proveedor nativo LibTomCrypt ofrece dominio público (opción elegida). Los avisos completos están en los assets y los avisos originales META-INF de los artefactos se conservan en el AAB.
 
@@ -129,10 +129,14 @@ Las licencias se han leído de los POM publicados. AndroidX, Kotlin, Coroutines,
 | `androidx.window:window:1.5.0` | Apache-2.0 | [Licencia](http://www.apache.org/licenses/LICENSE-2.0.txt) |
 | `androidx.window:window-core:1.5.0` | Apache-2.0 | [Licencia](http://www.apache.org/licenses/LICENSE-2.0.txt) |
 | `androidx.window:window-core-android:1.5.0` | Apache-2.0 | [Licencia](http://www.apache.org/licenses/LICENSE-2.0.txt) |
+| `com.google.ai.edge.litertlm:litertlm-android:0.16.1` | Apache-2.0 | [Licencia](https://github.com/google-ai-edge/LiteRT-LM/blob/main/LICENSE) |
+| `com.google.code.gson:gson:2.13.2` | Apache-2.0 | [Licencia](https://www.apache.org/licenses/LICENSE-2.0.txt) |
+| `com.google.errorprone:error_prone_annotations:2.41.0` | Apache-2.0 | [Licencia](https://www.apache.org/licenses/LICENSE-2.0.txt) |
 | `com.google.guava:listenablefuture:1.0` | Apache-2.0 | [Licencia](https://github.com/google/guava/blob/master/COPYING) |
 | `net.zetetic:sqlcipher-android:4.18.0` | BSD-3-Clause | [Licencia](https://github.com/sqlcipher/sqlcipher-android/blob/v4.18.0/LICENSE) |
 | `org.jetbrains:annotations:23.0.0` | Apache-2.0 | [Licencia](https://www.apache.org/licenses/LICENSE-2.0.txt) |
-| `org.jetbrains.kotlin:kotlin-stdlib:2.2.20` | Apache-2.0 | [Licencia](http://www.apache.org/licenses/LICENSE-2.0.txt) |
+| `org.jetbrains.kotlin:kotlin-reflect:2.2.21` | Apache-2.0 | [Licencia](http://www.apache.org/licenses/LICENSE-2.0.txt) |
+| `org.jetbrains.kotlin:kotlin-stdlib:2.2.21` | Apache-2.0 | [Licencia](http://www.apache.org/licenses/LICENSE-2.0.txt) |
 | `org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0` | Apache-2.0 | [Licencia](https://www.apache.org/licenses/LICENSE-2.0.txt) |
 | `org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.11.0` | Apache-2.0 | [Licencia](https://www.apache.org/licenses/LICENSE-2.0.txt) |
 | `org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0` | Apache-2.0 | [Licencia](https://www.apache.org/licenses/LICENSE-2.0.txt) |

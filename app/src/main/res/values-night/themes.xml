@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- Evita un destello blanco al abrir la app con el sistema en modo oscuro. -->
+    <style name="Theme.Luma" parent="android:Theme.Material.NoActionBar" />
+</resources>
