@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
@@ -206,13 +207,17 @@ private fun EmptyChat(onSend: (String) -> Unit, enabled: Boolean) {
  * Burbuja de una entrada: el usuario a la derecha, el asistente a la izquierda.
  *
  * Entradas: entrada y acción de deshacer.
+ * Pasos: 1) elige el texto (transcripción, aviso de voz, texto o frase fija); 2) lo muestra dentro de
+ * un [SelectionContainer] para poder seleccionarlo y copiarlo con una pulsación larga; el icono de voz
+ * y el botón de deshacer quedan fuera para que no se copien.
  */
 @Composable
 private fun ChatBubble(entry: ChatEntry, onUndo: (Long) -> Unit) {
     val mine = entry.role == ChatRole.USER
+    // 1. Una nota de voz muestra lo que se ha oído en cuanto está transcrita.
+    val transcribedVoice = entry.voiceSeconds != null && entry.text != null
     val text = when {
-        // Una nota de voz muestra lo que se ha oído en cuanto está transcrita.
-        entry.voiceSeconds != null && entry.text != null -> "🎤 " + entry.text
+        transcribedVoice -> entry.text
         entry.voiceSeconds != null -> stringResource(R.string.assistant_voice_message, entry.voiceSeconds)
         entry.text != null -> entry.text
         else -> noteText(entry)
@@ -225,7 +230,11 @@ private fun ChatBubble(entry: ChatEntry, onUndo: (Long) -> Unit) {
             modifier = Modifier.widthIn(max = 320.dp),
         ) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                Text(text, style = MaterialTheme.typography.bodyLarge)
+                // 2. Solo el mensaje es seleccionable, para reenviarlo tal cual al modelo.
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (transcribedVoice) Text("🎤", style = MaterialTheme.typography.bodyLarge)
+                    SelectionContainer { Text(text, style = MaterialTheme.typography.bodyLarge) }
+                }
                 if (entry.canUndo) TextButton(onClick = { onUndo(entry.id) }, contentPadding = PaddingValues(0.dp)) {
                     Text(stringResource(R.string.assistant_undo))
                 }
