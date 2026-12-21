@@ -20,6 +20,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,7 +74,8 @@ private enum class AppDestination(
  * framework de navegación.
  *
  * Entradas: ViewModels retenidos por la sesión (incluido el del asistente), instalador del modelo
- * y selector de su archivo, tema aplicado y su alternancia, y pantalla de seguridad opcional.
+ * y selector de su archivo, tema aplicado y su alternancia, página de exportación (que se abre sola al
+ * volver de elegir el archivo) y pantalla de seguridad opcional.
  * Salida: Scaffold raíz con destino restaurable, barra inferior Inicio · Añadir · Movimientos y
  * hoja de periodo y filtros común.
  * Pasos: 1) seguridad, guía, asistente y Ajustes, si están abiertos, ocupan toda la pantalla con su
@@ -90,6 +92,8 @@ fun LumaApp(
     assistantViewModel: AssistantViewModel,
     modelInstaller: ModelInstallerViewModel,
     onPickModel: () -> Unit,
+    exportContent: @Composable () -> Unit,
+    showExport: Boolean,
     darkTheme: Boolean = false,
     onToggleTheme: () -> Unit = {},
     securityContent: (@Composable (() -> Unit) -> Unit)? = null,
@@ -99,6 +103,8 @@ fun LumaApp(
     var security by remember { mutableStateOf(showSecurityInitially) }
     var settingsName by rememberSaveable { mutableStateOf<String?>(null) }
     val settings = settingsName?.let(SettingsPage::valueOf)
+    // El selector de archivos bloquea Luma: al desbloquear se vuelve a la exportación pendiente.
+    LaunchedEffect(showExport) { if (showExport) settingsName = SettingsPage.EXPORT.name }
     // La pestaña se guarda antes de las pantallas completas para volver a la misma al cerrarlas.
     var destinationName by rememberSaveable { mutableStateOf(AppDestination.HOME.name) }
     BackHandler(security) { security = false }
@@ -132,7 +138,7 @@ fun LumaApp(
     if (settings != null) {
         SettingsHost(settings, { settingsName = it?.name }, recurringExpensesViewModel, categoriesViewModel,
             AssistantSettingsDeps(assistantViewModel, modelInstaller, modelInstaller::openGuide),
-            darkTheme, onToggleTheme, securityContent?.let { { security = true } })
+            darkTheme, onToggleTheme, securityContent?.let { { security = true } }, exportContent)
         return
     }
     val destination = AppDestination.valueOf(destinationName)
@@ -228,13 +234,13 @@ private class AssistantSettingsDeps(
  * Ajustes a pantalla completa: el menú y sus páginas de gestión.
  *
  * Entradas: página visible, cambio de página (`null` cierra Ajustes), ViewModels de mensualidades,
- * categorías y asistente, tema y su alternancia, y apertura opcional de seguridad.
+ * categorías y asistente, tema y su alternancia, apertura opcional de seguridad y página de exportación.
  * Pasos: 1) atrás sube un nivel; 2) cada página lleva su barra con «volver».
  */
 @Composable
 private fun SettingsHost(page: SettingsPage, onPage: (SettingsPage?) -> Unit, recurring: RecurringExpensesViewModel,
     categories: CategoriesViewModel, assistant: AssistantSettingsDeps, darkTheme: Boolean, onToggleTheme: () -> Unit,
-    onOpenSecurity: (() -> Unit)?) {
+    onOpenSecurity: (() -> Unit)?, exportContent: @Composable () -> Unit) {
     // 1. Desde una página se vuelve al menú; desde el menú se cierra.
     val back = { onPage(if (page == SettingsPage.MENU) null else SettingsPage.MENU) }
     BackHandler(onBack = back)
@@ -254,6 +260,7 @@ private fun SettingsHost(page: SettingsPage, onPage: (SettingsPage?) -> Unit, re
                 AssistantModelSettings(assistant.viewModel, assistant.installer, assistant.onOpenGuide)
             }
             SettingsPage.REMINDER -> SettingsFrame(stringResource(R.string.reminder_title), back) { ReminderScreen() }
+            SettingsPage.EXPORT -> SettingsFrame(stringResource(R.string.export_title), back) { exportContent() }
             SettingsPage.LICENSES -> SettingsFrame(stringResource(R.string.settings_licenses), back) {
                 LicensesContent()
             }

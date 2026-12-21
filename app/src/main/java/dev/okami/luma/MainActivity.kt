@@ -26,6 +26,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import dev.okami.luma.data.CsvExportRepository
 import dev.okami.luma.demo.DemoData
 import dev.okami.luma.reminder.DailyReminder
 import dev.okami.luma.security.EncryptedBackupRepository
@@ -39,6 +40,8 @@ import dev.okami.luma.ui.assistant.ModelInstallerViewModel
 import dev.okami.luma.ui.categories.CategoriesViewModel
 import dev.okami.luma.ui.common.ExitConfirmation
 import dev.okami.luma.ui.explorer.ExplorerViewModel
+import dev.okami.luma.ui.export.ExportScreen
+import dev.okami.luma.ui.export.ExportViewModel
 import dev.okami.luma.ui.recurring.RecurringExpensesViewModel
 import dev.okami.luma.ui.security.LockedScreen
 import dev.okami.luma.ui.security.SecurityScreen
@@ -46,6 +49,7 @@ import dev.okami.luma.ui.security.SecurityViewModel
 import dev.okami.luma.ui.theme.LumaTheme
 import dev.okami.luma.ui.theme.ThemePreferenceStore
 import dev.okami.luma.ui.transactions.TransactionsViewModel
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -64,6 +68,10 @@ class MainActivity : FragmentActivity() {
     private val themePreference by lazy { ThemePreferenceStore(applicationContext) }
     private val exportDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) vault.document = uri to true
+    }
+    // El CSV lleva los datos sin cifrar: la pantalla avisa y pide confirmación antes de abrir el selector.
+    private val exportCsv = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) vault.csvDocument = uri
     }
     private val importDocument = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vault.document = uri to false
@@ -156,6 +164,10 @@ class MainActivity : FragmentActivity() {
             EncryptedBackupRepository(applicationContext, session.database),
         ))[SecurityViewModel::class.java]
 
+        val export = ViewModelProvider(session, ExportViewModel.factory(
+            CsvExportRepository(applicationContext, session.database),
+        ))[ExportViewModel::class.java]
+
         // La demo siembra datos ficticios en una bóveda vacía; fuera de ella no hace nada.
         androidx.compose.runtime.LaunchedEffect(session) { DemoData.seedIfEmpty(container) }
         if (vault.recovering) {
@@ -171,6 +183,11 @@ class MainActivity : FragmentActivity() {
             // 3. Exportar, importar y borrar pasan siempre por la pantalla de seguridad.
             LumaApp(transactions, recurring, explorer, categories, assistant, modelInstaller,
                 onPickModel = { pickModel.launch(arrayOf("application/octet-stream", "*/*")) },
+                exportContent = {
+                    ExportScreen(export, vault.csvDocument, onConsumed = { vault.csvDocument = null },
+                        onChooseFile = { exportCsv.launch("luma-${LocalDate.now()}.csv") })
+                },
+                showExport = vault.csvDocument != null,
                 darkTheme = darkTheme, onToggleTheme = onToggleTheme,
                 securityContent = { onBack ->
                     SecurityScreen(

@@ -20,7 +20,7 @@
     <string name="security_erase">Borrar todos los datos</string>
     <string name="security_erase_warning">Se eliminarán los datos locales y las claves. Esta acción es irreversible sin una copia cifrada. Las copias externas no se borrarán.</string>
     <string name="security_privacy_title">Privacidad</string>
-    <string name="security_privacy">Luma procesa tus finanzas en este dispositivo. No incluye cuentas, publicidad ni analítica. Solo se conecta a internet para descargar el modelo del asistente y nunca envía tus datos. Los archivos solo salen cuando eliges una copia cifrada. Elimina tus datos desde esta pantalla. La autenticación la gestiona Android: Luma no recibe tus datos biométricos ni el PIN del teléfono.</string>
+    <string name="security_privacy">Luma procesa tus finanzas en este dispositivo. No incluye cuentas, publicidad ni analítica. Solo se conecta a internet para descargar el modelo del asistente y nunca envía tus datos. Los archivos solo salen cuando tú los creas: una copia cifrada o un CSV sin cifrar. Elimina tus datos desde esta pantalla. La autenticación la gestiona Android: Luma no recibe tus datos biométricos ni el PIN del teléfono.</string>
     <string name="explore_clear">Limpiar</string>
     <string name="explore_all">Todo el histórico</string>
     <string name="explore_week">Semana</string>
@@ -440,4 +440,17 @@
     <string name="reminder_privacy">El aviso no muestra ningún dato tuyo y funciona sin internet. Puede llegar hasta diez minutos tarde o, si el móvil lleva rato sin usarse, al cogerlo.</string>
     <string name="reminder_notification_title">¿Has apuntado lo de hoy?</string>
     <string name="reminder_notification_body">Toca para abrir Luma y añadir lo que falte.</string>
+    <string name="settings_export_hint">Tus movimientos en una hoja de cálculo</string>
+    <string name="export_title">Exportar a CSV</string>
+    <string name="export_description">Crea un archivo con todos tus movimientos para abrirlo en Excel, LibreOffice o Google Sheets.</string>
+    <string name="export_columns">Lleva fecha, tipo, importe, moneda, categoría, nota y si es mensual. Los gastos van en negativo. No sirve para restaurar Luma: para eso crea una copia cifrada.</string>
+    <string name="export_action">Exportar movimientos</string>
+    <string name="export_warning_title">El archivo no va cifrado</string>
+    <string name="export_warning_body">Cualquiera que lo abra podrá leer tus movimientos. Guárdalo en un sitio de confianza y bórralo cuando no lo necesites. Si eliges una carpeta en la nube, se subirá a ese servicio.</string>
+    <string name="export_choose_file">Elegir dónde guardarlo</string>
+    <plurals name="export_done">
+        <item quantity="one">Listo: %1$d movimiento exportado.</item>
+        <item quantity="other">Listo: %1$d movimientos exportados.</item>
+    </plurals>
+    <string name="export_failed">No se ha podido crear el archivo. Prueba con otra carpeta o comprueba el espacio libre.</string>
 </resources>

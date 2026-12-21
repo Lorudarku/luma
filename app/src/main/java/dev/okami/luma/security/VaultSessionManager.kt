@@ -57,6 +57,9 @@ class VaultSessionManager @JvmOverloads constructor(
     private var maintenance = false
     var document by androidx.compose.runtime.mutableStateOf<Pair<android.net.Uri, Boolean>?>(null)
 
+    /** Destino CSV ya elegido y confirmado, a la espera de desbloquear para escribirlo. */
+    var csvDocument by androidx.compose.runtime.mutableStateOf<android.net.Uri?>(null)
+
     /**
      * Abre tras autenticación del sistema y publica solo una sesión vigente.
      * Efectos: accede a clave/base en IO; distingue la etapa del fallo sin exponer excepciones ni secretos.
@@ -200,6 +203,7 @@ class VaultSessionManager @JvmOverloads constructor(
                 keyManager = DatabaseKeyManager(getApplication())
                 recovering = false
                 document = null
+                csvDocument = null
                 mutableStatus.value = VaultStatus.LOCKED
             } catch (error: CancellationException) { throw error }
             catch (_: Exception) { mutableStatus.value = VaultStatus.ERROR }

@@ -26,7 +26,7 @@ import dev.okami.luma.ui.common.LumaCard
 import dev.okami.luma.ui.reminder.reminderSummary
 
 /** Páginas de Ajustes: el menú y las pantallas que cuelgan de él. */
-enum class SettingsPage { MENU, RECURRING, CATEGORIES, ASSISTANT, REMINDER, LICENSES }
+enum class SettingsPage { MENU, RECURRING, CATEGORIES, ASSISTANT, REMINDER, EXPORT, LICENSES }
 
 /**
  * Pantalla de una página de Ajustes con su barra superior y botón para volver.
@@ -55,7 +55,7 @@ fun SettingsFrame(title: String, onBack: () -> Unit, modifier: Modifier = Modifi
  *
  * Entradas: tema aplicado y su alternancia, apertura de cada página y de seguridad (opcional).
  * Salida: tarjeta con gastos mensuales, categorías, asistente, recordatorio, tema oscuro, seguridad y
- * copias (si existe) y licencias.
+ * copias (si existe), exportación a CSV y licencias.
  */
 @Composable
 fun SettingsMenu(darkTheme: Boolean, onToggleTheme: () -> Unit, onOpen: (SettingsPage) -> Unit, onOpenSecurity: (() -> Unit)?) {
@@ -85,6 +85,10 @@ fun SettingsMenu(darkTheme: Boolean, onToggleTheme: () -> Unit, onOpen: (Setting
             supportingContent = { Text(stringResource(R.string.settings_security_hint)) },
             leadingContent = { Icon(painterResource(R.drawable.ic_lock), contentDescription = null) },
             colors = colors, modifier = Modifier.clickableRow(onOpenSecurity))
+        ListItem(headlineContent = { Text(stringResource(R.string.export_title)) },
+            supportingContent = { Text(stringResource(R.string.settings_export_hint)) },
+            leadingContent = { Icon(painterResource(R.drawable.ic_arrow_up), contentDescription = null) },
+            colors = colors, modifier = Modifier.clickableRow { onOpen(SettingsPage.EXPORT) })
         ListItem(headlineContent = { Text(stringResource(R.string.settings_licenses)) },
             supportingContent = { Text(stringResource(R.string.settings_licenses_hint)) },
             colors = colors, modifier = Modifier.clickableRow { onOpen(SettingsPage.LICENSES) })
