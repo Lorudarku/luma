@@ -28,6 +28,7 @@ enum class EvalFeature(val label: String) {
     DELETE_CATEGORY("Borrar categoría"),
     ADJUST_BALANCE("Ajustar saldo"),
     QUESTION("Pedir datos"),
+    ASK("Consultar"),
 }
 
 /**
@@ -137,6 +138,8 @@ private fun requestFields(request: ParsedRequest, names: Map<String, String>): M
     )
     is ParsedRequest.AdjustBalance -> compact("saldo_real" to (if (request.negative) "-" else "") + canonicalAmount(request.targetText))
     is ParsedRequest.DeleteCategory -> compact("nombre" to request.name)
+    // «cine» puede llegar como categoría o como texto: Luma prueba ambos, así que valen lo mismo.
+    is ParsedRequest.Ask -> compact("dato" to request.metric?.wireName, "buscar_texto" to (request.category ?: request.text))
     ParsedRequest.Unusable -> emptyMap()
 }
 

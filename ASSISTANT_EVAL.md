@@ -7,9 +7,9 @@ comparar modelos (Gemma 4 E2B, LFM y otros) con las mismas frases y en el mismo 
 
 - `app/src/assistantEval/java/.../assistant/eval/`: código compartido por los tests JVM y los
   instrumentados. Nunca entra en la app.
-  - `EvalCases.kt`: 43 frases en español con la llamada a herramienta que daría un modelo perfecto.
+  - `EvalCases.kt`: 53 frases en español con la llamada a herramienta que daría un modelo perfecto.
     Cubre gastos, ingresos, varios movimientos, fechas relativas, mensuales, borrar mensuales,
-    editar, borrar uno, borrar varios, crear y borrar categorías, ajustar saldo y pedir datos que
+    editar, borrar uno, borrar varios, crear y borrar categorías, ajustar saldo, preguntar por lo guardado y pedir datos que
     faltan. La fecha es fija (lunes 14/12/2026) y el catálogo es el predeterminado.
   - `EvalScoring.kt`: puntuación. Respuesta y referencia pasan por el mismo `ToolCallParser` que
     usa la app, así que se compara lo que Luma entendería, no el JSON literal.

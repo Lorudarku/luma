@@ -2,6 +2,7 @@ package dev.okami.luma.assistant.eval
 
 import dev.okami.luma.assistant.AssistantToolNames
 import dev.okami.luma.assistant.ModelReply
+import dev.okami.luma.assistant.QuestionMetric
 import dev.okami.luma.assistant.ToolCallRequest
 import dev.okami.luma.domain.model.Category
 import java.time.LocalDate
@@ -46,6 +47,10 @@ private fun call(name: String, vararg arguments: Pair<String, Any?>) =
 /** Referencia de `crear_movimientos` con fecha común. */
 private fun movements(fecha: String, vararg items: Map<String, Any?>) =
     call(AssistantToolNames.CREATE_MOVEMENTS, "fecha" to fecha, "movimientos" to items.toList())
+
+/** Referencia de una consulta; [text] es la categoría o las palabras que acotan. */
+private fun ask(metric: QuestionMetric, text: String? = null) =
+    call(AssistantToolNames.ASK, "dato" to metric.wireName, "buscar_texto" to text)
 
 /** Respuesta correcta cuando falta información: preguntar sin llamar a herramientas. */
 private val ASK = ModelReply.Text("¿Cuánto fue?")
@@ -162,6 +167,19 @@ val ASSISTANT_EVAL_CASES: List<EvalCase> = listOf(
         call(AssistantToolNames.ADJUST_BALANCE, "saldo_real" to "80")),
     EvalCase("saldo-03", EvalFeature.ADJUST_BALANCE, "Estoy en números rojos, tengo -45,20. Ajusta el saldo",
         call(AssistantToolNames.ADJUST_BALANCE, "saldo_real" to "-45.20")),
+    // Preguntas sobre lo guardado: el modelo solo dice qué dato y con qué palabras.
+    EvalCase("consulta-01", EvalFeature.ASK, "¿Cuánto he gastado este mes?", ask(QuestionMetric.SPENT)),
+    EvalCase("consulta-02", EvalFeature.ASK, "¿Cuánto gasté en comer fuera en noviembre?", ask(QuestionMetric.SPENT, "Comer fuera")),
+    EvalCase("consulta-03", EvalFeature.ASK, "¿Cuánto llevo gastado en café esta semana?", ask(QuestionMetric.SPENT, "café")),
+    EvalCase("consulta-04", EvalFeature.ASK, "¿Cuánto dinero tengo ahora?", ask(QuestionMetric.BALANCE_NOW)),
+    EvalCase("consulta-05", EvalFeature.ASK, "¿En qué he gastado más este mes?", ask(QuestionMetric.BY_CATEGORY)),
+    EvalCase("consulta-06", EvalFeature.ASK, "¿Cuál fue mi mayor gasto del mes pasado?", ask(QuestionMetric.LARGEST)),
+    EvalCase("consulta-07", EvalFeature.ASK, "¿Cuándo fue la última vez que eché gasolina?", ask(QuestionMetric.LATEST, "gasolina"),
+        accepted = mapOf("buscar_texto" to setOf("Combustible"))),
+    EvalCase("consulta-08", EvalFeature.ASK, "¿Cuánto me ingresaron en octubre?", ask(QuestionMetric.RECEIVED)),
+    EvalCase("consulta-09", EvalFeature.ASK, "¿Cuánto me ha sobrado este mes?", ask(QuestionMetric.LEFT_OVER)),
+    EvalCase("consulta-10", EvalFeature.ASK, "Dime lo que gasté en Mercadona el mes pasado", ask(QuestionMetric.SPENT, "Mercadona"),
+        accepted = mapOf("buscar_texto" to setOf("Alimentación"))),
     // Falta información o no es una petición: preguntar sin inventar.
     EvalCase("pregunta-01", EvalFeature.QUESTION, "He gastado dinero en el súper", ASK),
     EvalCase("pregunta-02", EvalFeature.QUESTION, "Apunta lo del cine", ASK),
