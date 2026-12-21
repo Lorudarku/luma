@@ -110,5 +110,10 @@ class AssistantChecksTest {
         assertEquals(listOf("salary"), MovementMatcher.rankRules(rules, MovementQuery("la nomina", null, null), emptyList(), "EUR").map { it.id })
         assertEquals("rent", MovementMatcher.rankRules(rules, MovementQuery(null, null, "700"), emptyList(), "EUR").first().id)
         assertTrue(MovementMatcher.rankRules(rules, MovementQuery("gimnasio", null, null), emptyList(), "EUR").isEmpty())
+        // Un importe que no es de ninguna regla las ofrece todas, pero no marca ninguna.
+        val unknownAmount = MovementMatcher.matchRules(rules, MovementQuery(null, null, "5"), "borra el mensual de 5", emptyList(), "EUR")
+        assertEquals(2, unknownAmount.candidates.size)
+        assertEquals(null, unknownAmount.selectedId)
+        assertEquals("rent", MovementMatcher.matchRules(rules, MovementQuery(null, null, "700"), "borra el mensual de 700", emptyList(), "EUR").selectedId)
     }
 }

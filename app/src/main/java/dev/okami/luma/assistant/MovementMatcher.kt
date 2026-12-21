@@ -39,8 +39,11 @@ private val WORD_SEPARATOR = Regex("[^\\p{L}\\p{N}]+")
 private val GENERIC_WORDS = setOf(
     "gasto", "gastos", "ingreso", "ingresos", "movimiento", "movimientos", "todo", "todos", "todas",
     "hoy", "ayer", "anteayer", "dia", "dias", "del", "los", "las", "que", "este", "esta", "mes", "semana",
-    "ultimo", "ultima", "euros", "eur",
+    "ultimo", "ultima", "euros", "eur", "mensual", "mensuales",
 )
+
+/** Reglas mensuales encontradas y la que sale marcada; `null` obliga al usuario a elegir. */
+data class RuleMatch(val candidates: List<RecurringExpense>, val selectedId: String?)
 
 /**
  * Ordena movimientos guardados según lo bien que encajan con lo que describe el usuario.
@@ -150,7 +153,50 @@ object MovementMatcher {
         query: MovementQuery,
         categories: List<Category>,
         currencyCode: String,
-    ): List<RecurringExpense> {
+    ): List<RecurringExpense> = scoreRules(rules, query, categories, currencyCode).map { it.first }
+
+    /**
+     * Reglas que se ofrecen para borrar y cuál sale marcada.
+     *
+     * Entradas: reglas, criterios del modelo, texto del usuario, categorías y moneda.
+     * Salida: candidatas y elegida; la elegida es `null` si nada señala a una sola regla, para que
+     * la tarjeta obligue a elegir y nunca marque una que el usuario no ha nombrado.
+     * Pasos: 1) con palabras o importe del modelo, se puntúan las reglas; 2) si el modelo no dio
+     * ninguno, se buscan los nombres que el usuario escribió, por palabras completas; 3) si
+     * tampoco los hay, se ofrecen todas sin marcar.
+     */
+    fun matchRules(
+        rules: List<RecurringExpense>,
+        query: MovementQuery,
+        userText: String,
+        categories: List<Category>,
+        currencyCode: String,
+    ): RuleMatch {
+        // 1. Solo se marca la mejor si tiene algún punto y ninguna otra la iguala.
+        if (searchWords(query.text).isNotEmpty() || amountMinor(query, currencyCode) != null) {
+            val scored = scoreRules(rules, query, categories, currencyCode)
+            val best = scored.firstOrNull()
+            val clear = best != null && best.second > 0 && scored.count { it.second == best.second } == 1
+            return RuleMatch(scored.map { it.first }, best?.first?.id.takeIf { clear })
+        }
+        // 2. Palabras completas: «una» no debe encontrar «Luna».
+        val said = searchWords(userText).toSet()
+        val categoryNames = categories.associate { it.id to it.name }
+        val named = rules.filter { rule ->
+            (searchWords(rule.description) + searchWords(categoryNames[rule.categoryId])).any { it in said }
+        }.take(MAX_MATCH_CANDIDATES)
+        if (named.isNotEmpty()) return RuleMatch(named, named.singleOrNull()?.id)
+        // 3. Sin pistas decide el usuario.
+        return RuleMatch(scoreRules(rules, query, categories, currencyCode).map { it.first }, null)
+    }
+
+    /** Puntúa las reglas con los pasos de [rankRules] y conserva los puntos de cada candidata. */
+    private fun scoreRules(
+        rules: List<RecurringExpense>,
+        query: MovementQuery,
+        categories: List<Category>,
+        currencyCode: String,
+    ): List<Pair<RecurringExpense, Int>> {
         // 1. Palabras e importe como en [rank].
         val words = searchWords(query.text)
         val amountMinor = amountMinor(query, currencyCode)
@@ -167,7 +213,7 @@ object MovementMatcher {
         return filtered
             .sortedWith(compareByDescending<Triple<RecurringExpense, Int, Int>> { it.second }.thenByDescending { it.first.active })
             .take(MAX_MATCH_CANDIDATES)
-            .map { it.first }
+            .map { it.first to it.second }
     }
 
     /**

@@ -20,7 +20,7 @@
     <string name="security_erase">Borrar todos los datos</string>
     <string name="security_erase_warning">Se eliminarán los datos locales y las claves. Esta acción es irreversible sin una copia cifrada. Las copias externas no se borrarán.</string>
     <string name="security_privacy_title">Privacidad</string>
-    <string name="security_privacy">Luma procesa tus finanzas en este dispositivo. No incluye cuentas, publicidad, analítica ni conexión a servidores. Los archivos solo salen cuando eliges una copia cifrada. Elimina tus datos desde esta pantalla. La autenticación la gestiona Android: Luma no recibe tus datos biométricos ni el PIN del teléfono.</string>
+    <string name="security_privacy">Luma procesa tus finanzas en este dispositivo. No incluye cuentas, publicidad ni analítica. Solo se conecta a internet para descargar el modelo del asistente y nunca envía tus datos. Los archivos solo salen cuando eliges una copia cifrada. Elimina tus datos desde esta pantalla. La autenticación la gestiona Android: Luma no recibe tus datos biométricos ni el PIN del teléfono.</string>
     <string name="explore_clear">Limpiar</string>
     <string name="explore_all">Todo el histórico</string>
     <string name="explore_week">Semana</string>
@@ -83,7 +83,8 @@
     <string name="empty_transactions_title">Aún no hay movimientos</string>
     <string name="empty_transactions_message">Añade tu primer ingreso o gasto.</string>
     <string name="confirm_transaction_title">Confirma el movimiento</string>
-    <string name="confirm_amount">Cantidad: %1$s %2$s</string>
+    <string name="confirm_amount">Cantidad: %1$s</string>
+    <string name="confirm_category">Categoría: %1$s</string>
     <string name="confirm_date">Fecha: %1$s</string>
     <string name="confirm_description">Descripción: %1$s</string>
     <string name="delete_transaction_title">Eliminar movimiento</string>
@@ -357,6 +358,7 @@
 
     <!-- Ajustes del asistente y licencias -->
     <string name="settings_assistant">Asistente</string>
+    <string name="settings_assistant_hint">Elegir, descargar o borrar su modelo</string>
     <string name="settings_model_title">Modelo del asistente</string>
     <string name="model_gemma_name">Gemma 4 E2B</string>
     <string name="model_lfm3_name">LFM3 1.7B</string>

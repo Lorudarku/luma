@@ -124,6 +124,10 @@ private sealed interface UndoAction {
 /** Palabras del usuario que piden varios movimientos a la vez («borra todos los gastos de hoy»). */
 private val PLURAL_REQUEST = Regex("\\b(todos|todas|los gastos|los ingresos|los movimientos)\\b")
 
+/** Palabras del usuario que limitan un borrado a gastos o a ingresos. */
+private val EXPENSE_WORDS = Regex("\\bgastos?\\b")
+private val INCOME_WORDS = Regex("\\bingresos?\\b")
+
 /**
  * Lleva la conversación con el asistente y convierte sus propuestas en escrituras confirmadas.
  *
@@ -296,7 +300,8 @@ class AssistantViewModel(
      *
      * Entradas: llamadas del modelo y texto del usuario (escrito o transcrito).
      * Pasos: 1) varias llamadas de creación se funden en una, y varias de borrado en una lista;
-     * un borrado dicho en plural se amplía a todos los que encajan; 2) si no, se usa la primera
+     * un borrado dicho en plural se amplía a todos los que encajan, con la fecha y el tipo que dijo
+     * el usuario si el modelo los olvidó; 2) si no, se usa la primera
      * interpretable; 3) ediciones y borrados buscan el movimiento en el repositorio y un ajuste
      * que ya cuadra se dice en el chat; 4) se marcan
      * los importes que no aparecen en el texto.
@@ -305,6 +310,8 @@ class AssistantViewModel(
         val categories = _uiState.value.categories
         val parsed = calls.map { ToolCallParser.parse(it.name, it.arguments, categories, today()) }
             .map { request -> widenDelete(repairDates(request, UserDateHint.find(userText, today())), userText) }
+            // Con varias acciones no se sabe a cuál se refiere cada palabra: no se completa ninguna.
+            .let { requests -> if (requests.size == 1) requests.map { completeDelete(it, userText) } else requests }
         // 1. «Gasté 5 en café» y «10 en taxi» pueden llegar como dos llamadas: se muestran juntas.
         val creations = parsed.filterIsInstance<ParsedRequest.Ready>().map { it.proposal }
             .filterIsInstance<AssistantProposal.CreateMovements>()
@@ -315,7 +322,7 @@ class AssistantViewModel(
             // «Borra el café y el taxi» puede llegar como dos borrados: se confirman en una sola lista.
             deletions.size > 1 && deletions.size == parsed.size -> mergedDelete(deletions, categories)
             // 2-3. Ante varias acciones distintas se atiende la primera que tenga sentido.
-            else -> parsed.firstNotNullOfOrNull { resolve(it, categories) }
+            else -> parsed.firstNotNullOfOrNull { resolve(it, categories, userText) }
         }
         when {
             proposal == null && parsed.any { it is ParsedRequest.AdjustBalance } ->
@@ -338,9 +345,10 @@ class AssistantViewModel(
     /**
      * Completa una petición con datos locales.
      *
-     * Entradas: petición tipada y categorías. Salida: propuesta o `null` si no hay candidatos.
+     * Entradas: petición tipada, categorías y texto del usuario. Salida: propuesta o `null` si no hay
+     * candidatos.
      */
-    private suspend fun resolve(request: ParsedRequest, categories: List<Category>): AssistantProposal? = when (request) {
+    private suspend fun resolve(request: ParsedRequest, categories: List<Category>, userText: String): AssistantProposal? = when (request) {
         is ParsedRequest.Ready -> request.proposal
         is ParsedRequest.Edit -> candidates(request.query, categories).takeIf { it.isNotEmpty() }?.let {
             AssistantProposal.EditMovement(it, it.first().id, request.changes)
@@ -359,9 +367,10 @@ class AssistantViewModel(
         is ParsedRequest.AdjustBalance -> adjustment(request, categories)
         is ParsedRequest.DeleteCategory -> MovementMatcher.matchCategories(request.name, categories)
             .takeIf { it.isNotEmpty() }?.let { AssistantProposal.DeleteCategory(it, it.first().id) }
-        // Las reglas son pocas: se leen todas y se ordenan por parecido.
-        is ParsedRequest.DeleteMonthly -> MovementMatcher.rankRules(recurring.observeRules().first(), request.query, categories, ASSISTANT_CURRENCY)
-            .takeIf { it.isNotEmpty() }?.let { AssistantProposal.DeleteMonthly(it, it.first().id) }
+        // Las reglas son pocas: se leen todas. Solo sale marcada la que el usuario ha señalado.
+        is ParsedRequest.DeleteMonthly -> MovementMatcher
+            .matchRules(recurring.observeRules().first(), request.query, userText, categories, ASSISTANT_CURRENCY)
+            .takeIf { it.candidates.isNotEmpty() }?.let { AssistantProposal.DeleteMonthly(it.candidates, it.selectedId) }
         ParsedRequest.Unusable -> null
     }
 
@@ -400,6 +409,29 @@ class AssistantViewModel(
         } else {
             request
         }
+
+    /**
+     * Completa un «borra todos…» con la fecha y el tipo que dijo el usuario y el modelo no pasó.
+     *
+     * Entradas: petición tipada y texto del usuario. Salida: la misma petición con los criterios que
+     * faltaban. Lo que dio el modelo no se cambia y cada criterio añadido solo reduce lo que se
+     * borra: «borra todos los gastos de hoy» no propone ni otros días ni ingresos.
+     */
+    private fun completeDelete(request: ParsedRequest, userText: String): ParsedRequest {
+        if (request !is ParsedRequest.Delete || !request.all) return request
+        val text = normalize(userText)
+        val expenses = EXPENSE_WORDS.containsMatchIn(text)
+        val incomes = INCOME_WORDS.containsMatchIn(text)
+        val saidType = when {
+            expenses == incomes -> null
+            expenses -> TransactionType.EXPENSE
+            else -> TransactionType.INCOME
+        }
+        return request.copy(query = request.query.copy(
+            dateText = request.query.dateText ?: UserDateHint.find(userText, today()),
+            type = request.query.type ?: saidType,
+        ))
+    }
 
     /**
      * Une varios borrados en una sola lista para confirmar de una vez.

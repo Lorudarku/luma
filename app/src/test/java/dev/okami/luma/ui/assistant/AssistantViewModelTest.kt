@@ -207,6 +207,49 @@ class AssistantViewModelTest {
         assertEquals(AssistantNote.MONTHLY_DELETED, model.uiState.value.entries.last().note)
     }
 
+    /** Regresión: si el modelo no dice qué mensual es, nunca sale marcado uno que el usuario no nombró. */
+    @Test fun `delete monthly never preselects an unnamed rule`() = runTest {
+        recurring.rules += RecurringExpense("rent", Money(70000, "EUR"), 1, LocalDate.of(2026, 1, 1), "Alquiler", null, true)
+        recurring.rules += RecurringExpense("gym", Money(3500, "EUR"), 5, LocalDate.of(2026, 1, 5), "Gimnasio", null, true)
+        engine.reply = calls("borrar_pago_mensual", emptyMap())
+        val model = ready()
+        // 1. El nombre que escribió el usuario basta para encontrarla.
+        model.sendText("elimina el gasto mensual del gimnasio")
+        assertEquals(AssistantProposal.DeleteMonthly(listOf(recurring.rules[1]), "gym"), model.uiState.value.proposal)
+        model.discard()
+        // 2. Sin nombre se ofrecen todas sin marcar y confirmar no borra nada hasta elegir.
+        model.sendText("elimina un gasto mensual")
+        val proposal = model.uiState.value.proposal as AssistantProposal.DeleteMonthly
+        assertEquals(listOf("rent", "gym"), proposal.candidates.map { it.id })
+        assertNull(proposal.selectedId)
+        model.confirm()
+        assertTrue(recurring.deleted.isEmpty())
+        model.selectCandidate("gym")
+        model.confirm()
+        assertEquals(listOf("gym" to true), recurring.deleted)
+    }
+
+    /** Regresión: el modelo solo dice «todos» y la fecha y el tipo salen del texto del usuario. */
+    @Test fun `delete all takes missing date and type from user text`() = runTest {
+        val today = clock.instant()
+        transactions.items += listOf(
+            Transaction("a", TransactionType.EXPENSE, Money(500, "EUR"), today, "Pan"),
+            Transaction("income", TransactionType.INCOME, Money(5000, "EUR"), today, "Bizum"),
+            Transaction("yesterday", TransactionType.EXPENSE, Money(800, "EUR"), today.minusSeconds(86_400), "Café"),
+        )
+        engine.reply = calls("borrar_movimiento", mapOf("todos" to true))
+        val model = ready()
+        model.sendText("Borra todos los gastos de hoy")
+        assertEquals(setOf("a"), (model.uiState.value.proposal as AssistantProposal.DeleteMovement).selectedIds)
+        model.discard()
+        model.sendText("Borra todos los movimientos de hoy")
+        assertEquals(setOf("a", "income"), (model.uiState.value.proposal as AssistantProposal.DeleteMovement).selectedIds)
+        model.discard()
+        // Solo el tipo no basta: serían todos los gastos guardados.
+        model.sendText("Borra todos los gastos")
+        assertNull(model.uiState.value.proposal)
+    }
+
     /** «Borra todos los gastos de hoy» marca exactamente esos, permite desmarcar y deshacer. */
     @Test fun `delete all expenses of today`() = runTest {
         val today = clock.instant()

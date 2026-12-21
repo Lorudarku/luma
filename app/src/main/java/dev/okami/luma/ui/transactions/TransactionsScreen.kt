@@ -42,8 +42,11 @@ import dev.okami.luma.R
 import dev.okami.luma.domain.model.Category
 import dev.okami.luma.domain.model.TransactionType
 import dev.okami.luma.domain.validation.AmountInputError
+import dev.okami.luma.domain.validation.AmountParseResult
+import dev.okami.luma.domain.validation.MoneyInputParser
 import dev.okami.luma.ui.common.CategorySelector
 import dev.okami.luma.ui.common.PastDatePickerField
+import dev.okami.luma.ui.common.formatMoneyDisplay
 import java.time.LocalDate
 
 /**
@@ -141,7 +144,7 @@ fun TransactionsScreen(
         )
     }
     if (state.showSaveConfirmation) {
-        SaveConfirmationDialog(state.form, state.isSaving, onDismissSave, onConfirmSave)
+        SaveConfirmationDialog(state.form, state.categories, state.isSaving, onDismissSave, onConfirmSave)
     }
     if (state.pendingDeleteId != null) {
         DeleteConfirmationDialog(onDismissDelete, onConfirmDelete)
@@ -358,16 +361,24 @@ private fun TransactionFormSheet(
 /**
  * Muestra una previsualización antes de crear el movimiento o la regla mensual.
  *
- * Entradas: formulario, progreso y callbacks.
- * Salida: confirmación explícita que evita escrituras accidentales.
+ * Entradas: formulario ya validado, catálogo, progreso y callbacks.
+ * Salida: confirmación explícita que evita escrituras accidentales, con el importe y la categoría
+ * tal como se verán después.
  */
 @Composable
 private fun SaveConfirmationDialog(
     form: TransactionFormState,
+    categories: List<Category>,
     isSaving: Boolean,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
+    // El formulario ya es válido al llegar aquí; si no lo fuera, se muestra lo escrito sin inventar.
+    val amount = when (val parsed = MoneyInputParser.parse(form.amountText, form.currencyCode)) {
+        is AmountParseResult.Valid -> formatMoneyDisplay(parsed.money.amountMinor, parsed.money.currencyCode)
+        is AmountParseResult.Invalid -> "${form.amountText} ${form.currencyCode}"
+    }
+    val category = categories.firstOrNull { it.id == form.categoryId }
     AlertDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
         title = {
@@ -380,7 +391,9 @@ private fun SaveConfirmationDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(stringResource(R.string.confirm_amount, form.amountText, form.currencyCode))
+                Text(stringResource(R.string.confirm_amount, amount))
+                Text(stringResource(R.string.confirm_category,
+                    category?.let { "${it.emoji} ${it.name}" } ?: stringResource(R.string.no_category)))
                 Text(stringResource(R.string.confirm_date, form.dateText))
                 form.descriptionText.trim().takeIf { it.isNotEmpty() }?.let {
                     Text(stringResource(R.string.confirm_description, it))

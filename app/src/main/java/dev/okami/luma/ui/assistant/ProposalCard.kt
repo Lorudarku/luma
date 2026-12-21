@@ -137,7 +137,8 @@ fun ProposalCard(
             TextButton(onClick = actions.onDiscard, enabled = !saving) { Text(stringResource(R.string.assistant_discard)) }
             val destructive = proposal is AssistantProposal.DeleteMovement || proposal is AssistantProposal.DeleteMonthly ||
                 proposal is AssistantProposal.DeleteCategory
-            val nothingSelected = proposal is AssistantProposal.DeleteMovement && proposal.selectedIds.isEmpty()
+            val nothingSelected = proposal is AssistantProposal.DeleteMovement && proposal.selectedIds.isEmpty() ||
+                proposal is AssistantProposal.DeleteMonthly && proposal.selectedId == null
             Button(
                 onClick = actions.onConfirm,
                 enabled = !saving && !nothingSelected,
@@ -407,7 +408,7 @@ private fun EditContent(
 @Composable
 private fun DeleteMonthlyContent(proposal: AssistantProposal.DeleteMonthly, categories: List<Category>, actions: ProposalActions) {
     Text(stringResource(R.string.assistant_delete_monthly_title), style = MaterialTheme.typography.titleMedium)
-    if (proposal.candidates.size > 1) {
+    if (proposal.candidates.size > 1 || proposal.selectedId == null) {
         Text(stringResource(R.string.assistant_which), style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

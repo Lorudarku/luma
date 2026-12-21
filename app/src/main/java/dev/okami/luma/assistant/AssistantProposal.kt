@@ -95,7 +95,8 @@ sealed interface AssistantProposal {
 
     /**
      * Borrado de una regla mensual elegida entre [candidates]; [deleteMovements] borra también
-     * los movimientos que ya creó (lo normal si se creó por error).
+     * los movimientos que ya creó (lo normal si se creó por error). [selectedId] es `null` mientras
+     * no se sepa cuál es: sin elegir una no se puede borrar.
      */
     data class DeleteMonthly(
         val candidates: List<RecurringExpense>,

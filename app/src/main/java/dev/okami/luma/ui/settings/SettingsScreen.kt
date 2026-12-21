@@ -69,7 +69,7 @@ fun SettingsMenu(darkTheme: Boolean, onToggleTheme: () -> Unit, onOpen: (Setting
             leadingContent = { Icon(painterResource(R.drawable.ic_nav_statistics), contentDescription = null) },
             colors = colors, modifier = Modifier.clickableRow { onOpen(SettingsPage.CATEGORIES) })
         ListItem(headlineContent = { Text(stringResource(R.string.settings_assistant)) },
-            supportingContent = { Text(stringResource(R.string.assistant_setup_title)) },
+            supportingContent = { Text(stringResource(R.string.settings_assistant_hint)) },
             leadingContent = { Icon(painterResource(R.drawable.ic_assistant), contentDescription = null) },
             colors = colors, modifier = Modifier.clickableRow { onOpen(SettingsPage.ASSISTANT) })
         ListItem(headlineContent = { Text(stringResource(R.string.settings_dark_theme)) },
