@@ -272,14 +272,15 @@
     <string name="assistant_loading">Preparando el asistente…</string>
     <string name="assistant_load_error">No se pudo cargar el modelo. Prueba a cerrar otras apps o a instalarlo de nuevo en Ajustes.</string>
     <string name="assistant_retry">Reintentar</string>
-    <string name="assistant_empty_title">¿Qué quieres apuntar?</string>
+    <string name="assistant_empty_title">¿Qué quieres apuntar o saber?</string>
     <string name="assistant_empty_body">Escribe o dicta como hablarías. Siempre verás lo que he entendido antes de guardar.</string>
     <string name="assistant_example_1">5 de café, 2 de parking y 20 de gasolina</string>
     <string name="assistant_example_2">Me ingresaron 1.200 de nómina</string>
     <string name="assistant_example_3">Netflix 13,99 todos los días 5</string>
     <string name="assistant_example_4">El cine del sábado eran 18, no 15</string>
     <string name="assistant_example_5">Borra todos los gastos de hoy</string>
-    <string name="assistant_input_hint">Escribe un gasto o ingreso</string>
+    <string name="assistant_example_question">¿Cuánto he gastado este mes?</string>
+    <string name="assistant_input_hint">Apunta o pregunta algo</string>
     <string name="assistant_send">Enviar</string>
     <string name="assistant_record">Dictar un mensaje</string>
     <string name="assistant_stop_recording">Terminar y enviar</string>
@@ -412,4 +413,19 @@
     <string name="settings_licenses_hint">Software libre y modelo que usa Luma</string>
     <string name="licenses_model_title">Modelo del asistente</string>
     <string name="licenses_model_body">El asistente usa el modelo que elijas y lo ejecuta con LiteRT-LM (Apache 2.0). Gemma 4 E2B es un modelo abierto de Google, publicado bajo la licencia Apache 2.0. LFM3 1.7B es un modelo de Liquid AI, publicado bajo la LFM Open License v1.0. Luma no incluye ningún modelo: se descarga en tu móvil cuando lo eliges. Gemma es una marca de Google y LFM de Liquid AI; Luma no está afiliada a ninguna de las dos.</string>
+    <string name="assistant_answer_spent">Has gastado %1$s</string>
+    <string name="assistant_answer_received">Han entrado %1$s</string>
+    <string name="assistant_answer_balance">Tienes ahora %1$s</string>
+    <string name="assistant_answer_largest">Tu mayor gasto: %1$s</string>
+    <string name="assistant_answer_latest">Lo último: %1$s</string>
+    <string name="assistant_answer_by_category">Has gastado %1$s. Sobre todo en:</string>
+    <string name="assistant_answer_left_over">Te han sobrado %1$s</string>
+    <string name="assistant_answer_difference">Entre lo que entró y lo que salió: %1$s</string>
+    <string name="assistant_answer_nothing">No encuentro ningún movimiento.</string>
+    <string name="assistant_answer_all_time">Todo el histórico</string>
+    <string name="assistant_answer_assumed_period">No has dicho cuándo, así que he mirado este mes.</string>
+    <plurals name="assistant_answer_count">
+        <item quantity="one">%1$d movimiento</item>
+        <item quantity="other">%1$d movimientos</item>
+    </plurals>
 </resources>

@@ -44,8 +44,21 @@ object ToolCallParser {
             AssistantToolNames.DELETE_MONTHLY -> ParsedRequest.DeleteMonthly(parseQuery(arguments, today))
             AssistantToolNames.CREATE_CATEGORY -> parseNewCategory(arguments)
             AssistantToolNames.DELETE_CATEGORY -> categoryName(arguments["nombre"])?.let { ParsedRequest.DeleteCategory(it) } ?: ParsedRequest.Unusable
+            AssistantToolNames.ASK -> parseQuestion(arguments)
             else -> ParsedRequest.Unusable
         }
+
+    /**
+     * Lee una pregunta sobre lo guardado.
+     *
+     * Entrada: argumentos con `dato`, `categoria` y `buscar_texto`.
+     * Salida: pregunta, sin dato si el que pide el modelo no existe («mayoría_gasto»).
+     */
+    private fun parseQuestion(arguments: Map<String, Any?>): ParsedRequest {
+        val wanted = (arguments["dato"] as? String)?.let(::normalize)
+        val metric = QuestionMetric.entries.firstOrNull { it.wireName == wanted }
+        return ParsedRequest.Ask(metric, cleanText(arguments["categoria"]), cleanText(arguments["buscar_texto"]))
+    }
 
     /**
      * Lee la lista de movimientos nuevos.

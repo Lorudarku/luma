@@ -31,7 +31,7 @@ private val LOW_TEMPERATURE_SAMPLER = SamplerConfig(topK = 1, topP = 1.0, temper
  * Por encima de este tamaño de tema se empieza uno nuevo antes de enviar: deja sitio para el
  * mensaje y una respuesta normal sin pasar de [GPU_SAFE_CONTEXT_TOKENS].
  */
-private const val CONTEXT_RESET_TOKENS = GPU_SAFE_CONTEXT_TOKENS - 512
+private const val CONTEXT_RESET_TOKENS = GPU_SAFE_CONTEXT_TOKENS - 384
 
 /** Límite de tokens de respuesta: veinte movimientos caben de sobra. */
 private const val MAX_OUTPUT_TOKENS = 1024

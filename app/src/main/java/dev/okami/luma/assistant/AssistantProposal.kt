@@ -173,6 +173,13 @@ sealed interface ParsedRequest {
     /** Borrado de una categoría pendiente de buscarla por [name] en el catálogo local. */
     data class DeleteCategory(val name: String) : ParsedRequest
 
+    /**
+     * Pregunta sobre lo guardado. Solo lee: no necesita tarjeta ni confirmación. [category] y [text]
+     * son palabras del modelo que [QuestionResolver] contrasta con lo que dijo el usuario y con los
+     * datos locales. [metric] es nulo si el modelo pidió un dato que no existe.
+     */
+    data class Ask(val metric: QuestionMetric?, val category: String?, val text: String?) : ParsedRequest
+
     /** La respuesta del modelo no es utilizable; se pide al usuario que lo reformule. */
     data object Unusable : ParsedRequest
 }

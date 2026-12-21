@@ -15,6 +15,7 @@ object AssistantToolNames {
     const val DELETE_MONTHLY = "borrar_pago_mensual"
     const val CREATE_CATEGORY = "crear_categoria"
     const val DELETE_CATEGORY = "borrar_categoria"
+    const val ASK = "consultar"
 }
 
 /**
@@ -31,7 +32,7 @@ const val GPU_SAFE_CONTEXT_TOKENS = 2048
 /**
  * Descripciones de herramientas en el formato OpenAPI que espera el motor local.
  *
- * Son ocho y muy cortas a propósito: todo el prompt debe caber holgado por debajo de
+ * Son nueve y muy cortas a propósito: todo el prompt debe caber holgado por debajo de
  * [GPU_SAFE_CONTEXT_TOKENS]. Lo común (calendario y lista de categorías) va una sola vez en las
  * instrucciones; solo las dos herramientas de alta llevan la lista cerrada de categorías, porque
  * sin ella el modelo tiende a crear una categoría en vez de registrar el gasto. Los importes se
@@ -42,6 +43,7 @@ const val GPU_SAFE_CONTEXT_TOKENS = 2048
  * Salida: descripciones JSON en el orden en que se registran en el motor.
  * Pasos: 1) fragmentos comunes; 2) una descripción por herramienta.
  * El ajuste de saldo solo recibe el saldo real: la diferencia la calcula Luma, nunca el modelo.
+ * En las consultas solo dice qué dato se pide: el periodo y las cifras también los pone Luma.
  */
 @Suppress("UNUSED_PARAMETER") // today: las fechas resueltas van en las instrucciones.
 fun assistantToolSchemas(today: LocalDate, categoryNames: List<String>): List<String> {
@@ -54,7 +56,8 @@ fun assistantToolSchemas(today: LocalDate, categoryNames: List<String>): List<St
     val date = """{"type": "string", "description": "AAAA-MM-DD"}"""
     val search = """"buscar_texto": {"type": "string", "description": "Palabras que lo describen, p. ej. cine"},
            "buscar_fecha": $date, "buscar_importe": $text, "buscar_tipo": $type"""
-    // 2. Crear varios, crear mensual, corregir, borrar, borrar mensual, ajustar el saldo y categorías.
+    val metrics = QuestionMetric.entries.joinToString(", ") { "\"" + it.wireName + "\"" }
+    // 2. Crear varios, crear mensual, corregir, borrar, borrar mensual, ajustar el saldo, categorías y consultas.
     return listOf(
         """
         {"name": "${AssistantToolNames.CREATE_MOVEMENTS}", "description": "Registra gastos o ingresos nuevos, todos en una llamada.",
@@ -94,6 +97,12 @@ fun assistantToolSchemas(today: LocalDate, categoryNames: List<String>): List<St
         """
         {"name": "${AssistantToolNames.DELETE_CATEGORY}", "description": "Elimina una categoría.",
          "parameters": {"type": "object", "required": ["nombre"], "properties": {"nombre": $text}}}
+        """.trimIndent(),
+        """
+        {"name": "${AssistantToolNames.ASK}", "description": "Responde preguntas sobre lo guardado.",
+         "parameters": {"type": "object", "required": ["dato"], "properties": {
+           "dato": {"type": "string", "enum": [$metrics]}, "categoria": $text,
+           "buscar_texto": {"type": "string", "description": "Comercio o cosa que nombra, p. ej. gasolina"}}}}
         """.trimIndent(),
     )
 }
@@ -139,6 +148,7 @@ fun buildAssistantInstructions(today: LocalDate, categories: List<Category>): St
         - «Borra todos los gastos de hoy»: ${AssistantToolNames.DELETE_MOVEMENT} con todos=true, buscar_fecha y buscar_tipo, sin buscar_texto.
         - Un gasto o ingreso usa una categoría de la lista. ${AssistantToolNames.CREATE_CATEGORY} solo si dice «crea» o «añade» una categoría (nombre corto y un emoji).
         - Si dice cuánto dinero tiene de verdad: ${AssistantToolNames.ADJUST_BALANCE} con ese saldo.
+        - Si pregunta por lo guardado (cuánto, en qué, cuál, cuándo): ${AssistantToolNames.ASK}. Nunca contestes tú con cifras.
         - Si falta el importe o no es una petición de Luma, pregunta en español sin herramientas.
     """.trimIndent()
 }

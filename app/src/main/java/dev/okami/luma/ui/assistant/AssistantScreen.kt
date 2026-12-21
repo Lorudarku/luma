@@ -82,6 +82,7 @@ import kotlinx.coroutines.launch
 private val EXAMPLES = listOf(
     R.string.assistant_example_1, R.string.assistant_example_2, R.string.assistant_example_3,
     R.string.assistant_example_4, R.string.assistant_example_5, R.string.assistant_example_6,
+    R.string.assistant_example_question,
 )
 
 /**
@@ -231,7 +232,8 @@ private fun ChatBubble(entry: ChatEntry, onUndo: (Long) -> Unit) {
         ) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                 // 2. Solo el mensaje es seleccionable, para reenviarlo tal cual al modelo.
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (entry.answer != null) SelectionContainer { AnswerContent(entry.answer) }
+                else Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (transcribedVoice) Text("🎤", style = MaterialTheme.typography.bodyLarge)
                     SelectionContainer { Text(text, style = MaterialTheme.typography.bodyLarge) }
                 }

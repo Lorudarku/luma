@@ -20,10 +20,13 @@ object UserDateHint {
      * Pasos: 1) «anteayer» antes que «ayer», que lo contiene; 2) «el día N» es ese día de este mes,
      * o del anterior si aún no ha llegado; 3) «hoy».
      */
-    fun find(text: String, today: LocalDate): String? {
+    fun find(text: String, today: LocalDate): String? = findDate(text, today)?.let(TransactionDateCodec::format)
+
+    /** Igual que [find], pero devuelve la fecha sin formatear. */
+    fun findDate(text: String, today: LocalDate): LocalDate? {
         val clean = normalize(text)
         val words = clean.split(Regex("[^\\p{L}\\p{N}]+")).toSet()
-        val date = when {
+        return when {
             // 1. Palabras sueltas, no partes de otras.
             "anteayer" in words -> today.minusDays(2)
             "ayer" in words -> today.minusDays(1)
@@ -41,6 +44,5 @@ object UserDateHint {
             "hoy" in words -> today
             else -> null
         }
-        return date?.let(TransactionDateCodec::format)
     }
 }

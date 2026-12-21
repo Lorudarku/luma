@@ -166,7 +166,7 @@ class ToolCallParserTest {
 
     @Test fun `tool schemas are valid json`() {
         val schemas = assistantToolSchemas(today, listOf("Casa \"nueva\"", "Ocio\\Viajes"))
-        assertEquals(8, schemas.size)
+        assertEquals(9, schemas.size)
         schemas.forEach { assertTrue(JsonParser.parseString(it).isJsonObject) }
         assertTrue(assistantToolSchemas(today, emptyList()).all { JsonParser.parseString(it).isJsonObject })
     }

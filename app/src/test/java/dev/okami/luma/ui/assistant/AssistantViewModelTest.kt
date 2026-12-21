@@ -24,6 +24,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -439,8 +440,55 @@ class AssistantViewModelTest {
         assertEquals(AssistantNote.DISCARDED, model.uiState.value.entries.last().note)
     }
 
+    /** Una pregunta se responde con cifras de Luma, sin tarjeta y sin escribir nada. */
+    @Test fun `questions are answered from local data`() = runTest {
+        transactions.items += expense("nov", LocalDate.of(2026, 11, 30), 2000, "Gasolina")
+        transactions.items += expense("dec", LocalDate.of(2026, 12, 1), 3050, "Gasolina")
+        engine.reply = calls("consultar", mapOf("dato" to "gastado", "buscar_texto" to "gasolina"))
+        val model = ready()
+        model.sendText("¿Cuánto he gastado en gasolina?")
+        val answer = requireNotNull(model.uiState.value.entries.last().answer)
+        assertEquals(3050L, answer.amounts.single().amountMinor)
+        assertTrue(answer.question.periodAssumed)
+        assertNull(model.uiState.value.proposal)
+
+        // «¿Y en noviembre?» no necesita al modelo: aunque conteste otra cosa, se reutiliza la pregunta.
+        engine.reply = ModelReply.Text("")
+        model.sendText("¿Y en noviembre?")
+        assertEquals(2000L, model.uiState.value.entries.last().answer?.amounts?.single()?.amountMinor)
+        assertEquals(2, transactions.items.size)
+    }
+
+    /** Una pregunta clara se responde aunque el modelo proponga cambiar algo o conteste por su cuenta. */
+    @Test fun `clear questions never become changes`() = runTest {
+        transactions.items += expense("dec", LocalDate.of(2026, 12, 1), 3050, "Gasolina")
+        val model = ready()
+        listOf(calls("ajustar_saldo", mapOf("saldo_real" to "0")), ModelReply.Text("Tienes 900 €")).forEach { reply ->
+            engine.reply = reply
+            model.sendText("¿Cuánto dinero tengo ahora?")
+            assertNull(model.uiState.value.proposal)
+            assertEquals(-3050L, model.uiState.value.entries.last().answer?.amounts?.single()?.amountMinor)
+        }
+    }
+
+    /** El modelo no ve los datos: una cifra suya en una respuesta libre es inventada y no se enseña. */
+    @Test fun `figures invented in free text are not shown`() = runTest {
+        engine.reply = ModelReply.Text("Has gastado 350 € este mes.")
+        val model = ready()
+        model.sendText("Dame un resumen")
+        assertEquals(AssistantNote.NOT_UNDERSTOOD, model.uiState.value.entries.last().note)
+        engine.reply = ModelReply.Text("¿En qué gastaste los 12 €?")
+        model.sendText("gasté 12")
+        assertEquals("¿En qué gastaste los 12 €?", model.uiState.value.entries.last().text)
+    }
+
+    /** Gasto ficticio a mediodía. */
+    private fun expense(id: String, date: LocalDate, minor: Long, note: String) =
+        Transaction(id, TransactionType.EXPENSE, Money(minor, "EUR"), date.atTime(12, 0).toInstant(ZoneOffset.UTC), note)
+
     private fun ready(): AssistantViewModel = AssistantViewModel(
         transactions, recurring, categories, FakeModel(engine), clock, idFactory = { "id-${nextId++}" },
+        computeDispatcher = Dispatchers.Unconfined,
     ).also { it.open() }
 
     private fun calls(name: String, arguments: Map<String, Any?>) = ModelReply.ToolCalls(listOf(ToolCallRequest(name, arguments)))

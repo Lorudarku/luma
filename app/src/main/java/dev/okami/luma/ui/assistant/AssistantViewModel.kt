@@ -22,7 +22,10 @@ import dev.okami.luma.assistant.MovementChanges
 import dev.okami.luma.assistant.MovementDraft
 import dev.okami.luma.assistant.MovementMatcher
 import dev.okami.luma.assistant.MovementQuery
+import dev.okami.luma.assistant.MovementQuestion
 import dev.okami.luma.assistant.ParsedRequest
+import dev.okami.luma.assistant.QuestionAnswer
+import dev.okami.luma.assistant.QuestionResolver
 import dev.okami.luma.assistant.ToolCallParser
 import dev.okami.luma.assistant.ToolCallRequest
 import dev.okami.luma.assistant.UserDateHint
@@ -50,6 +53,8 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -57,12 +62,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Moneda de los movimientos que crea el asistente; la misma que propone el formulario manual. */
 const val ASSISTANT_CURRENCY = DEFAULT_CURRENCY_CODE
 
 /** Movimientos que se leen como máximo al buscar candidatos para corregir o borrar. */
 private const val SEARCH_LIMIT = 300
+
+/** Preguntas que se responden como máximo en un solo mensaje. */
+private const val MAX_QUESTIONS = 3
 
 /** Categoría «Otros» sembrada por defecto; destino natural de un ajuste de saldo. */
 private const val OTHER_CATEGORY_ID = "default-other"
@@ -86,7 +95,7 @@ enum class AssistantNote {
  * Entrada del chat.
  *
  * Una entrada del usuario lleva [text] o [voiceSeconds]; una del asistente lleva [text] (respuesta
- * libre del modelo) o [note] (frase fija). [canUndo] marca los resultados que aún se pueden deshacer.
+ * libre del modelo), [note] (frase fija) o [answer] (cifras calculadas por Luma). [canUndo] marca los resultados que aún se pueden deshacer.
  */
 data class ChatEntry(
     val id: Long,
@@ -96,6 +105,7 @@ data class ChatEntry(
     val note: AssistantNote? = null,
     val count: Int = 0,
     val canUndo: Boolean = false,
+    val answer: QuestionAnswer? = null,
 )
 
 /** Campos de un borrador que no superan la validación al confirmar. */
@@ -124,6 +134,9 @@ private sealed interface UndoAction {
 /** Palabras del usuario que piden varios movimientos a la vez («borra todos los gastos de hoy»). */
 private val PLURAL_REQUEST = Regex("\\b(todos|todas|los gastos|los ingresos|los movimientos)\\b")
 
+/** Grupos de cifras de un texto, para comparar lo que dice el modelo con lo que dijo el usuario. */
+private val FIGURES = Regex("\\d+")
+
 /** Palabras del usuario que limitan un borrado a gastos o a ingresos. */
 private val EXPENSE_WORDS = Regex("\\bgastos?\\b")
 private val INCOME_WORDS = Regex("\\bingresos?\\b")
@@ -143,6 +156,7 @@ class AssistantViewModel(
     private val model: AssistantModel,
     private val clock: Clock = Clock.systemDefaultZone(),
     private val idFactory: () -> String = { UUID.randomUUID().toString() },
+    private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(AssistantUiState())
     val uiState: StateFlow<AssistantUiState> = _uiState.asStateFlow()
@@ -272,20 +286,28 @@ class AssistantViewModel(
     /**
      * Pide al modelo que interprete un texto y lo convierte en tarjeta o frase.
      *
-     * Pasos: 1) el contexto se reconstruye cada vez (día y categorías actuales); 2) una propuesta
-     * cierra el tema; una pregunta lo mantiene abierto para la respuesta del usuario.
+     * Pasos: 0) «¿y en octubre?» tras una respuesta se resuelve sin el modelo; 1) el contexto se
+     * reconstruye cada vez (día y categorías actuales); 2) una propuesta cierra el tema; una pregunta
+     * lo mantiene abierto para la respuesta del usuario.
      */
     private suspend fun interpret(current: AssistantEngine, text: String) {
-        // 1. Si cambia el día o las categorías, el modelo lo sabe.
         val state = _uiState.value
+        // 0. Solo si lo último que dijo el asistente fue la respuesta a una pregunta.
+        state.entries.lastOrNull { it.role == ChatRole.ASSISTANT }?.answer
+            ?.let { QuestionResolver.followUp(text, it.question, state.categories, today()) }
+            ?.let { return addAnswer(it) }
+        // 1. Si cambia el día o las categorías, el modelo lo sabe.
         val context = AssistantContext(
             buildAssistantInstructions(today(), state.categories),
             assistantToolSchemas(today(), state.categories.map { it.name }),
         )
-        // 2. Tarjeta o frase.
+        // 2. Tarjeta, respuesta o frase.
         when (val reply = current.send(text, context)) {
-            is ModelReply.Text -> addAssistant(
-                if (reply.text.isBlank()) ChatEntry(newId(), ChatRole.ASSISTANT, note = AssistantNote.NOT_UNDERSTOOD)
+            is ModelReply.Text -> if (QuestionResolver.isQuestion(text)) {
+                current.startNewTopic()
+                addAnswer(QuestionResolver.resolve(ParsedRequest.Ask(null, null, null), text, state.categories, today()))
+            } else addAssistant(
+                if (reply.text.isBlank() || inventsFigures(reply.text, text)) ChatEntry(newId(), ChatRole.ASSISTANT, note = AssistantNote.NOT_UNDERSTOOD)
                 else ChatEntry(newId(), ChatRole.ASSISTANT, text = reply.text)
             )
             is ModelReply.ToolCalls -> {
@@ -312,6 +334,14 @@ class AssistantViewModel(
             .map { request -> widenDelete(repairDates(request, UserDateHint.find(userText, today())), userText) }
             // Con varias acciones no se sabe a cuál se refiere cada palabra: no se completa ninguna.
             .let { requests -> if (requests.size == 1) requests.map { completeDelete(it, userText) } else requests }
+        // Preguntar solo lee: se responde sin tarjeta. Si el mensaje también pide un cambio, manda el cambio.
+        // Una frase que es claramente una pregunta nunca acaba en un cambio, aunque el modelo se confunda.
+        val questions = parsed.filterIsInstance<ParsedRequest.Ask>()
+            .ifEmpty { if (QuestionResolver.isQuestion(userText)) listOf(ParsedRequest.Ask(null, null, null)) else emptyList() }
+        if (questions.isNotEmpty() && (QuestionResolver.isQuestion(userText) || parsed.all { it is ParsedRequest.Ask || it == ParsedRequest.Unusable })) {
+            questions.map { QuestionResolver.resolve(it, userText, categories, today()) }.distinct().take(MAX_QUESTIONS).forEach { addAnswer(it) }
+            return
+        }
         // 1. «Gasté 5 en café» y «10 en taxi» pueden llegar como dos llamadas: se muestran juntas.
         val creations = parsed.filterIsInstance<ParsedRequest.Ready>().map { it.proposal }
             .filterIsInstance<AssistantProposal.CreateMovements>()
@@ -371,7 +401,33 @@ class AssistantViewModel(
         is ParsedRequest.DeleteMonthly -> MovementMatcher
             .matchRules(recurring.observeRules().first(), request.query, userText, categories, ASSISTANT_CURRENCY)
             .takeIf { it.candidates.isNotEmpty() }?.let { AssistantProposal.DeleteMonthly(it.candidates, it.selectedId) }
-        ParsedRequest.Unusable -> null
+        // Las preguntas no proponen cambios; se atienden antes de llegar aquí.
+        is ParsedRequest.Ask, ParsedRequest.Unusable -> null
+    }
+
+    /**
+     * Calcula la respuesta a una pregunta con los datos locales y la añade al chat.
+     *
+     * Entrada: pregunta ya resuelta. Efectos: solo lee del repositorio; no guarda nada.
+     * Se leen todos los movimientos del periodo, sin límite: un total recortado sería falso.
+     */
+    private suspend fun addAnswer(question: MovementQuestion) {
+        val from = (question.period.start ?: TransactionDateCodec.MIN_DATE).atStartOfDay(clock.zone).toInstant()
+        val to = question.period.end.plusDays(1).atStartOfDay(clock.zone).toInstant().minusMillis(1)
+        val movements = transactions.findBetween(from, to, Int.MAX_VALUE)
+        val categories = _uiState.value.categories
+        val answer = withContext(computeDispatcher) { QuestionResolver.answer(question, movements, categories, clock.zone) }
+        addAssistant(ChatEntry(newId(), ChatRole.ASSISTANT, answer = answer))
+    }
+
+    /**
+     * Detecta una frase del modelo con cifras que el usuario no ha escrito.
+     *
+     * El modelo no ve los movimientos: un importe suyo en una respuesta libre siempre es inventado.
+     */
+    private fun inventsFigures(reply: String, userText: String): Boolean {
+        val said = FIGURES.findAll(userText).map { it.value }.toSet()
+        return FIGURES.findAll(reply).any { it.value !in said }
     }
 
     /**
