@@ -145,6 +145,9 @@ class EncryptedStorageTest {
             db.execSQL("INSERT INTO recurring_expenses VALUES ('rule',1000,'EUR',5,20701,NULL,NULL,4294967297,'EXPENSE')")
         }
         malformedCopy { it.execSQL("UPDATE transactions SET currencyCode = 'XXX'") }
+        // Un límite a medias o no positivo tampoco es válido.
+        malformedCopy { it.execSQL("UPDATE categories SET limitMinor = 100") }
+        malformedCopy { it.execSQL("UPDATE categories SET limitMinor = 0, limitCurrency = 'EUR'") }
     }
 
     /** Los límites JSON deben ser enteros originales, incluidos Long.MAX_VALUE; strings/reales/versiones se rechazan. */
@@ -169,6 +172,7 @@ class EncryptedStorageTest {
             EncryptedDatabase.build(base, sourceName, password.toByteArray()).use { room ->
                 val db = room.openHelper.writableDatabase
                 // Una copia v3 real no tiene el tipo de regla, que llegó con la v5.
+                removeV6Schema(db)
                 db.execSQL("ALTER TABLE recurring_expenses DROP COLUMN type")
                 db.execSQL("INSERT INTO recurring_expenses VALUES ('rule',1000,'EUR',5,?,NULL,NULL,1)", arrayOf(date.toEpochDay()))
                 db.execSQL("INSERT INTO transactions (id,type,amountMinor,currencyCode,occurredAtEpochMillis,recurringExpenseId,recurrenceDateEpochDay) VALUES ('converted','INCOME',1000,'EUR',?,'rule',?)",
@@ -188,6 +192,30 @@ class EncryptedStorageTest {
         } finally { target.close(); base.deleteDatabase(sourceName); base.deleteDatabase(targetName) }
     }
 
+    /** Una copia v5, la de la versión anterior de Luma, se restaura sin límites ni propuestas respondidas. */
+    @Test fun backupFromPreviousVersionIsStillRestored() = runBlocking {
+        System.loadLibrary("sqlcipher")
+        val sourceName = "test-v5-${java.util.UUID.randomUUID()}.db"
+        val targetName = "test-v6-${java.util.UUID.randomUUID()}.db"
+        val password = "fictional backup secret 12345"
+        val target = EncryptedDatabase.build(base, targetName, key.copyOf())
+        try {
+            EncryptedDatabase.build(base, sourceName, password.toByteArray()).use { room ->
+                val db = room.openHelper.writableDatabase
+                insertFixture(db)
+                removeV6Schema(db)
+                db.version = 5
+            }
+            target.openHelper.writableDatabase.execSQL("UPDATE categories SET limitMinor = 100, limitCurrency = 'EUR'")
+            val repository = EncryptedBackupRepository(base, target, clock)
+            repository.restore(base.getDatabasePath(sourceName), password.toCharArray())
+            target.openHelper.writableDatabase.query("SELECT COUNT(*), COUNT(limitMinor) FROM categories").use {
+                it.moveToFirst(); assertEquals(9, it.getInt(0)); assertEquals(0, it.getInt(1))
+            }
+            assertEquals("fixture", target.transactionDao().observeAll().first().single().id)
+        } finally { target.close(); base.deleteDatabase(sourceName); base.deleteDatabase(targetName) }
+    }
+
     /** La copia v4 preserva una cuota omitida; exportar/verificar/restaurar no cambia su semántica. */
     @Test fun encryptedBackupRoundTripKeepsDeletedOccurrences() = runBlocking {
         System.loadLibrary("sqlcipher")
@@ -201,10 +229,19 @@ class EncryptedStorageTest {
             rules.saveAndGenerate(RecurringExpense("rule", Money(1234, "BHD"), 5, date, null, null, true), date, ZoneOffset.UTC)
             val id = room.transactionDao().observeAll().first().single().id
             dev.okami.luma.data.TransactionRepositoryImpl(room.transactionDao()).delete(id)
+            // Los límites y las propuestas respondidas también viajan en la copia.
+            val categories = dev.okami.luma.data.CategoryRepositoryImpl(room, room.categoryDao(), room.transactionDao(), room.recurringExpenseDao())
+            val limited = categories.observeCategories().first().first().copy(monthlyLimit = Money(20050, "EUR"))
+            categories.update(limited)
+            room.monthlySuggestionDao().answer(dev.okami.luma.data.local.AnsweredSuggestionEntity("EUR|ficticio"))
             val repository = EncryptedBackupRepository(base, room, clock)
             repository.export(android.net.Uri.fromFile(file), password.toCharArray())
             assertEquals(0L, repository.inspect(file, password.toCharArray()).transactions)
+            categories.update(limited.copy(monthlyLimit = null))
+            room.openHelper.writableDatabase.execSQL("DELETE FROM answered_suggestions")
             repository.restore(file, password.toCharArray())
+            assertTrue(limited in categories.observeCategories().first())
+            assertEquals(listOf("EUR|ficticio"), room.monthlySuggestionDao().observeAnswered().first())
             rules.generateDue(date, ZoneOffset.UTC)
             assertTrue(room.transactionDao().observeAll().first().isEmpty())
         } finally { room.close(); file.delete(); base.deleteDatabase(name) }
@@ -276,6 +313,13 @@ class EncryptedStorageTest {
                 it.moveToFirst(); assertEquals(1250L, it.getLong(0))
             }
         } finally { target.close(); base.deleteDatabase(sourceName); base.deleteDatabase(targetName) }
+    }
+
+    /** Retira lo que añadió la v6 para simular una copia anterior; efecto solo sobre la base de prueba. */
+    private fun removeV6Schema(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE categories DROP COLUMN limitMinor")
+        db.execSQL("ALTER TABLE categories DROP COLUMN limitCurrency")
+        db.execSQL("DROP TABLE answered_suggestions")
     }
 
     /** Inserta una transacción ficticia sin categorías; sirve para migración, backup y filtros. */

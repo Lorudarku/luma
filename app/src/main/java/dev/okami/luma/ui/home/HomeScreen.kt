@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okami.luma.R
 import dev.okami.luma.domain.model.Category
+import dev.okami.luma.domain.model.CategoryLimitStatus
 import dev.okami.luma.domain.model.ExplorerDashboard
 import dev.okami.luma.domain.model.RecurringExpense
 import dev.okami.luma.domain.model.TransactionType
@@ -67,6 +68,8 @@ import dev.okami.luma.ui.explorer.PeriodHeader
 import dev.okami.luma.ui.explorer.SpendingBarsChart
 import dev.okami.luma.ui.explorer.chartFraction
 import dev.okami.luma.ui.recurring.RecurringExpensesViewModel
+import dev.okami.luma.ui.recurring.SuggestionActions
+import dev.okami.luma.ui.recurring.SuggestionCard
 import dev.okami.luma.ui.theme.LumaThemeTokens
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -91,8 +94,10 @@ class HomeActions(
  *
  * Entradas: explorador (periodo y panel), mensualidades, acciones de navegación y modificador.
  * Salida: lista de tarjetas que se leen de arriba abajo sin porcentajes: dinero actual, resultado
- * del periodo, ritmo de gasto (semana o mes) o gasto por meses (año o todo), categorías y pagos.
- * Pasos: 1) cabecera y periodo; 2) moneda y estados; 3) tarjetas del panel; 4) próximos pagos.
+ * del periodo, límites del mes, ritmo de gasto (semana o mes) o gasto por meses (año o todo),
+ * categorías y pagos.
+ * Pasos: 1) cabecera y periodo; 2) moneda y estados; 3) tarjetas del panel; 4) gastos que parecen
+ * mensuales, de uno en uno, y próximos pagos.
  */
 @Composable
 fun HomeScreen(
@@ -104,6 +109,7 @@ fun HomeScreen(
     val summary by explorer.summary.collectAsStateWithLifecycle()
     val filter by explorer.filter.collectAsStateWithLifecycle()
     val categories by explorer.catalog.collectAsStateWithLifecycle()
+    val limits by explorer.limits.collectAsStateWithLifecycle()
     val recurringState by recurring.uiState.collectAsStateWithLifecycle()
     var currency by remember { mutableStateOf<String?>(null) }
     val dashboard = summary.dashboards.firstOrNull { it.currency == currency } ?: summary.dashboards.firstOrNull()
@@ -138,6 +144,14 @@ fun HomeScreen(
         if (dashboard != null) {
             item { NowCard(dashboard) }
             item { ResultCard(dashboard, filter, today) }
+            // «Este mes» solo tiene sentido si el periodo visible incluye hoy.
+            val current = limits.filter { it.limit.currencyCode == dashboard.currency }
+            if (current.isNotEmpty() && filter.end.let { it == null || it >= today }) item {
+                LimitsCard(current) { status ->
+                    explorer.showLimitMovements(status)
+                    actions.onOpenTransactions()
+                }
+            }
             dashboard.pace?.let { pace -> item { PaceCard(pace, dashboard.currency, today) } }
             dashboard.history?.let { history ->
                 item { HistoryCard(history, dashboard.currency) { date -> explorer.showPeriod(if (history.byYear) StatisticsPeriod.YEAR else StatisticsPeriod.MONTH, date) } }
@@ -149,7 +163,18 @@ fun HomeScreen(
                 }
             }
         }
-        // 4. Lo que viene.
+        // 4. Lo que viene: primero lo que espera una respuesta.
+        recurringState.suggestions.firstOrNull()?.let { suggestion ->
+            item {
+                if (recurringState.error) Text(stringResource(R.string.recurring_save_error), color = MaterialTheme.colorScheme.error)
+                SuggestionCard(suggestion, categoryOf(suggestion.categoryId)?.let { "${it.emoji} ${it.name}" }, recurringState.isSaving,
+                    SuggestionActions(recurring::acceptSuggestion, onEdit = {
+                        // El formulario vive en la página de mensuales.
+                        recurring.editSuggestion(it)
+                        actions.onManageRecurring()
+                    }, recurring::dismissSuggestion))
+            }
+        }
         if (upcoming.isNotEmpty()) item { UpcomingCard(upcoming, categoryOf, today, actions.onManageRecurring) }
     }
 }
@@ -236,6 +261,36 @@ private fun AmountRow(label: String, amount: String, color: Color, bold: Boolean
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = weight, modifier = Modifier.weight(1f))
         Text(amount, style = MaterialTheme.typography.titleMedium, color = color, fontWeight = weight)
+    }
+}
+
+/**
+ * Cuánto queda este mes en cada categoría con límite, en frases y en dinero.
+ *
+ * Entradas: límites, primero los más justos, y acción al tocar uno (abre sus movimientos del mes).
+ * La barra solo acompaña: se llena con lo gastado y cambia de color al pasarse.
+ */
+@Composable
+private fun LimitsCard(limits: List<CategoryLimitStatus>, onOpen: (CategoryLimitStatus) -> Unit) {
+    LumaCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
+        Text(stringResource(R.string.limits_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+        limits.forEach { status ->
+            val currency = status.limit.currencyCode
+            val amount = formatMoneyDisplay(kotlin.math.abs(status.remaining), currency)
+            val sentence = when {
+                status.remaining > 0 -> stringResource(R.string.limit_left, amount, status.category.name)
+                status.remaining < 0 -> stringResource(R.string.limit_exceeded, amount, status.category.name)
+                else -> stringResource(R.string.limit_reached, status.category.name)
+            }
+            Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable { onOpen(status) }.padding(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("${status.category.emoji} $sentence", style = MaterialTheme.typography.bodyLarge)
+                ProportionBar(chartFraction(status.spent, 0, status.limit.amountMinor),
+                    if (status.remaining < 0) LumaThemeTokens.financeColors.expense else MaterialTheme.colorScheme.primary)
+                Text(stringResource(R.string.limit_spent, formatMoneyDisplay(status.spent, currency), formatMoneyDisplay(status.limit.amountMinor, currency)),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
 
@@ -426,9 +481,15 @@ private fun CategoryBar(label: String, amount: String, fraction: Float, color: C
             Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Text(amount, style = MaterialTheme.typography.titleSmall)
         }
-        Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
-            Box(Modifier.fillMaxWidth(fraction.coerceIn(0.02f, 1f)).fillMaxHeight().clip(CircleShape).background(color))
-        }
+        ProportionBar(fraction, color)
+    }
+}
+
+/** Barra horizontal decorativa; entradas: fracción 0..1, con un mínimo visible, y color. */
+@Composable
+private fun ProportionBar(fraction: Float, color: Color) {
+    Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        Box(Modifier.fillMaxWidth(fraction.coerceIn(0.02f, 1f)).fillMaxHeight().clip(CircleShape).background(color))
     }
 }
 

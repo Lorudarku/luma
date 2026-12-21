@@ -41,10 +41,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okami.luma.R
 import dev.okami.luma.domain.model.Category
 import dev.okami.luma.domain.model.RecurringExpense
-import dev.okami.luma.domain.validation.AmountInputError
 import dev.okami.luma.ui.common.CategorySelector
 import dev.okami.luma.ui.common.LumaCard
 import dev.okami.luma.ui.common.PastDatePickerField
+import dev.okami.luma.ui.common.amountErrorText
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.SegmentedButton
@@ -88,12 +88,13 @@ fun RecurringExpensesRoute(
         onDismissDelete = viewModel::dismissDelete,
         onConfirmDelete = viewModel::confirmDelete,
         onDismissError = viewModel::dismissError,
+        suggestionActions = SuggestionActions(viewModel::acceptSuggestion, viewModel::editSuggestion, viewModel::dismissSuggestion),
         modifier = modifier,
     )
 }
 
 /**
- * Renderiza reglas activas/inactivas y sus diálogos de gestión.
+ * Renderiza propuestas pendientes, reglas activas/inactivas y sus diálogos de gestión.
  *
  * Entradas: estado inmutable y callbacks.
  * Salida: superficie Material 3 sin acceso directo a Room.
@@ -118,6 +119,7 @@ fun RecurringExpensesScreen(
     onDismissDelete: () -> Unit,
     onConfirmDelete: () -> Unit,
     onDismissError: () -> Unit,
+    suggestionActions: SuggestionActions,
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -149,8 +151,13 @@ fun RecurringExpensesScreen(
             }
             when {
                 state.isLoading -> CircularProgressIndicator()
-                state.rules.isEmpty() -> Text(stringResource(R.string.recurring_empty))
+                state.rules.isEmpty() && state.suggestions.isEmpty() -> Text(stringResource(R.string.recurring_empty))
                 else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 96.dp)) {
+                    // Las propuestas van primero: son lo único que espera una respuesta.
+                    items(state.suggestions, key = { "suggestion:${it.patternKey}" }) { suggestion ->
+                        SuggestionCard(suggestion, state.categories.firstOrNull { it.id == suggestion.categoryId }?.let { "${it.emoji} ${it.name}" },
+                            state.isSaving, suggestionActions)
+                    }
                     items(state.rules, key = RecurringExpense::id) { rule ->
                         RecurringRuleRow(
                             rule = rule,
@@ -329,7 +336,7 @@ private fun RecurringRuleFormDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (form.editingId == null) {
+                if (form.editingId == null && form.suggestion == null) {
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                         listOf(TransactionType.EXPENSE to R.string.expense, TransactionType.INCOME to R.string.income_singular)
                             .forEachIndexed { index, (type, label) ->
@@ -350,7 +357,7 @@ private fun RecurringRuleFormDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     isError = form.amountError != null,
                     supportingText = form.amountError?.let { error ->
-                        { Text(recurringAmountError(error)) }
+                        { Text(amountErrorText(error)) }
                     },
                     singleLine = true,
                 )
@@ -379,20 +386,4 @@ private fun RecurringRuleFormDialog(
         confirmButton = { TextButton(onClick = onSave, enabled = !isSaving) { Text(stringResource(if (isSaving) R.string.saving else R.string.save)) } },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !isSaving) { Text(stringResource(R.string.cancel)) } },
     )
-}
-
-/**
- * Traduce un error monetario de dominio a texto breve del formulario recurrente.
- *
- * Entrada: error tipado.
- * Salida: mensaje en español.
- */
-@Composable
-private fun recurringAmountError(error: AmountInputError): String = when (error) {
-    AmountInputError.EMPTY -> stringResource(R.string.amount_empty)
-    AmountInputError.INVALID_FORMAT -> stringResource(R.string.amount_invalid)
-    AmountInputError.INVALID_CURRENCY -> stringResource(R.string.currency_invalid)
-    AmountInputError.TOO_MANY_DECIMALS -> stringResource(R.string.amount_too_many_decimals)
-    AmountInputError.NON_POSITIVE -> stringResource(R.string.amount_non_positive)
-    AmountInputError.OVERFLOW -> stringResource(R.string.amount_too_large)
 }

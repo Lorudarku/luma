@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -28,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -35,6 +39,8 @@ import dev.okami.luma.R
 import dev.okami.luma.domain.model.Category
 import dev.okami.luma.ui.common.CategoryAvatar
 import dev.okami.luma.ui.common.LumaCard
+import dev.okami.luma.ui.common.amountErrorText
+import dev.okami.luma.ui.common.formatMoneyDisplay
 
 private val COMMON_EMOJIS = listOf("🍎", "💻", "🍽️", "⛽", "🏠", "🚗", "💊", "🎮", "📦")
 
@@ -55,6 +61,7 @@ fun CategoriesRoute(viewModel: CategoriesViewModel, modifier: Modifier = Modifie
         onDismissForm = viewModel::dismissForm,
         onNameChange = viewModel::updateName,
         onEmojiChange = viewModel::updateEmoji,
+        onLimitChange = viewModel::updateLimit,
         onSave = viewModel::save,
         onDismissDelete = viewModel::dismissDelete,
         onConfirmDelete = viewModel::confirmDelete,
@@ -80,6 +87,7 @@ fun CategoriesScreen(
     onDismissForm: () -> Unit,
     onNameChange: (String) -> Unit,
     onEmojiChange: (String) -> Unit,
+    onLimitChange: (String) -> Unit,
     onSave: () -> Unit,
     onDismissDelete: () -> Unit,
     onConfirmDelete: () -> Unit,
@@ -114,7 +122,7 @@ fun CategoriesScreen(
 
     // 3. Diálogos de alta/edición y de borrado.
     if (state.isFormVisible) {
-        CategoryFormDialog(state.form, onDismissForm, onNameChange, onEmojiChange, onSave)
+        CategoryFormDialog(state.form, onDismissForm, onNameChange, onEmojiChange, onLimitChange, onSave)
     }
     if (state.pendingDeleteId != null) {
         CategoryDeleteDialog(onDismissDelete, onConfirmDelete)
@@ -139,7 +147,7 @@ private fun CategoryErrorCard(onDismiss: () -> Unit) {
 }
 
 /**
- * Lista de categorías: nombre con su icono y las acciones de editar y borrar.
+ * Lista de categorías: nombre con su icono, su límite mensual si lo tiene y las acciones de editar y borrar.
  *
  * Entradas: catálogo y acciones de editar y borrar.
  * Salida: lista desplazable con un margen final para no quedar bajo el botón de nueva categoría.
@@ -151,8 +159,13 @@ private fun CategoryList(categories: List<Category>, onEdit: (Category) -> Unit,
             LumaCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     CategoryAvatar(category, isIncome = false)
-                    Text(category.name, style = MaterialTheme.typography.titleMedium, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Column(Modifier.weight(1f)) {
+                        Text(category.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        category.monthlyLimit?.let {
+                            Text(stringResource(R.string.category_limit_summary, formatMoneyDisplay(it.amountMinor, it.currencyCode)),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                     TextButton(onClick = { onEdit(category) }) { Text(stringResource(R.string.edit)) }
                     TextButton(onClick = { onDelete(category) }) {
                         Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
@@ -163,13 +176,14 @@ private fun CategoryList(categories: List<Category>, onEdit: (Category) -> Unit,
     }
 }
 
-/** Edita nombre y emoji ofreciendo accesos rápidos Unicode del sistema. */
+/** Edita nombre, emoji (con accesos rápidos Unicode del sistema) y límite mensual opcional. */
 @Composable
 private fun CategoryFormDialog(
     form: CategoryFormState,
     onDismiss: () -> Unit,
     onNameChange: (String) -> Unit,
     onEmojiChange: (String) -> Unit,
+    onLimitChange: (String) -> Unit,
     onSave: () -> Unit,
 ) {
     AlertDialog(
@@ -183,7 +197,7 @@ private fun CategoryFormDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = form.name,
                     onValueChange = onNameChange,
@@ -211,6 +225,18 @@ private fun CategoryFormDialog(
                         TextButton(onClick = { onEmojiChange(emoji) }) { Text(emoji) }
                     }
                 }
+                OutlinedTextField(
+                    value = form.limitText,
+                    onValueChange = onLimitChange,
+                    label = { Text(stringResource(R.string.category_limit)) },
+                    suffix = { Text(form.limitCurrency) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    isError = form.limitError != null,
+                    supportingText = {
+                        Text(form.limitError?.let { amountErrorText(it) } ?: stringResource(R.string.category_limit_hint))
+                    },
+                    singleLine = true,
+                )
             }
         },
         confirmButton = { TextButton(onClick = onSave) { Text(stringResource(R.string.save)) } },

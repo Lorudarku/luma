@@ -59,8 +59,8 @@ object DemoData {
      *
      * Entradas: contenedor de la sesión abierta, hoy y zona horaria.
      * Efectos: solo con [BuildConfig.DEMO_VAULT]; inserta tres nóminas, movimientos variados y reglas
-     * mensuales con sus cargos vencidos. Pasos: 1) sale si no es demo o ya hay datos; 2) movimientos;
-     * 3) reglas y generación de lo vencido.
+     * mensuales con sus cargos vencidos y dos límites. Pasos: 1) sale si no es demo o ya hay datos;
+     * 2) movimientos; 3) reglas y generación de lo vencido; 4) un límite holgado y otro ajustado.
      */
     suspend fun seedIfEmpty(container: AppContainer, today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()) {
         // 1. Nunca toca una base con datos ni se ejecuta fuera de la demo.
@@ -73,7 +73,9 @@ object DemoData {
             val day = month.withDayOfMonth(28)
             Sample(0, TransactionType.INCOME, 185_000, "Nómina ficticia", null) to (if (day.isAfter(today)) day.minusMonths(1) else day)
         }.distinctBy { it.second }
-        (samples.map { it to today.minusDays(it.daysAgo) } + salaries).forEachIndexed { index, (sample, date) ->
+        // Un pago que se repite sin regla, para que Luma lo proponga como mensual.
+        val insurance = (0L..2L).map { Sample(0, TransactionType.EXPENSE, 2_350, "Seguro de ejemplo", "default-home") to today.minusDays(4).minusMonths(it) }
+        (samples.map { it to today.minusDays(it.daysAgo) } + salaries + insurance).forEachIndexed { index, (sample, date) ->
             container.transactionRepository.add(
                 Transaction(
                     id = "demo-$index", type = sample.type, money = Money(sample.minor, CURRENCY),
@@ -90,5 +92,10 @@ object DemoData {
             )
         }
         container.recurringExpenseRepository.generateDue(today, zone)
+        // 4. Solo sobre categorías que sigan existiendo.
+        val limits = mapOf("default-food" to 25_000L, "default-leisure" to 3_000L)
+        container.categoryRepository.observeCategories().first().forEach { category ->
+            limits[category.id]?.let { container.categoryRepository.update(category.copy(monthlyLimit = Money(it, CURRENCY))) }
+        }
     }
 }

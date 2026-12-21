@@ -41,11 +41,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okami.luma.R
 import dev.okami.luma.domain.model.Category
 import dev.okami.luma.domain.model.TransactionType
-import dev.okami.luma.domain.validation.AmountInputError
 import dev.okami.luma.domain.validation.AmountParseResult
 import dev.okami.luma.domain.validation.MoneyInputParser
 import dev.okami.luma.ui.common.CategorySelector
 import dev.okami.luma.ui.common.PastDatePickerField
+import dev.okami.luma.ui.common.amountErrorText
 import dev.okami.luma.ui.common.formatMoneyDisplay
 import java.time.LocalDate
 
@@ -304,7 +304,7 @@ private fun TransactionFormSheet(
                     textStyle = MaterialTheme.typography.headlineMedium,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     isError = form.amountError != null,
-                    supportingText = form.amountError?.let { error -> { Text(amountErrorMessage(error)) } },
+                    supportingText = form.amountError?.let { error -> { Text(amountErrorText(error)) } },
                     singleLine = true,
                 )
                 // 3. Campos secundarios.
@@ -426,20 +426,4 @@ private fun DeleteConfirmationDialog(onDismiss: () -> Unit, onConfirm: () -> Uni
         confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.delete)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
-}
-
-/**
- * Traduce un error monetario tipado a un mensaje del formulario.
- *
- * Entrada: error del parser exacto.
- * Salida: texto en español.
- */
-@Composable
-private fun amountErrorMessage(error: AmountInputError): String = when (error) {
-    AmountInputError.EMPTY -> stringResource(R.string.amount_empty)
-    AmountInputError.INVALID_FORMAT -> stringResource(R.string.amount_invalid)
-    AmountInputError.INVALID_CURRENCY -> stringResource(R.string.currency_invalid)
-    AmountInputError.TOO_MANY_DECIMALS -> stringResource(R.string.amount_too_many_decimals)
-    AmountInputError.NON_POSITIVE -> stringResource(R.string.amount_non_positive)
-    AmountInputError.OVERFLOW -> stringResource(R.string.amount_too_large)
 }

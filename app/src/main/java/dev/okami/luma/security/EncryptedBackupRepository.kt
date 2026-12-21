@@ -7,6 +7,7 @@ import androidx.sqlite.db.SimpleSQLiteQuery
 import androidx.sqlite.db.SupportSQLiteDatabase
 import dev.okami.luma.data.local.LumaDatabase
 import dev.okami.luma.data.local.recurrenceMonth
+import dev.okami.luma.data.mapper.categoryLimit
 import dev.okami.luma.domain.model.*
 import dev.okami.luma.domain.validation.TransactionDateCodec
 import net.zetetic.database.sqlcipher.SQLiteDatabase
@@ -174,7 +175,7 @@ class EncryptedBackupRepository(private val context: Context, private val databa
      * Rechaza SQL activo, tipos coercionables, límites y referencias inválidas; v3 se adapta al restaurar.
      */
     private fun validate(db: SupportSQLiteDatabase, signal: CancellationSignal): BackupSummary {
-        require(db.version in 3..5)
+        require(db.version in 3..6)
         val tables = sourceTables(db.version)
         val actualTables = mutableSetOf<String>()
         // 1. Nunca contar una vista ni evaluar columnas generadas provenientes del archivo.
@@ -205,14 +206,18 @@ class EncryptedBackupRepository(private val context: Context, private val databa
         requireUnique(db, "saved_filters", "name", signal)
         // El registro de meses existe desde la v4: también las copias v5 deben validarlo.
         if (db.version >= 4) requireUnique(db, "recurring_occurrences", "ruleId, monthEpoch", signal)
+        if (db.version >= 6) requireUnique(db, "answered_suggestions", "patternKey", signal)
         val today = LocalDate.now(clock)
         val categories = mutableSetOf<String>()
-        query(db, "SELECT id, name, emoji, isDefault, normalizedName FROM categories", signal).use { c ->
+        // Los límites por categoría llegaron con la v6.
+        val limit = if (db.version >= 6) "limitMinor, limitCurrency" else "NULL, NULL"
+        query(db, "SELECT id, name, emoji, isDefault, normalizedName, $limit FROM categories", signal).use { c ->
             while (c.moveToNext()) {
                 signal.throwIfCanceled()
                 val flag = c.getLong(3)
                 require(flag in 0L..1L)
-                val category = Category(c.getString(0), c.getString(1), c.getString(2), flag == 1L)
+                val category = Category(c.getString(0), c.getString(1), c.getString(2), flag == 1L,
+                    categoryLimit(if (c.isNull(5)) null else c.getLong(5), c.getString(6)))
                 require(c.getString(4) == normalizeCategoryName(category.name) && categories.add(category.id))
             }
         }
@@ -270,16 +275,21 @@ class EncryptedBackupRepository(private val context: Context, private val databa
     private fun validateStorageTypes(db: SupportSQLiteDatabase, tables: List<String>, signal: CancellationSignal) {
         val integerColumns = mapOf(
             "transactions" to setOf("amountMinor", "occurredAtEpochMillis", "recurrenceDateEpochDay"),
-            "categories" to setOf("isDefault"),
+            "categories" to setOf("isDefault", "limitMinor"),
             "recurring_expenses" to setOf("amountMinor", "dayOfMonth", "startDateEpochDay", "active"),
             "recurring_occurrences" to setOf("monthEpoch"),
             "saved_filters" to emptySet(),
+            "answered_suggestions" to emptySet(),
         )
-        val nullable = setOf("description", "categoryId", "recurringExpenseId", "recurrenceDateEpochDay")
+        val nullable = setOf("description", "categoryId", "recurringExpenseId", "recurrenceDateEpochDay", "limitMinor", "limitCurrency")
         tables.forEach { table ->
             val current = database.openHelper.writableDatabase.query("SELECT * FROM $table LIMIT 0").use { it.columnNames.toSet() }
-            // Las copias anteriores a la v5 no tienen el tipo de regla; al restaurar toma su valor por defecto.
-            val expected = if (table == "recurring_expenses" && db.version < 5) current - "type" else current
+            // Las copias antiguas no tienen el tipo de regla (v5) ni los límites (v6): al restaurar toman su valor por defecto.
+            val expected = when {
+                table == "recurring_expenses" && db.version < 5 -> current - "type"
+                table == "categories" && db.version < 6 -> current - setOf("limitMinor", "limitCurrency")
+                else -> current
+            }
             // table_info excluye columnas generadas ocultas; SELECT * debe coincidir exactamente también.
             query(db, "PRAGMA table_xinfo($table)", signal).use { c ->
                 while (c.moveToNext()) require(c.getInt(c.getColumnIndexOrThrow("hidden")) == 0)
@@ -306,7 +316,7 @@ class EncryptedBackupRepository(private val context: Context, private val databa
     private fun count(db: SupportSQLiteDatabase, table: String, signal: CancellationSignal): Long {
         val limit = when (table) {
             "transactions", "recurring_occurrences" -> 1_000_000L
-            "categories", "recurring_expenses" -> 10_000L
+            "categories", "recurring_expenses", "answered_suggestions" -> 10_000L
             "saved_filters" -> 1_000L
             else -> error("Unknown table")
         }
@@ -323,8 +333,10 @@ class EncryptedBackupRepository(private val context: Context, private val databa
         }
     }
 
-    /** Obtiene la lista constante por versión; entrada validada; v3 no tiene registro de meses omitidos. */
-    private fun sourceTables(version: Int): List<String> = if (version == 3) EncryptedDatabase.TABLES - "recurring_occurrences" else EncryptedDatabase.TABLES
+    /** Obtiene la lista constante por versión; entrada validada; v3 no registra meses tratados ni v5 propuestas respondidas. */
+    private fun sourceTables(version: Int): List<String> = EncryptedDatabase.TABLES.filterNot {
+        (it == "recurring_occurrences" && version < 4) || (it == "answered_suggestions" && version < 6)
+    }
 
     /** Ejecuta SQL constante con cancelación nativa; entradas conexión/SQL/señal; salida cursor que debe cerrarse. */
     private fun query(db: SupportSQLiteDatabase, sql: String, signal: CancellationSignal) = db.query(SimpleSQLiteQuery(sql), signal)

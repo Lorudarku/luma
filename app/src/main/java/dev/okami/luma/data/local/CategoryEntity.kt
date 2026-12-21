@@ -14,4 +14,7 @@ data class CategoryEntity(
     val normalizedName: String,
     val emoji: String,
     val isDefault: Boolean,
+    /** Límite mensual en unidades mínimas; va siempre junto a [limitCurrency] y ambos faltan si no hay. */
+    val limitMinor: Long? = null,
+    val limitCurrency: String? = null,
 )

@@ -50,6 +50,7 @@ class CategoriesScreenTest {
                     onDismissForm = {},
                     onNameChange = {},
                     onEmojiChange = {},
+                    onLimitChange = {},
                     onSave = {},
                     onDismissDelete = {},
                     onConfirmDelete = {},

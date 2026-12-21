@@ -150,7 +150,7 @@ class MainActivity : FragmentActivity() {
             container.categoryRepository,
         ))[CategoriesViewModel::class.java]
         val recurring = ViewModelProvider(session, RecurringExpensesViewModel.factory(
-            container.recurringExpenseRepository, container.categoryRepository,
+            container.recurringExpenseRepository, container.categoryRepository, container.monthlySuggestionRepository,
         ))[RecurringExpensesViewModel::class.java]
         val explorer = ViewModelProvider(session, ExplorerViewModel.factory(
             container.explorerRepository, container.categoryRepository,

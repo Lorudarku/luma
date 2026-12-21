@@ -134,6 +134,23 @@ class LumaDatabaseMigrationTest {
         }
     }
 
+    /** v5→v6 deja las categorías sin límite y añade las propuestas respondidas sin tocar datos. */
+    @Test fun migrationFromFiveToSixAddsEmptyLimits() {
+        val name = "luma-migration-v6-test"
+        helper.createDatabase(name, 5).apply {
+            execSQL("INSERT INTO categories VALUES ('food','Comida','comida','🍎',1)")
+            insertLegacyTransaction()
+            close()
+        }
+        helper.runMigrationsAndValidate(name, 6, true, LumaDatabase.MIGRATION_5_6).use { db ->
+            db.query("SELECT name, limitMinor, limitCurrency FROM categories").use {
+                it.moveToFirst(); assertEquals("Comida", it.getString(0)); assertTrueSqlNull(it, 1); assertTrueSqlNull(it, 2)
+            }
+            db.query("SELECT amountMinor FROM transactions").use { it.moveToFirst(); assertEquals(1250L, it.getLong(0)) }
+            db.query("SELECT COUNT(*) FROM answered_suggestions").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+        }
+    }
+
     /** v1→v4 completa preserva el importe exacto y valida todos los índices/esquema Room. */
     @Test fun migrationFromOneToFourPreservesMoney() {
         val name = "luma-migration-v1-v4-test"

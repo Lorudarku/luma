@@ -69,6 +69,17 @@ class ExplorerViewModel(private val repository: ExplorerRepository, categories: 
             }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ExplorerSummary())
 
+    /**
+     * Límites del mes en curso; como el dinero actual, no dependen del periodo ni de los filtros.
+     *
+     * Un fallo de lectura los oculta y se muestra como el resto de errores de consulta.
+     */
+    val limits = combine(
+        repository.aggregates(TransactionFilter(start = today.withDayOfMonth(1), end = today, types = setOf(TransactionType.EXPENSE)), clock.zone),
+        categories.observeCategories(),
+        ::categoryLimitStatuses,
+    ).recoverReadError().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     /** Aplica una selección validada a todas las pantallas; nunca publica fechas futuras. */
     fun apply(value: TransactionFilter) {
         require(value.end == null || value.end <= today)
@@ -150,6 +161,12 @@ class ExplorerViewModel(private val repository: ExplorerRepository, categories: 
     fun drillDownToCategory(currency: String, categoryId: String?) {
         apply(filter.value.copy(currencies = setOf(currency), categoryIds = setOfNotNull(categoryId),
             uncategorized = categoryId == null, types = setOf(TransactionType.EXPENSE)))
+    }
+
+    /** Muestra lo gastado este mes en una categoría con límite; retira los demás filtros para que cuadre con su cifra. */
+    fun showLimitMovements(status: CategoryLimitStatus) {
+        mutableFilter.value = TransactionFilter(start = today.withDayOfMonth(1), end = today, period = StatisticsPeriod.MONTH)
+        drillDownToCategory(status.limit.currencyCode, status.category.id)
     }
 
     /** Desplaza un rango completo manteniendo su longitud; rechaza todo avance al futuro. */

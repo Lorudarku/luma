@@ -9,6 +9,11 @@ import dev.okami.luma.domain.model.Category
 import dev.okami.luma.domain.model.MAX_CATEGORY_EMOJI_CODE_POINTS
 import dev.okami.luma.domain.model.MAX_CATEGORY_NAME_LENGTH
 import dev.okami.luma.domain.repository.CategoryRepository
+import dev.okami.luma.domain.validation.AmountInputError
+import dev.okami.luma.domain.validation.AmountParseResult
+import dev.okami.luma.domain.validation.MoneyInputParser
+import dev.okami.luma.ui.common.DEFAULT_CURRENCY_CODE
+import dev.okami.luma.ui.common.formatMinorForInput
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,8 +27,11 @@ data class CategoryFormState(
     val editingId: String? = null,
     val name: String = "",
     val emoji: String = "🍎",
+    val limitText: String = "",
+    val limitCurrency: String = DEFAULT_CURRENCY_CODE,
     val invalidName: Boolean = false,
     val invalidEmoji: Boolean = false,
+    val limitError: AmountInputError? = null,
 )
 
 data class CategoriesUiState(
@@ -64,7 +72,11 @@ class CategoriesViewModel(
     fun edit(category: Category) {
         _uiState.update {
             it.copy(
-                form = CategoryFormState(category.id, category.name, category.emoji),
+                form = CategoryFormState(
+                    category.id, category.name, category.emoji,
+                    limitText = category.monthlyLimit?.let { limit -> formatMinorForInput(limit.amountMinor, limit.currencyCode) }.orEmpty(),
+                    limitCurrency = category.monthlyLimit?.currencyCode ?: DEFAULT_CURRENCY_CODE,
+                ),
                 isFormVisible = true,
             )
         }
@@ -98,6 +110,15 @@ class CategoriesViewModel(
     }
 
     /**
+     * Actualiza el límite mensual del borrador y limpia su error.
+     *
+     * Entrada: importe escrito; vacío significa sin límite.
+     */
+    fun updateLimit(limit: String) {
+        _uiState.update { it.copy(form = it.form.copy(limitText = limit, limitError = null)) }
+    }
+
+    /**
      * Valida y persiste una categoría nueva o editada.
      *
      * Efectos: muestra errores locales o ejecuta la operación suspendida correspondiente.
@@ -109,9 +130,12 @@ class CategoriesViewModel(
         val invalidName = name.isEmpty() || name.length > MAX_CATEGORY_NAME_LENGTH
         val invalidEmoji = emoji.isEmpty() ||
             emoji.codePointCount(0, emoji.length) > MAX_CATEGORY_EMOJI_CODE_POINTS
-        if (invalidName || invalidEmoji) {
+        // El límite es opcional: solo se interpreta si hay algo escrito.
+        val limit = form.limitText.takeIf { it.isNotBlank() }?.let { MoneyInputParser.parse(it, form.limitCurrency) }
+        val limitError = (limit as? AmountParseResult.Invalid)?.error
+        if (invalidName || invalidEmoji || limitError != null) {
             _uiState.update {
-                it.copy(form = form.copy(invalidName = invalidName, invalidEmoji = invalidEmoji))
+                it.copy(form = form.copy(invalidName = invalidName, invalidEmoji = invalidEmoji, limitError = limitError))
             }
             return
         }
@@ -122,6 +146,7 @@ class CategoriesViewModel(
             name = name,
             emoji = emoji,
             isDefault = existing?.isDefault ?: false,
+            monthlyLimit = (limit as? AmountParseResult.Valid)?.money,
         )
         viewModelScope.launch {
             try {

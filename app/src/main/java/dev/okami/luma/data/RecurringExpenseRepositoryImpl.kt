@@ -1,6 +1,7 @@
 package dev.okami.luma.data
 
 import androidx.room.withTransaction
+import dev.okami.luma.data.local.AnsweredSuggestionEntity
 import dev.okami.luma.data.local.LumaDatabase
 import dev.okami.luma.data.local.RecurringExpenseDao
 import dev.okami.luma.data.local.TransactionDao
@@ -9,20 +10,62 @@ import dev.okami.luma.data.local.RecurringOccurrenceEntity
 import dev.okami.luma.data.local.recurrenceMonth
 import dev.okami.luma.data.mapper.toDomain
 import dev.okami.luma.data.mapper.toEntity
+import dev.okami.luma.domain.model.MonthlySuggestion
 import dev.okami.luma.domain.model.RecurringExpense
 import dev.okami.luma.domain.model.Transaction
+import dev.okami.luma.domain.model.TransactionType
 import dev.okami.luma.domain.model.calculateDueOccurrenceDates
+import dev.okami.luma.domain.model.detectMonthlySuggestions
+import dev.okami.luma.domain.model.monthlyPatternKey
+import dev.okami.luma.domain.model.suggestionWindowStart
+import dev.okami.luma.domain.repository.MonthlySuggestionRepository
 import dev.okami.luma.domain.repository.RecurringExpenseRepository
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
 class RecurringExpenseRepositoryImpl(
     private val database: LumaDatabase,
     private val recurringExpenseDao: RecurringExpenseDao,
     private val transactionDao: TransactionDao,
-) : RecurringExpenseRepository {
+) : RecurringExpenseRepository, MonthlySuggestionRepository {
+    private val suggestionDao = database.monthlySuggestionDao()
+
+    /** Combina gastos recientes, reglas y respuestas; el cálculo no ocupa el hilo principal. */
+    override fun observeSuggestions(today: LocalDate, zoneId: ZoneId): Flow<List<MonthlySuggestion>> = combine(
+        suggestionDao.observeCandidates(suggestionWindowStart(today).atStartOfDay(zoneId).toInstant().toEpochMilli()),
+        recurringExpenseDao.observeAll(),
+        suggestionDao.observeAnswered(),
+    ) { movements, rules, answered ->
+        detectMonthlySuggestions(movements.map { it.toDomain() }, rules.map { it.toDomain() }, answered.toSet(), today, zoneId)
+    }.flowOn(Dispatchers.Default)
+
+    /**
+     * Crea la regla aceptada sin duplicar los cargos que ya apuntó el usuario.
+     *
+     * Pasos: 1) inserta la regla; 2) marca como tratados los meses reconocidos, sin vincular ni tocar
+     * sus movimientos; 3) guarda la respuesta; 4) genera lo vencido, que solo existe si el usuario
+     * adelantó la fecha al editar.
+     */
+    override suspend fun accept(suggestion: MonthlySuggestion, rule: RecurringExpense, throughDate: LocalDate, zoneId: ZoneId) {
+        database.withTransaction {
+            recurringExpenseDao.insert(rule.toEntity())
+            suggestion.coveredMonths.forEach {
+                transactionDao.insertOccurrence(RecurringOccurrenceEntity(rule.id, recurrenceMonth(it.atDay(1))))
+            }
+            suggestionDao.answer(AnsweredSuggestionEntity(suggestion.patternKey))
+            generateDueInsideTransaction(throughDate, zoneId)
+        }
+    }
+
+    /** Guarda la clave del gasto descartado. */
+    override suspend fun dismiss(suggestion: MonthlySuggestion) =
+        suggestionDao.answer(AnsweredSuggestionEntity(suggestion.patternKey))
+
     /** Guarda configuración y cuotas atómicamente; entradas: regla, fecha límite y zona; no reescribe histórico. */
     override suspend fun saveAndGenerate(rule: RecurringExpense, throughDate: LocalDate, zoneId: ZoneId) {
         database.withTransaction {
@@ -66,16 +109,20 @@ class RecurringExpenseRepositoryImpl(
     /**
      * Borra la regla, sus meses tratados y, si se pide, sus movimientos.
      *
-     * Pasos: 1) movimientos fuera o desvinculados; 2) registro de meses; 3) la regla. Si la regla
-     * ya no existe se revierte todo.
+     * Pasos: 1) movimientos fuera o desvinculados; 2) registro de meses; 3) la regla; 4) sus cargos
+     * conservados no deben volver como propuesta. Si la regla ya no existe se revierte todo.
      */
     override suspend fun delete(id: String, deleteMovements: Boolean) {
         database.withTransaction {
+            val rule = recurringExpenseDao.findById(id)?.toDomain()
             // 1. Sin regla, sus movimientos no pueden seguir apuntando a ella.
             if (deleteMovements) transactionDao.deleteByRule(id) else transactionDao.unlinkRule(id)
             // 2-3. Sin registro de meses: si se vuelve a crear, empieza de cero.
             recurringExpenseDao.forgetOccurrences(id)
             check(recurringExpenseDao.delete(id) == 1) { "Recurring rule '$id' does not exist." }
+            // 4. Quien borra una mensualidad ya ha dicho que no la quiere.
+            if (rule?.type == TransactionType.EXPENSE) monthlyPatternKey(rule.money.currencyCode, rule.description)
+                ?.let { suggestionDao.answer(AnsweredSuggestionEntity(it)) }
         }
     }
 

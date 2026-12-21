@@ -173,6 +173,36 @@ class TransactionDaoTest {
         assertEquals(1, dao.observeAll().first().size)
     }
 
+    /** Aceptar una propuesta no toca ni duplica lo apuntado; borrar después la regla no la trae de vuelta. */
+    @Test fun acceptedSuggestionNeverDuplicatesRecordedMonths() = runBlocking {
+        val repository = RecurringExpenseRepositoryImpl(database, database.recurringExpenseDao(), dao)
+        val today = LocalDate.of(2026, 12, 21)
+        listOf("2026-10-05", "2026-11-06", "2026-12-05").forEach {
+            dao.insert(entity(it, 1299, LocalDate.parse(it).atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli()).copy(type = "EXPENSE", description = "Ficticio"))
+        }
+        val before = dao.observeAll().first()
+        val suggestion = repository.observeSuggestions(today, ZoneOffset.UTC).first().single()
+        repository.accept(suggestion, suggestion.toRule("rule"), today, ZoneOffset.UTC)
+        assertEquals(before, dao.observeAll().first())
+        assertEquals(0, repository.observeSuggestions(today, ZoneOffset.UTC).first().size)
+        // El siguiente mes sí lo crea la regla, una sola vez.
+        repeat(2) { repository.generateDue(LocalDate.of(2027, 1, 5), ZoneOffset.UTC) }
+        assertEquals(4, dao.observeAll().first().size)
+        repository.delete("rule", deleteMovements = false)
+        assertEquals(0, repository.observeSuggestions(LocalDate.of(2027, 1, 6), ZoneOffset.UTC).first().size)
+    }
+
+    /** Un descarte se recuerda aunque se siga apuntando el mismo gasto. */
+    @Test fun dismissedSuggestionDoesNotReturn() = runBlocking {
+        val repository = RecurringExpenseRepositoryImpl(database, database.recurringExpenseDao(), dao)
+        suspend fun record(date: String) = dao.insert(entity(date, 1299, LocalDate.parse(date).atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli())
+            .copy(type = "EXPENSE", description = "Ficticio"))
+        listOf("2026-10-05", "2026-11-05", "2026-12-05").forEach { record(it) }
+        repository.dismiss(repository.observeSuggestions(LocalDate.of(2026, 12, 21), ZoneOffset.UTC).first().single())
+        record("2027-01-05")
+        assertEquals(0, repository.observeSuggestions(LocalDate.of(2027, 1, 6), ZoneOffset.UTC).first().size)
+    }
+
     /**
      * Construye una entidad mínima para aislar la prueba de las decisiones de la UI.
      *

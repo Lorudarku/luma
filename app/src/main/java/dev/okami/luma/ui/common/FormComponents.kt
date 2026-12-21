@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.okami.luma.domain.model.Category
 import dev.okami.luma.R
+import dev.okami.luma.domain.validation.AmountInputError
 import dev.okami.luma.domain.validation.TransactionDateCodec
 import java.time.LocalDate
 import java.util.Locale
@@ -157,3 +158,18 @@ fun CategorySelector(
         }
     }
 }
+
+/**
+ * Traduce un error de importe a un texto breve para el campo que lo muestra.
+ *
+ * Entrada: error tipado del dominio. Salida: mensaje localizado.
+ */
+@Composable
+fun amountErrorText(error: AmountInputError): String = stringResource(when (error) {
+    AmountInputError.EMPTY -> R.string.amount_empty
+    AmountInputError.INVALID_FORMAT -> R.string.amount_invalid
+    AmountInputError.INVALID_CURRENCY -> R.string.currency_invalid
+    AmountInputError.TOO_MANY_DECIMALS -> R.string.amount_too_many_decimals
+    AmountInputError.NON_POSITIVE -> R.string.amount_non_positive
+    AmountInputError.OVERFLOW -> R.string.amount_too_large
+})

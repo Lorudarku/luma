@@ -2,7 +2,9 @@ package dev.okami.luma.ui.categories
 
 import dev.okami.luma.MainDispatcherRule
 import dev.okami.luma.domain.model.Category
+import dev.okami.luma.domain.model.Money
 import dev.okami.luma.domain.repository.CategoryRepository
+import dev.okami.luma.domain.validation.AmountInputError
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,6 +61,36 @@ class CategoriesViewModelTest {
 
         assertEquals(listOf(Category("new-id", "Mascotas", "🐶", false)), viewModel.uiState.value.categories)
         assertFalse(viewModel.uiState.value.isFormVisible)
+    }
+
+    /** El límite es opcional: se rechaza si no es válido, se guarda exacto, sobrevive a otra edición y se quita vaciándolo. */
+    @Test
+    fun `saves keeps and clears the monthly limit`() = runTest {
+        val repository = FakeCategoryRepository(listOf(Category("food", "Comida", "🍎", true)))
+        val viewModel = CategoriesViewModel(repository)
+        runCurrent()
+        fun current() = viewModel.uiState.value.categories.single()
+
+        viewModel.edit(current())
+        viewModel.updateLimit("0")
+        viewModel.save()
+        assertEquals(AmountInputError.NON_POSITIVE, viewModel.uiState.value.form.limitError)
+        viewModel.updateLimit("200,50")
+        viewModel.save()
+        runCurrent()
+        assertEquals(Category("food", "Comida", "🍎", true, Money(20050, "EUR")), current())
+
+        viewModel.edit(current())
+        viewModel.updateName("Alimentación")
+        viewModel.save()
+        runCurrent()
+        assertEquals(Money(20050, "EUR"), current().monthlyLimit)
+
+        viewModel.edit(current())
+        viewModel.updateLimit(" ")
+        viewModel.save()
+        runCurrent()
+        assertNull(current().monthlyLimit)
     }
 
     private class FakeCategoryRepository(initial: List<Category>) : CategoryRepository {

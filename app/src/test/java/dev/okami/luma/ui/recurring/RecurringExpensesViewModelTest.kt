@@ -21,7 +21,7 @@ class RecurringExpensesViewModelTest {
     @Test fun failedSaveRetriesWithSameIdentity() = runTest {
         val repository = Rules()
         var ids = 0
-        val model = RecurringExpensesViewModel(repository, Categories(), clock) { "draft-${++ids}" }
+        val model = RecurringExpensesViewModel(repository, Categories(), Suggestions(), clock) { "draft-${++ids}" }
         model.showAddForm(); model.updateAmount("25,00")
         repository.fail = true
         model.save(); runCurrent()
@@ -38,7 +38,7 @@ class RecurringExpensesViewModelTest {
     /** Una regla nueva puede ser un ingreso; al editarla ya no cambia de tipo. */
     @Test fun incomeRuleKeepsItsType() = runTest {
         val repository = Rules()
-        val model = RecurringExpensesViewModel(repository, Categories(), clock) { "income" }
+        val model = RecurringExpensesViewModel(repository, Categories(), Suggestions(), clock) { "income" }
         model.showAddForm(); model.updateType(TransactionType.INCOME); model.updateAmount("1000")
         model.save(); runCurrent()
         val saved = repository.attempts.single()
@@ -50,7 +50,7 @@ class RecurringExpensesViewModelTest {
     /** Borrar cuenta antes los movimientos, deja elegir si se borran y no hace nada sin confirmar. */
     @Test fun deleteAsksAndRespectsChoice() = runTest {
         val repository = Rules()
-        val model = RecurringExpensesViewModel(repository, Categories(), clock)
+        val model = RecurringExpensesViewModel(repository, Categories(), Suggestions(), clock)
         val rule = RecurringExpense("rule", Money(1000, "EUR"), 1, LocalDate.of(2026, 8, 1), null, null, true, TransactionType.INCOME)
         model.requestDelete(rule); runCurrent()
         assertEquals(3, model.uiState.value.pendingDelete?.movementCount)
@@ -67,7 +67,7 @@ class RecurringExpensesViewModelTest {
     @Test fun doubleSubmissionAndEditsAreBlockedDuringSave() = runTest {
         val repository = Rules()
         repository.gate = CompletableDeferred()
-        val model = RecurringExpensesViewModel(repository, Categories(), clock) { "stable" }
+        val model = RecurringExpensesViewModel(repository, Categories(), Suggestions(), clock) { "stable" }
         model.showAddForm(); model.updateAmount("10")
         model.save(); model.save()
         assertTrue(model.uiState.value.isSaving)
@@ -79,6 +79,37 @@ class RecurringExpensesViewModelTest {
         repository.gate!!.complete(Unit); runCurrent()
         assertFalse(model.uiState.value.isSaving)
         assertEquals(1000L, repository.attempts.single().money.amountMinor)
+    }
+
+    /** Aceptar crea la regla propuesta; editarla cambia sus datos y conserva el día 31 si no se toca la fecha. */
+    @Test fun suggestionIsAcceptedEditedOrDismissed() = runTest {
+        val suggestions = Suggestions()
+        val model = RecurringExpensesViewModel(Rules(), Categories(), suggestions, clock) { "new" }
+        runCurrent()
+        val suggestion = model.uiState.value.suggestions.single()
+        model.acceptSuggestion(suggestion); model.acceptSuggestion(suggestion); runCurrent()
+        assertEquals(listOf(suggestion.toRule("new")), suggestions.accepted)
+
+        model.editSuggestion(suggestion)
+        model.updateType(TransactionType.INCOME); model.updateAmount("15,50"); model.save(); runCurrent()
+        assertEquals(suggestion.toRule("new").copy(money = Money(1550, "EUR")), suggestions.accepted.last())
+        assertFalse(model.uiState.value.isFormVisible)
+
+        model.dismissSuggestion(suggestion); runCurrent()
+        assertEquals(listOf(suggestion), suggestions.dismissed)
+    }
+
+    private class Suggestions : MonthlySuggestionRepository {
+        val accepted = mutableListOf<RecurringExpense>()
+        val dismissed = mutableListOf<MonthlySuggestion>()
+        /** Propone un cargo del día 31 cuyo último mes, junio, tiene 30 días. */
+        override fun observeSuggestions(today: LocalDate, zoneId: ZoneId): Flow<List<MonthlySuggestion>> = flowOf(listOf(
+            MonthlySuggestion("EUR|ficticio", Money(1299, "EUR"), 31, LocalDate.of(2026, 6, 30),
+                listOf(LocalDate.of(2026, 4, 30), LocalDate.of(2026, 5, 31), LocalDate.of(2026, 6, 30)), "Ficticio", null)))
+        /** Registra la regla confirmada. */
+        override suspend fun accept(suggestion: MonthlySuggestion, rule: RecurringExpense, throughDate: LocalDate, zoneId: ZoneId) { accepted += rule }
+        /** Registra el descarte. */
+        override suspend fun dismiss(suggestion: MonthlySuggestion) { dismissed += suggestion }
     }
 
     private class Rules : RecurringExpenseRepository {
