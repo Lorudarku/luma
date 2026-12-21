@@ -11,8 +11,10 @@
     <!-- La descarga sigue aunque el usuario salga de Luma, con una notificación de avance. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-    <!-- Declarado para mostrar el avance si el usuario activa las notificaciones; Luma no lo pide. -->
+    <!-- Se pide solo al activar el recordatorio diario; también deja ver el avance de la descarga. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Para volver a programar el recordatorio diario al reiniciar el teléfono. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:name=".LumaApplication"
@@ -42,6 +44,17 @@
             android:name=".assistant.ModelDownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <!-- Solo recibe su propia alarma y avisos del sistema que borran o descolocan las alarmas. -->
+        <receiver
+            android:name=".reminder.ReminderReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

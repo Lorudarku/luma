@@ -23,9 +23,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.okami.luma.R
 import dev.okami.luma.ui.common.LumaCard
+import dev.okami.luma.ui.reminder.reminderSummary
 
 /** Páginas de Ajustes: el menú y las pantallas que cuelgan de él. */
-enum class SettingsPage { MENU, RECURRING, CATEGORIES, ASSISTANT, LICENSES }
+enum class SettingsPage { MENU, RECURRING, CATEGORIES, ASSISTANT, REMINDER, LICENSES }
 
 /**
  * Pantalla de una página de Ajustes con su barra superior y botón para volver.
@@ -53,8 +54,8 @@ fun SettingsFrame(title: String, onBack: () -> Unit, modifier: Modifier = Modifi
  * Menú de Ajustes: lo que se configura una vez y no se consulta a diario.
  *
  * Entradas: tema aplicado y su alternancia, apertura de cada página y de seguridad (opcional).
- * Salida: tarjeta con gastos mensuales, categorías, asistente, tema oscuro, seguridad y copias (si
- * existe) y licencias.
+ * Salida: tarjeta con gastos mensuales, categorías, asistente, recordatorio, tema oscuro, seguridad y
+ * copias (si existe) y licencias.
  */
 @Composable
 fun SettingsMenu(darkTheme: Boolean, onToggleTheme: () -> Unit, onOpen: (SettingsPage) -> Unit, onOpenSecurity: (() -> Unit)?) {
@@ -72,6 +73,10 @@ fun SettingsMenu(darkTheme: Boolean, onToggleTheme: () -> Unit, onOpen: (Setting
             supportingContent = { Text(stringResource(R.string.settings_assistant_hint)) },
             leadingContent = { Icon(painterResource(R.drawable.ic_assistant), contentDescription = null) },
             colors = colors, modifier = Modifier.clickableRow { onOpen(SettingsPage.ASSISTANT) })
+        ListItem(headlineContent = { Text(stringResource(R.string.reminder_title)) },
+            supportingContent = { Text(reminderSummary()) },
+            leadingContent = { Icon(painterResource(R.drawable.ic_calendar), contentDescription = null) },
+            colors = colors, modifier = Modifier.clickableRow { onOpen(SettingsPage.REMINDER) })
         ListItem(headlineContent = { Text(stringResource(R.string.settings_dark_theme)) },
             leadingContent = { Icon(painterResource(R.drawable.ic_dark_mode), contentDescription = null) },
             trailingContent = { Switch(checked = darkTheme, onCheckedChange = { onToggleTheme() }) },

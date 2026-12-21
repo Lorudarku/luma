@@ -27,6 +27,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import dev.okami.luma.demo.DemoData
+import dev.okami.luma.reminder.DailyReminder
 import dev.okami.luma.security.EncryptedBackupRepository
 import dev.okami.luma.security.VaultSession
 import dev.okami.luma.security.VaultSessionManager
@@ -232,13 +233,15 @@ class MainActivity : FragmentActivity() {
     }
 
     /**
-     * Al volver a primer plano: retoma la descarga del asistente si falta y, en la demo de
-     * depuración, abre la bóveda sin pasar por el bloqueo.
+     * Al volver a primer plano: retoma la descarga del asistente si falta, renueva la alarma del
+     * recordatorio (Android la olvida si se fuerza el cierre) y, en la demo de depuración, abre la
+     * bóveda sin pasar por el bloqueo.
      */
     override fun onStart() {
         super.onStart()
         // Solo con Wi-Fi salvo que el usuario haya aceptado datos móviles; ver ModelDownloadController.
         (application as LumaApplication).modelDownloads.startIfWanted()
+        DailyReminder(this).schedule()
         if (BuildConfig.DEMO_VAULT && vault.status.value == VaultStatus.LOCKED && !vault.recovering) authenticate()
     }
 

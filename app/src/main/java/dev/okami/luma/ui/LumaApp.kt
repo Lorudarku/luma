@@ -51,6 +51,7 @@ import dev.okami.luma.ui.home.HomeActions
 import dev.okami.luma.ui.home.HomeScreen
 import dev.okami.luma.ui.recurring.RecurringExpensesRoute
 import dev.okami.luma.ui.recurring.RecurringExpensesViewModel
+import dev.okami.luma.ui.reminder.ReminderScreen
 import dev.okami.luma.ui.settings.LicensesContent
 import dev.okami.luma.ui.settings.SettingsFrame
 import dev.okami.luma.ui.settings.SettingsMenu
@@ -252,6 +253,7 @@ private fun SettingsHost(page: SettingsPage, onPage: (SettingsPage?) -> Unit, re
             SettingsPage.ASSISTANT -> SettingsFrame(stringResource(R.string.settings_assistant), back) {
                 AssistantModelSettings(assistant.viewModel, assistant.installer, assistant.onOpenGuide)
             }
+            SettingsPage.REMINDER -> SettingsFrame(stringResource(R.string.reminder_title), back) { ReminderScreen() }
             SettingsPage.LICENSES -> SettingsFrame(stringResource(R.string.settings_licenses), back) {
                 LicensesContent()
             }

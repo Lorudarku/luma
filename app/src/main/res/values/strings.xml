@@ -428,4 +428,16 @@
         <item quantity="one">%1$d movimiento</item>
         <item quantity="other">%1$d movimientos</item>
     </plurals>
+    <string name="reminder_title">Recordatorio diario</string>
+    <string name="reminder_enable">Recordarme que apunte</string>
+    <string name="reminder_enable_hint">Una notificación al día</string>
+    <string name="reminder_time">Hora del aviso</string>
+    <string name="reminder_save_time">Guardar</string>
+    <string name="reminder_summary_on">Cada día a las %1$s</string>
+    <string name="reminder_summary_off">Desactivado</string>
+    <string name="reminder_blocked">Android no deja que Luma muestre notificaciones. Actívalas en sus ajustes y vuelve a encender el recordatorio.</string>
+    <string name="reminder_open_settings">Abrir ajustes de notificaciones</string>
+    <string name="reminder_privacy">El aviso no muestra ningún dato tuyo y funciona sin internet. Puede llegar hasta diez minutos tarde o, si el móvil lleva rato sin usarse, al cogerlo.</string>
+    <string name="reminder_notification_title">¿Has apuntado lo de hoy?</string>
+    <string name="reminder_notification_body">Toca para abrir Luma y añadir lo que falte.</string>
 </resources>
