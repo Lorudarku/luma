@@ -22,6 +22,6 @@ El [inventario resuelto de runtime](RUNTIME_DEPENDENCIES.md) incluye versiones e
 
 `gradle/verification-metadata.xml` fija SHA-256 de los artefactos usados por compilación y tests. La primera generación parte de los artefactos ya resueltos: detecta sustituciones posteriores, pero no acredita retrospectivamente su procedencia. Revisar cualquier nuevo hash antes de incorporarlo. Wrapper y scripts se regeneraron con la misma versión 9.5.0; su JAR y la distribución coinciden con los checksums oficiales. No se actualizó el toolchain.
 
-La instrumentación de Room solicitaba JSON Serialization 1.8.1 mientras AGP compartía core 1.7.3 con la app, provocando `AbstractMethodError`. Se fija JSON 1.7.3 exclusivamente en `androidTest` para mantener compatibilidad binaria; no cambia el runtime de producción.
+Room Testing 2.8.4 necesita Kotlin Serialization 1.8.1, pero las pruebas instrumentadas usan el core que lleva la app instalada (1.7.3) y fallaban con `AbstractMethodError`. Se fijan core y JSON 1.8.1 exclusivamente en la variante debug; el runtime de producción sigue en 1.7.3.
 
 CI usa acciones fijadas por commit, permisos de lectura y caché básica; no publica build scans, grafos de dependencias ni informes financieros. Las tareas de CI ejecutan pruebas sintéticas. El workflow debe comprobarse una vez exista el repositorio remoto.

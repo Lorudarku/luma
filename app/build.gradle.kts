@@ -88,12 +88,10 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.room.testing)
     constraints {
-        // Room Testing solicita JSON 1.8.1, pero AGP alinea core con el 1.7.3 de la app.
-        // Mantener ambos serializadores en 1.7.3 solo en tests evita AbstractMethodError.
-        androidTestImplementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3") {
-            version { strictly("1.7.3") }
-            because("Room MigrationTestHelper necesita JSON compatible con el core compartido por la app")
-        }
+        // Room Testing 2.8.4 necesita serialization 1.8.1 y las pruebas usan el core que lleva la app
+        // instalada: con 1.7.3 fallan las de migración (AbstractMethodError). Solo debug; release no cambia.
+        debugImplementation("org.jetbrains.kotlinx:kotlinx-serialization-core:1.8.1")
+        debugImplementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
     }
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)

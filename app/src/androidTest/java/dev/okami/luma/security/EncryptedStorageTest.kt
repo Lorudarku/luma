@@ -139,10 +139,10 @@ class EncryptedStorageTest {
     @Test fun oversizedIntegersAndUnsupportedCurrencyAreRejected() = runBlocking {
         malformedCopy { it.execSQL("UPDATE categories SET isDefault = 4294967297") }
         malformedCopy { db ->
-            db.execSQL("INSERT INTO recurring_expenses VALUES ('rule',1000,'EUR',4294967297,20701,NULL,NULL,1)")
+            db.execSQL("INSERT INTO recurring_expenses VALUES ('rule',1000,'EUR',4294967297,20701,NULL,NULL,1,'EXPENSE')")
         }
         malformedCopy { db ->
-            db.execSQL("INSERT INTO recurring_expenses VALUES ('rule',1000,'EUR',5,20701,NULL,NULL,4294967297)")
+            db.execSQL("INSERT INTO recurring_expenses VALUES ('rule',1000,'EUR',5,20701,NULL,NULL,4294967297,'EXPENSE')")
         }
         malformedCopy { it.execSQL("UPDATE transactions SET currencyCode = 'XXX'") }
     }
@@ -168,6 +168,8 @@ class EncryptedStorageTest {
         try {
             EncryptedDatabase.build(base, sourceName, password.toByteArray()).use { room ->
                 val db = room.openHelper.writableDatabase
+                // Una copia v3 real no tiene el tipo de regla, que llegó con la v5.
+                db.execSQL("ALTER TABLE recurring_expenses DROP COLUMN type")
                 db.execSQL("INSERT INTO recurring_expenses VALUES ('rule',1000,'EUR',5,?,NULL,NULL,1)", arrayOf(date.toEpochDay()))
                 db.execSQL("INSERT INTO transactions (id,type,amountMinor,currencyCode,occurredAtEpochMillis,recurringExpenseId,recurrenceDateEpochDay) VALUES ('converted','INCOME',1000,'EUR',?,'rule',?)",
                     arrayOf(date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(), date.toEpochDay()))

@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import dev.okami.luma.domain.model.Money
 import dev.okami.luma.domain.model.Transaction
 import dev.okami.luma.domain.model.TransactionType
@@ -24,7 +25,8 @@ class TransactionsScreenTest {
     /**
      * Verifica que la pantalla muestra errores de importe, fecha y descripción a la vez.
      *
-     * Pasos: monta el formulario con errores, comprueba mensajes y pulsa revisar para comprobar
+     * Pasos: monta el formulario con errores, comprueba mensajes (con el móvil en horizontal hay que
+     * desplazarse para verlos) y pulsa revisar para comprobar
      * que la acción se expone al ViewModel.
      */
     fun formShowsAllValidationErrorsAndReviewAction() {
@@ -43,9 +45,9 @@ class TransactionsScreenTest {
         )
 
         composeRule.onNodeWithText("Introduce una cantidad.").assertIsDisplayed()
-        composeRule.onNodeWithText("Selecciona una fecha válida.").assertIsDisplayed()
+        composeRule.onNodeWithText("Selecciona una fecha válida.").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("La descripción puede tener como máximo 120 caracteres.")
-            .assertIsDisplayed()
+            .performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Revisar").performClick()
 
         assertTrue(callbacks.reviewClicked)
