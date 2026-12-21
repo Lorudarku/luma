@@ -49,6 +49,9 @@ android {
     }
     sourceSets {
         getByName("androidTest").assets.directories.add("$projectDir/schemas")
+        // Batería del asistente: se puntúa con tests JVM y se ejecuta en el teléfono; nunca entra en la app.
+        getByName("test").kotlin.directories.add("src/assistantEval/java")
+        getByName("androidTest").kotlin.directories.add("src/assistantEval/java")
     }
 }
 
