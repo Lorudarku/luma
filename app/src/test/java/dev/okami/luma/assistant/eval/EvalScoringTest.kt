@@ -23,12 +23,19 @@ class EvalScoringTest {
 
     /** Cada referencia es una acción que Luma entiende y obtiene la nota máxima contra sí misma. */
     @Test fun `every reference is understood and scores exact against itself`() {
-        ASSISTANT_EVAL_CASES.forEach { case ->
+        (ASSISTANT_EVAL_CASES + ASSISTANT_HOLDOUT_CASES).forEach { case ->
             val result = score(case, case.reference, EVAL_CATEGORIES, EVAL_TODAY)
             assertEquals(case.id, EvalOutcome.EXACT, result.outcome)
             assertNotEquals(case.id, EvalActions.UNUSABLE, result.expected.action)
             assertTrue(case.id, case.reference is ModelReply.Text || result.totalFields > 0)
         }
+    }
+
+    /** Contrastar con la frase nunca estropea una respuesta perfecta. */
+    @Test fun `refining keeps a perfect reply perfect`() {
+        val spoiled = ASSISTANT_EVAL_CASES.map { it.id to scoreUnderstood(it, it.reference, EVAL_CATEGORIES, EVAL_TODAY) }
+            .filter { it.second.outcome != EvalOutcome.EXACT }.map { it.first to it.second.mismatches }
+        assertEquals(emptyList<Any>(), spoiled)
     }
 
     /** La batería cubre todas las funcionalidades y sus identificadores no se repiten. */
@@ -113,12 +120,12 @@ class EvalScoringTest {
         assertEquals(null, latencyStats(emptyList()))
         val runs = listOf("gasto-01", "gasto-02", "mensual-01").map { id ->
             val reply = if (id == "gasto-02") null else case(id).reference
-            EvalRun(case(id), scoreOf(id, reply), totalMs = 1000, stats = null, rawReply = "")
+            EvalRun(case(id), scoreOf(id, reply), scoreUnderstood(case(id), reply, EVAL_CATEGORIES, EVAL_TODAY), totalMs = 1000, stats = null, rawReply = "")
         }
         val summary = summarize(runs)
         assertEquals(2, summary.exact)
         assertEquals(1, summary.fail)
-        assertEquals(FeatureSummary(EvalFeature.EXPENSE, 1, 0, 1), summary.byFeature.first())
+        assertEquals(FeatureSummary(EvalFeature.EXPENSE, 1, 0, 1, understoodExact = 1), summary.byFeature.first())
         assertTrue(markdownReport(EvalRunInfo("demo", 0, "GPU", "teléfono", "hoy", 0), summary, runs).contains("gasto-02"))
     }
 }

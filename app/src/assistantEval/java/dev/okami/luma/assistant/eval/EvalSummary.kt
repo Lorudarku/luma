@@ -6,6 +6,8 @@ import java.util.Locale
 /**
  * Resultado de ejecutar un caso.
  *
+ * [score] puntúa la respuesta del modelo tal cual; [understood], lo que Luma propone tras contrastarla
+ * con la frase, que es lo que ve el usuario.
  * [totalMs] es el tiempo de pared de la respuesta completa; [stats] son las medidas del motor
  * (tiempo al primer token y tokens), si las ofrece. [rawReply] es la respuesta del modelo tal cual,
  * para revisar fallos; solo contiene frases ficticias de la batería.
@@ -13,6 +15,7 @@ import java.util.Locale
 data class EvalRun(
     val case: EvalCase,
     val score: CaseScore,
+    val understood: CaseScore,
     val totalMs: Long,
     val stats: ReplyStats?,
     val rawReply: String,
@@ -22,10 +25,17 @@ data class EvalRun(
 /** Media y percentiles de una serie de tiempos, en milisegundos. */
 data class LatencyStats(val mean: Long, val p50: Long, val p90: Long, val max: Long)
 
-/** Recuento de resultados de una funcionalidad. */
-data class FeatureSummary(val feature: EvalFeature, val exact: Int, val partial: Int, val fail: Int) {
+/** Recuento de una funcionalidad: respuestas del modelo y, en [understoodExact], aciertos de Luma. */
+data class FeatureSummary(val feature: EvalFeature, val exact: Int, val partial: Int, val fail: Int, val understoodExact: Int) {
     val total: Int get() = exact + partial + fail
 }
+
+/** Recuento de resultados de un conjunto de casos. */
+data class OutcomeCount(val exact: Int, val partial: Int, val fail: Int)
+
+/** Cuenta los resultados de una serie. */
+private fun countOutcomes(outcomes: List<EvalOutcome>) =
+    OutcomeCount(outcomes.count { it == EvalOutcome.EXACT }, outcomes.count { it == EvalOutcome.PARTIAL }, outcomes.count { it == EvalOutcome.FAIL })
 
 /** Resumen de una ejecución completa de la batería. */
 data class EvalSummary(
@@ -34,6 +44,7 @@ data class EvalSummary(
     val partial: Int,
     val fail: Int,
     val fieldAccuracy: Double,
+    val understood: OutcomeCount,
     val latency: LatencyStats?,
     val timeToFirstToken: LatencyStats?,
     val decodeTokensPerSecond: Double?,
@@ -71,9 +82,11 @@ fun summarize(runs: List<EvalRun>): EvalSummary {
     val decode = runs.mapNotNull { it.stats?.decodeTokensPerSecond }
     // 4. Funcionalidades presentes en esta ejecución.
     val byFeature = EvalFeature.entries.mapNotNull { feature ->
-        val ofFeature = runs.filter { it.case.feature == feature }.map { it.score.outcome }
+        val ofFeature = runs.filter { it.case.feature == feature }
         if (ofFeature.isEmpty()) null
-        else FeatureSummary(feature, ofFeature.count { it == EvalOutcome.EXACT }, ofFeature.count { it == EvalOutcome.PARTIAL }, ofFeature.count { it == EvalOutcome.FAIL })
+        else countOutcomes(ofFeature.map { it.score.outcome }).let { (exact, partial, fail) ->
+            FeatureSummary(feature, exact, partial, fail, ofFeature.count { it.understood.outcome == EvalOutcome.EXACT })
+        }
     }
     return EvalSummary(
         total = runs.size,
@@ -81,6 +94,7 @@ fun summarize(runs: List<EvalRun>): EvalSummary {
         partial = count(EvalOutcome.PARTIAL),
         fail = count(EvalOutcome.FAIL),
         fieldAccuracy = if (fields == 0) 0.0 else matched.toDouble() / fields,
+        understood = countOutcomes(runs.map { it.understood.outcome }),
         latency = latencyStats(runs.map { it.totalMs }),
         timeToFirstToken = latencyStats(ttft),
         decodeTokensPerSecond = decode.takeIf { it.isNotEmpty() }?.average(),
@@ -122,28 +136,31 @@ fun markdownReport(info: EvalRunInfo, summary: EvalSummary, runs: List<EvalRun>)
     append("- Tamaño del modelo: ${String.format(es, "%.2f GB", info.modelBytes / 1e9)}\n")
     append("- Carga del modelo: ${seconds(info.loadMs)}\n- Fecha simulada de la batería: $EVAL_TODAY\n\n")
     // 2. Totales.
-    append("## Resultado\n\n| Exactos | Parciales | Fallos | Precisión por campo |\n|---|---|---|---|\n")
-    append("| ${summary.exact} (${pct(summary.exact, summary.total)}) | ${summary.partial} (${pct(summary.partial, summary.total)}) | ")
+    append("## Resultado\n\n| | Exactos | Parciales | Fallos | Precisión por campo |\n|---|---|---|---|---|\n")
+    summary.understood.let { append("| Lo que propone Luma | ${it.exact} (${pct(it.exact, summary.total)}) | ${it.partial} (${pct(it.partial, summary.total)}) | ${it.fail} (${pct(it.fail, summary.total)}) | – |\n") }
+    append("| Modelo sin comprobar | ${summary.exact} (${pct(summary.exact, summary.total)}) | ${summary.partial} (${pct(summary.partial, summary.total)}) | ")
     append("${summary.fail} (${pct(summary.fail, summary.total)}) | ${String.format(es, "%.1f %%", summary.fieldAccuracy * 100)} |\n\n")
     append("| Latencia | Media | p50 | p90 | Máx. |\n|---|---|---|---|---|\n")
     append(latencyRow("Respuesta completa", summary.latency))
     append(latencyRow("Primer token", summary.timeToFirstToken))
     summary.decodeTokensPerSecond?.let { append("\nVelocidad media de generación: ${String.format(es, "%.1f", it)} tokens/s\n") }
     // 3. Por funcionalidad.
-    append("\n## Por funcionalidad\n\n| Funcionalidad | Casos | Exactos | Parciales | Fallos |\n|---|---|---|---|---|\n")
-    summary.byFeature.forEach { append("| ${it.feature.label} | ${it.total} | ${it.exact} | ${it.partial} | ${it.fail} |\n") }
+    append("\n## Por funcionalidad\n\n| Funcionalidad | Casos | Luma, exactos | Modelo, exactos | Parciales | Fallos |\n|---|---|---|---|---|---|\n")
+    summary.byFeature.forEach { append("| ${it.feature.label} | ${it.total} | ${it.understoodExact} | ${it.exact} | ${it.partial} | ${it.fail} |\n") }
     // 4. Casos.
-    append("\n## Casos\n\n| Caso | Frase | Resultado | Campos | Tiempo |\n|---|---|---|---|---|\n")
+    append("\n## Casos\n\n| Caso | Frase | Luma | Modelo | Campos | Tiempo |\n|---|---|---|---|---|---|\n")
     runs.forEach { run ->
-        append("| ${run.case.id} | ${run.case.prompt.replace("|", "\\|")} | ${outcomeLabel(run.score.outcome)} | ")
+        append("| ${run.case.id} | ${run.case.prompt.replace("|", "\\|")} | ${outcomeLabel(run.understood.outcome)} | ${outcomeLabel(run.score.outcome)} | ")
         append("${run.score.matchedFields}/${run.score.totalFields} | ${seconds(run.totalMs)} |\n")
     }
-    val wrong = runs.filter { it.score.outcome != EvalOutcome.EXACT }
+    val wrong = runs.filter { it.score.outcome != EvalOutcome.EXACT || it.understood.outcome != EvalOutcome.EXACT }
     if (wrong.isNotEmpty()) append("\n## Detalle de lo que no es exacto\n")
     wrong.forEach { run ->
         append("\n### ${run.case.id}: ${run.case.prompt}\n\n")
         run.error?.let { append("- Error del motor: $it\n") }
-        run.score.mismatches.forEach { append("- `${it.field}`: esperado `${it.expected ?: "(nada)"}`, obtenido `${it.actual ?: "(nada)"}`\n") }
+        listOf("Luma" to run.understood, "Modelo" to run.score).forEach { (who, score) ->
+            score.mismatches.forEach { append("- $who, `${it.field}`: esperado `${it.expected ?: "(nada)"}`, obtenido `${it.actual ?: "(nada)"}`\n") }
+        }
         append("- Respuesta del modelo: `${run.rawReply.replace("`", "'")}`\n")
     }
 }
