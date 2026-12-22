@@ -35,7 +35,8 @@ object RequestRefiner {
     private const val CUR = """\s*(?:€|euros?|eur|pavos?)?"""
     private const val WAS = "(?:fue|fueron|era|eran|es|son|costo|costaron)"
 
-    private const val DELETE_ORDER = """\b(?:quit|borr|elimin|anul|suprim|cancel)(?:a|e|en|ar)?(?:me|se)?(?:l[oa]s?)?\b"""
+    /** «Cancelé el viaje» cuenta algo que ya pasó: sin acentos se confunde con «cancele», así que no se admite. */
+    private const val DELETE_ORDER = """\b(?:(?:quit|borr|elimin|suprim)(?:a|e|en|ar)?|(?:anul|cancel)(?:a|ar))(?:me|se)?(?:l[oa]s?)?\b"""
     private val DELETE_VERB = Regex("""$DELETE_ORDER|\bya no (?:quiero|pago|necesito|tengo|uso)\b""")
 
     /** «Ya no quiero gastar más de 100 en ocio» pone un límite: solo una orden lo quita. */
@@ -53,9 +54,12 @@ object RequestRefiner {
     private val CATEGORY_WORD = Regex("""\bcategorias?\b""")
     private val NEW_CATEGORY = Regex("""\b(?:crea\w*|anad\w+|nueva|haz\w*|quiero|necesito|pon(?:me)?)\b""")
     private val EDIT = Regex(
-        """\b(?:cambia\w*|corrige\w*|corregir|modifica\w*|rectifica\w*|en realidad|pasa(?:lo|la)?|mueve\w*)\b|\bpon(?:me|lo|la)? (?:lo |la |el )?(?:de |en )\b""" +
-            """|\bno $WAS\b|,\s*(?:y )?no (?:\d|un[ao]?\b)|\b$WAS (?:el |ayer\b|hoy\b|anteayer\b|un (?:gasto|ingreso)\b)""",
+        """\b(?:cambia(?:me|lo|la)?|cambiar(?:lo|la)|(?:quiero|puedes) cambiar|corrige\w*|corregir|modifica\w*|rectifica\w*|en realidad|pasa(?:lo|la)?|mueve\w*)\b|\bpon(?:me|lo|la)? (?:lo |la |el )?(?:de |en )\b""" +
+            """|\bno $WAS\b|,\s*(?:y )?no (?:\d|un[ao]?\b)|\b$WAS un (?:gasto|ingreso)\b""",
     )
+
+    /** «El taxi fue ayer» corrige la fecha, pero «la cena fue ayer, 30 euros» es un gasto nuevo. */
+    private val EDIT_DATE = Regex("""\b$WAS (?:el |ayer\b|hoy\b|anteayer\b)""")
     private val PLURAL = Regex("""\b(?:todos|todas|todo lo)\b|\b(?:los|las) (?!\d)\p{L}+s\b""")
     private val NOTE_WORD = Regex("""\b(?:nota|concepto|nombre|descripcion|llama\w*)\b""")
     private val LAST_ONE = Regex("""\bultim[oa]\b""")
@@ -102,8 +106,9 @@ object RequestRefiner {
             .map { ToolCallParser.parse(it.name, it.arguments, categories, today) }.filter { it != ParsedRequest.Unusable }
         val question = QuestionResolver.isQuestion(userText)
         // 2. «Gasté 5 en café y borra el taxi»: no se sabe a cuál se refiere cada palabra.
-        if (!question && parsed.map(::kindOf).distinct().size > 1) return Interpretation(parsed.filter { allowed(it, said) })
-        val first = parsed.firstOrNull()
+        val asked = if (question || parsed.map(::kindOf).distinct().size == 1) parsed else parsed.filter { allowed(it, said) }.map { onlyAsMany(it, said) }
+        if (!question && asked.map(::kindOf).distinct().size > 1) return Interpretation(asked)
+        val first = asked.firstOrNull() ?: parsed.firstOrNull()
         val proposal = (first as? ParsedRequest.Ready)?.proposal
         // 3-4. Cada acción tiene sus propias comprobaciones.
         return when (if (question) Intent.ASK else saidIntent(said, first) ?: modelIntent(said, first, called)) {
@@ -136,8 +141,8 @@ object RequestRefiner {
      */
     private fun saidIntent(said: UserMessage, model: ParsedRequest?): Intent? {
         val removes = said.has(DELETE_VERB)
-        val edits = said.has(EDIT)
         val hasAmount = said.amounts.isNotEmpty()
+        val edits = said.has(EDIT) || (!hasAmount && said.has(EDIT_DATE))
         return when {
             said.has(LIMIT) && !said.has(ALREADY_SPENT) -> if (said.has(REMOVE_LIMIT)) Intent.REMOVE_LIMIT else Intent.SET_LIMIT
             hasAmount && (said.has(BALANCE) || (model is ParsedRequest.AdjustBalance && said.has(HAVE_MONEY))) -> Intent.BALANCE
@@ -177,13 +182,17 @@ object RequestRefiner {
     /** Clase de una petición, para saber si el modelo mezcla acciones. */
     private fun kindOf(request: ParsedRequest): Any = if (request is ParsedRequest.Ready) request.proposal::class else request::class
 
+    /** Un borrado de «todos» se queda en uno si el usuario no habló en plural. */
+    private fun onlyAsMany(request: ParsedRequest, said: UserMessage): ParsedRequest =
+        if (request is ParsedRequest.Delete) request.copy(all = request.all && said.has(PLURAL)) else request
+
     /** Una acción de un mensaje mezclado solo se admite si el usuario usó una palabra que la pida. */
     private fun allowed(request: ParsedRequest, said: UserMessage): Boolean = when (request) {
         is ParsedRequest.Delete, is ParsedRequest.DeleteMonthly -> said.has(DELETE_VERB)
         is ParsedRequest.DeleteCategory -> said.has(DELETE_VERB) && said.has(CATEGORY_WORD)
         is ParsedRequest.RemoveLimit -> said.has(REMOVE_LIMIT) && said.has(LIMIT)
         is ParsedRequest.SetLimit -> said.has(LIMIT) && said.saysAmount(request.amountText)
-        is ParsedRequest.Edit -> said.has(EDIT)
+        is ParsedRequest.Edit -> said.has(EDIT) && request.changes.amountText?.let(said::saysAmount) != false
         is ParsedRequest.AdjustBalance -> said.has(BALANCE)
         is ParsedRequest.Ready -> when (val proposal = request.proposal) {
             is AssistantProposal.CreateMovements -> proposal.drafts.all { said.saysAmount(it.amountText) }
@@ -297,7 +306,7 @@ object RequestRefiner {
         if (asked.size > 1) {
             val shared = date?.let(TransactionDateCodec::format)
             return Interpretation(asked.filter { it.query.text?.let(said::says) == true || said.saysAmount(it.query.amountText) }
-                .map { it.copy(query = it.query.copy(dateText = shared ?: it.query.dateText)) })
+                .map { it.copy(query = it.query.copy(dateText = shared ?: it.query.dateText), all = it.all && said.has(PLURAL)) })
         }
         // 2. Fechas, tipo e importe salen del mensaje.
         val all = said.has(PLURAL)

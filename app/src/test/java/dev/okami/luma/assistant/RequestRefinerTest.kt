@@ -44,6 +44,26 @@ class RequestRefinerTest {
         assertEquals(2, refine("Gasté 5 en café y borra el taxi", both).requests.size)
     }
 
+    /** Si el modelo pide «todos» y el usuario nombró uno de cada, solo se propone uno de cada. */
+    @Test fun `several deletions stay singular`() {
+        val both = calls("borrar_movimiento" to mapOf("buscar_texto" to "café", "todos" to true), "borrar_movimiento" to mapOf("buscar_texto" to "taxi", "todos" to true))
+        val singular = refine("Borra el café y el taxi", both).requests.map { (it as ParsedRequest.Delete).all }
+        assertEquals(listOf(false, false), singular)
+        assertEquals(listOf(true, true), refine("Borra todos los cafés y los taxis", both).requests.map { (it as ParsedRequest.Delete).all })
+        val mixed = calls("borrar_movimiento" to mapOf("buscar_texto" to "taxi", "todos" to true),
+            "crear_movimientos" to mapOf("movimientos" to listOf(mapOf("importe" to "5", "nota" to "Café"))))
+        assertEquals(false, (refine("Borra el taxi y apunta 5 de café", mixed).requests.first() as ParsedRequest.Delete).all)
+    }
+
+    /** Contar algo que ya pasó no es pedir una corrección ni un borrado. */
+    @Test fun `past events are new movements`() {
+        val create = call("crear_movimientos", "movimientos" to listOf(mapOf("importe" to "30")))
+        listOf("La cena fue ayer, 30 euros", "He cambiado las ruedas por 30 euros", "Cancelé el viaje y me cobraron 30").forEach {
+            assertEquals(it, "30", drafts(refine(it, create)).single().amountText)
+        }
+        assertTrue(refine("El taxi del sábado fue ayer", ModelReply.Text("")).requests.single() is ParsedRequest.Edit)
+    }
+
     /** «Borra los gastos de noviembre» se limita a noviembre; un periodo que no se entiende no se ignora. */
     @Test fun `a deletion never covers more than what was said`() {
         val everything = call("borrar_movimiento", "todos" to true)
