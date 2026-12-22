@@ -32,6 +32,7 @@ import java.time.format.DateTimeFormatter
  */
 @Composable
 fun AnswerContent(answer: QuestionAnswer) {
+    if (answer.question.metric == QuestionMetric.LIMIT) return LimitAnswer(answer)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // 1. Lo que se ha preguntado, en la primera línea.
         Text(answerHeadline(answer), style = MaterialTheme.typography.titleMedium)
@@ -46,6 +47,33 @@ fun AnswerContent(answer: QuestionAnswer) {
             stringResource(R.string.assistant_answer_assumed_period), modifier = Modifier.padding(top = 4.dp),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+/**
+ * Cómo van los límites mensuales, con las mismas frases que Inicio.
+ *
+ * Entrada: respuesta calculada por Luma. Sin límites, lo dice y enseña lo gastado en la categoría.
+ */
+@Composable
+private fun LimitAnswer(answer: QuestionAnswer) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (answer.limits.isEmpty()) {
+            val name = answer.categoryName
+            Text(if (name == null) stringResource(R.string.assistant_answer_no_limits) else stringResource(R.string.assistant_answer_no_limit_in, name),
+                style = MaterialTheme.typography.titleMedium)
+            if (answer.amounts.isNotEmpty()) Text(stringResource(R.string.assistant_answer_month_spent, joined(answer.amounts)), style = MaterialTheme.typography.bodyMedium)
+        }
+        answer.limits.forEach { status ->
+            val currency = status.limit.currencyCode
+            Text(when {
+                status.remaining > 0 -> stringResource(R.string.limit_left, formatMoneyDisplay(status.remaining, currency), status.category.name)
+                status.remaining == 0L -> stringResource(R.string.limit_reached, status.category.name)
+                else -> stringResource(R.string.limit_exceeded, formatMoneyDisplay(Math.negateExact(status.remaining), currency), status.category.name)
+            }, style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.limit_spent, formatMoneyDisplay(status.spent, currency), formatMoneyDisplay(status.limit.amountMinor, currency)),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -76,6 +104,8 @@ private fun answerHeadline(answer: QuestionAnswer): String {
         QuestionMetric.LARGEST -> stringResource(R.string.assistant_answer_largest, amounts)
         QuestionMetric.LATEST -> stringResource(R.string.assistant_answer_latest, amounts)
         QuestionMetric.BY_CATEGORY -> stringResource(R.string.assistant_answer_by_category, amounts)
+        // Los límites tienen su propia respuesta en [LimitAnswer].
+        QuestionMetric.LIMIT -> ""
         QuestionMetric.LEFT_OVER -> {
             val single = answer.amounts.singleOrNull()
             when {

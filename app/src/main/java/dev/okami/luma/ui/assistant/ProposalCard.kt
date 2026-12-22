@@ -69,6 +69,7 @@ class ProposalActions(
     val onChanges: (MovementChanges) -> Unit,
     val onDeleteMovements: (Boolean) -> Unit,
     val onCategoryChange: (name: String, emoji: String) -> Unit,
+    val onLimitChange: (categoryId: String?, amountText: String) -> Unit,
     val onConfirm: () -> Unit,
     val onDiscard: () -> Unit,
 )
@@ -128,6 +129,14 @@ fun ProposalCard(
                 DeleteCategoryContent(proposal, actions.onSelectCandidate)
                 stringResource(R.string.assistant_delete_confirm)
             }
+            is AssistantProposal.SetLimit -> {
+                SetLimitContent(proposal, errors[0].orEmpty(), categories, actions.onLimitChange)
+                stringResource(R.string.assistant_limit_save)
+            }
+            is AssistantProposal.RemoveLimit -> {
+                RemoveLimitContent(proposal, actions.onSelectCandidate)
+                stringResource(R.string.assistant_limit_remove_confirm)
+            }
         }
         if (errors.isNotEmpty()) {
             Text(stringResource(R.string.assistant_errors), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -138,7 +147,8 @@ fun ProposalCard(
             val destructive = proposal is AssistantProposal.DeleteMovement || proposal is AssistantProposal.DeleteMonthly ||
                 proposal is AssistantProposal.DeleteCategory
             val nothingSelected = proposal is AssistantProposal.DeleteMovement && proposal.selectedIds.isEmpty() ||
-                proposal is AssistantProposal.DeleteMonthly && proposal.selectedId == null
+                proposal is AssistantProposal.DeleteMonthly && proposal.selectedId == null ||
+                proposal is AssistantProposal.RemoveLimit && proposal.selectedId == null
             Button(
                 onClick = actions.onConfirm,
                 enabled = !saving && !nothingSelected,
@@ -552,8 +562,20 @@ private fun DeleteCategoryContent(proposal: AssistantProposal.DeleteCategory, on
         Text(stringResource(R.string.assistant_which), style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    proposal.candidates.forEach { category ->
-        val selected = category.id == proposal.selectedId
+    CategoryChoices(proposal.candidates, proposal.selectedId, onSelect)
+    Text(stringResource(R.string.delete_category_message), style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/**
+ * Categorías para elegir una con un botón de opción.
+ *
+ * Entradas: candidatas, elegida (`null` si ninguna) y acción de elegir.
+ */
+@Composable
+private fun CategoryChoices(candidates: List<Category>, selectedId: String?, onSelect: (String) -> Unit) {
+    candidates.forEach { category ->
+        val selected = category.id == selectedId
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 .selectable(selected = selected, role = Role.RadioButton, onClick = { onSelect(category.id) }),
@@ -565,6 +587,53 @@ private fun DeleteCategoryContent(proposal: AssistantProposal.DeleteCategory, on
             Text(category.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
-    Text(stringResource(R.string.delete_category_message), style = MaterialTheme.typography.bodySmall,
+}
+
+/**
+ * Límite mensual: para qué sirve, el que ya había, el importe y la categoría, ambos editables.
+ *
+ * Entradas: propuesta, errores, catálogo y acción al cambiar categoría o importe.
+ */
+@Composable
+private fun SetLimitContent(
+    proposal: AssistantProposal.SetLimit,
+    errors: Set<DraftError>,
+    categories: List<Category>,
+    onChange: (String?, String) -> Unit,
+) {
+    Text(stringResource(R.string.assistant_limit_title), style = MaterialTheme.typography.titleMedium)
+    // Que no parezca un gasto: el importe también podría serlo.
+    Text(stringResource(R.string.assistant_limit_explanation), style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    proposal.previous?.let {
+        Text(stringResource(R.string.assistant_limit_previous, formatMoneyDisplay(it.amountMinor, it.currencyCode)), style = MaterialTheme.typography.bodyMedium)
+    }
+    AmountField(proposal.amountText, DraftError.AMOUNT in errors) { onChange(proposal.categoryId, it) }
+    if (proposal.amountNeedsReview) Text(stringResource(R.string.assistant_check_amount),
+        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+    CategorySelector(categories, proposal.categoryId) { onChange(it, proposal.amountText) }
+    if (proposal.categoryId == null) Text(
+        stringResource(R.string.assistant_limit_choose_category), style = MaterialTheme.typography.bodySmall,
+        color = if (DraftError.CATEGORY_MISSING in errors) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/**
+ * Elegir de qué categoría se quita el límite, con el aviso de que lo demás no cambia.
+ *
+ * Entradas: propuesta y acción al elegir otra.
+ */
+@Composable
+private fun RemoveLimitContent(proposal: AssistantProposal.RemoveLimit, onSelect: (String) -> Unit) {
+    Text(stringResource(R.string.assistant_limit_remove_title), style = MaterialTheme.typography.titleMedium)
+    if (proposal.candidates.size > 1) {
+        Text(stringResource(R.string.assistant_which), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    CategoryChoices(proposal.candidates, proposal.selectedId, onSelect)
+    proposal.candidates.singleOrNull()?.monthlyLimit?.let {
+        Text(stringResource(R.string.assistant_limit_previous, formatMoneyDisplay(it.amountMinor, it.currencyCode)), style = MaterialTheme.typography.bodyMedium)
+    }
+    Text(stringResource(R.string.assistant_limit_remove_message), style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

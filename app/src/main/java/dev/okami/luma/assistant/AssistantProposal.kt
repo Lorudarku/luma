@@ -1,6 +1,7 @@
 package dev.okami.luma.assistant
 
 import dev.okami.luma.domain.model.Category
+import dev.okami.luma.domain.model.Money
 import dev.okami.luma.domain.model.RecurringExpense
 import dev.okami.luma.domain.model.Transaction
 import dev.okami.luma.domain.model.TransactionType
@@ -24,13 +25,15 @@ data class MovementDraft(
 
 /**
  * Criterios con los que el repositorio busca el movimiento al que se refiere el usuario.
- * [type] limita a gastos o ingresos cuando lo dice («todos los gastos de hoy»).
+ * [type] limita a gastos o ingresos cuando lo dice («todos los gastos de hoy») y [period] a un
+ * intervalo de varios días («los gastos de noviembre»), que siempre es obligatorio.
  */
 data class MovementQuery(
     val text: String?,
     val dateText: String?,
     val amountText: String?,
     val type: TransactionType? = null,
+    val period: QuestionPeriod? = null,
 )
 
 /**
@@ -115,6 +118,20 @@ sealed interface AssistantProposal {
      * sin categoría.
      */
     data class DeleteCategory(val candidates: List<Category>, val selectedId: String?) : AssistantProposal
+
+    /**
+     * Límite de gasto mensual para una categoría. [categoryId] es `null` si no se sabe cuál: la
+     * tarjeta obliga a elegirla. [previous] es el límite que tenía, para que se vea qué cambia.
+     */
+    data class SetLimit(
+        val categoryId: String?,
+        val amountText: String,
+        val previous: Money? = null,
+        val amountNeedsReview: Boolean = false,
+    ) : AssistantProposal
+
+    /** Quitar el límite de una de las categorías que lo tienen ([candidates]); `null` obliga a elegir. */
+    data class RemoveLimit(val candidates: List<Category>, val selectedId: String?) : AssistantProposal
 }
 
 /**
@@ -172,6 +189,15 @@ sealed interface ParsedRequest {
 
     /** Borrado de una categoría pendiente de buscarla por [name] en el catálogo local. */
     data class DeleteCategory(val name: String) : ParsedRequest
+
+    /**
+     * Poner o cambiar el límite mensual de una categoría. [categoryId] es `null` si no se reconoce y
+     * [amountText] el importe con coma decimal.
+     */
+    data class SetLimit(val categoryId: String?, val amountText: String) : ParsedRequest
+
+    /** Quitar el límite mensual de una categoría; `null` si no se sabe de cuál. */
+    data class RemoveLimit(val categoryId: String?) : ParsedRequest
 
     /**
      * Pregunta sobre lo guardado. Solo lee: no necesita tarjeta ni confirmación. [category] y [text]

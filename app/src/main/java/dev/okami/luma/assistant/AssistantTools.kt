@@ -15,6 +15,7 @@ object AssistantToolNames {
     const val DELETE_MONTHLY = "borrar_pago_mensual"
     const val CREATE_CATEGORY = "crear_categoria"
     const val DELETE_CATEGORY = "borrar_categoria"
+    const val SET_LIMIT = "limite_categoria"
     const val ASK = "consultar"
 }
 
@@ -32,7 +33,7 @@ const val GPU_SAFE_CONTEXT_TOKENS = 2048
 /**
  * Descripciones de herramientas en el formato OpenAPI que espera el motor local.
  *
- * Son nueve y muy cortas a propósito: todo el prompt debe caber holgado por debajo de
+ * Son diez y muy cortas a propósito: todo el prompt debe caber holgado por debajo de
  * [GPU_SAFE_CONTEXT_TOKENS]. Lo común (calendario y lista de categorías) va una sola vez en las
  * instrucciones; solo las dos herramientas de alta llevan la lista cerrada de categorías, porque
  * sin ella el modelo tiende a crear una categoría en vez de registrar el gasto. Los importes se
@@ -99,6 +100,10 @@ fun assistantToolSchemas(today: LocalDate, categoryNames: List<String>): List<St
          "parameters": {"type": "object", "required": ["nombre"], "properties": {"nombre": $text}}}
         """.trimIndent(),
         """
+        {"name": "${AssistantToolNames.SET_LIMIT}", "description": "Pone, cambia o quita el gasto máximo al mes de una categoría.",
+         "parameters": {"type": "object", "required": ["categoria"], "properties": {"categoria": $text, "importe": $text, "quitar": {"type": "boolean"}}}}
+        """.trimIndent(),
+        """
         {"name": "${AssistantToolNames.ASK}", "description": "Responde preguntas sobre lo guardado.",
          "parameters": {"type": "object", "required": ["dato"], "properties": {
            "dato": {"type": "string", "enum": [$metrics]}, "categoria": $text,
@@ -147,6 +152,7 @@ fun buildAssistantInstructions(today: LocalDate, categories: List<Category>): St
         - Corregir o borrar algo guardado: ${AssistantToolNames.EDIT_MOVEMENT} o ${AssistantToolNames.DELETE_MOVEMENT} con las palabras que lo describen.
         - «Borra todos los gastos de hoy»: ${AssistantToolNames.DELETE_MOVEMENT} con todos=true, buscar_fecha y buscar_tipo, sin buscar_texto.
         - Un gasto o ingreso usa una categoría de la lista. ${AssistantToolNames.CREATE_CATEGORY} solo si dice «crea» o «añade» una categoría (nombre corto y un emoji).
+        - Límite, tope, presupuesto o no gastar más de X en una categoría: ${AssistantToolNames.SET_LIMIT}. No es un gasto.
         - Si dice cuánto dinero tiene de verdad: ${AssistantToolNames.ADJUST_BALANCE} con ese saldo.
         - Si pregunta por lo guardado (cuánto, en qué, cuál, cuándo): ${AssistantToolNames.ASK}. Nunca contestes tú con cifras.
         - Si falta el importe o no es una petición de Luma, pregunta en español sin herramientas.

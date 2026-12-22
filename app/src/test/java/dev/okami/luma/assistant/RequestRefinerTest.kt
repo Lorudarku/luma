@@ -1,0 +1,201 @@
+package dev.okami.luma.assistant
+
+import dev.okami.luma.domain.model.Category
+import dev.okami.luma.domain.model.Money
+import dev.okami.luma.domain.model.TransactionType
+import java.time.LocalDate
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** El texto del usuario manda sobre lo que proponga el modelo, y nada se borra ni se cambia sin pedirlo. */
+class RequestRefinerTest {
+    private val today = LocalDate.of(2026, 12, 14)
+    private val categories = listOf(
+        Category("default-food", "Alimentación", "🍎", true),
+        Category("default-eating-out", "Comer fuera", "🍽️", true),
+        Category("default-leisure", "Ocio", "🎮", true, monthlyLimit = Money(20_000, "EUR")),
+        Category("default-home", "Vivienda", "🏠", true),
+        Category("default-fuel", "Combustible", "⛽", true),
+        Category("cats", "Gatos", "🐱", false),
+    )
+
+    // ---- Lo más grave: tocar lo que no se ha pedido ----
+
+    /** Un borrado que propone el modelo sin que nadie lo pida se convierte en un gasto o en nada. */
+    @Test fun `a deletion nobody asked for is never proposed`() {
+        val delete = call("borrar_movimiento", "buscar_texto" to "cine", "todos" to true)
+        assertEquals(listOf("9"), drafts(refine("Apunta lo del cine, 9 euros", delete)).map { it.amountText })
+        assertTrue(refine("Apunta lo del cine", delete).requests.isEmpty())
+        assertTrue(refine("Hola", delete).requests.isEmpty())
+        assertTrue(refine("Hola", call("borrar_pago_mensual", "buscar_texto" to "luz")).requests.isEmpty())
+        assertTrue(refine("Hola", call("borrar_categoria", "nombre" to "Ocio")).requests.isEmpty())
+        assertTrue(refine("Hola", call("limite_categoria", "categoria" to "Ocio", "quitar" to true)).requests.isEmpty())
+    }
+
+    /** Un borrado mezclado con otras acciones también necesita una palabra que lo pida. */
+    @Test fun `mixed actions keep only what was asked`() {
+        val both = calls(
+            "crear_movimientos" to mapOf("movimientos" to listOf(mapOf("importe" to "5", "nota" to "Café"))),
+            "borrar_movimiento" to mapOf("buscar_texto" to "taxi"),
+        )
+        assertEquals(1, refine("Gasté 5 en café en el taxi", both).requests.size)
+        assertEquals(2, refine("Gasté 5 en café y borra el taxi", both).requests.size)
+    }
+
+    /** «Borra los gastos de noviembre» se limita a noviembre; un periodo que no se entiende no se ignora. */
+    @Test fun `a deletion never covers more than what was said`() {
+        val everything = call("borrar_movimiento", "todos" to true)
+        val november = refine("Borra todos los gastos de noviembre", everything).requests.single() as ParsedRequest.Delete
+        assertEquals(LocalDate.of(2026, 11, 1) to LocalDate.of(2026, 11, 30), november.query.period?.let { it.start to it.end })
+        assertEquals(TransactionType.EXPENSE, november.query.type)
+        assertTrue(refine("Borra todo", everything).requests.isEmpty())
+    }
+
+    /** Las palabras de búsqueda que el usuario no dijo no eligen qué se borra. */
+    @Test fun `invented search words are dropped`() {
+        val delete = refine("Borra el taxi de ayer", call("borrar_movimiento", "buscar_texto" to "supermercado")).requests.single() as ParsedRequest.Delete
+        assertEquals("taxi" to "13/12/2026", delete.query.text to delete.query.dateText)
+    }
+
+    /** Una edición solo pone valores que el usuario ha dicho. */
+    @Test fun `edits only use what was said`() {
+        val edit = refine("El café de ayer no fueron 3, fueron 2,50", call("editar_movimiento",
+            "buscar_texto" to "café", "nuevo_importe" to "2.50", "nueva_categoria" to "Vivienda", "nueva_nota" to "Desayuno")).requests.single() as ParsedRequest.Edit
+        assertEquals("2,50", edit.changes.amountText)
+        assertEquals("3", edit.query.amountText)
+        assertEquals(false to null, edit.changes.changeCategory to edit.changes.description)
+        assertEquals("13/12/2026", edit.query.dateText)
+        assertNull(edit.changes.dateText)
+    }
+
+    // ---- Límites ----
+
+    /** Límites dichos de formas distintas, con el modelo acertando o eligiendo otra herramienta. */
+    @Test fun `limits come from the sentence`() {
+        val expense = call("crear_movimientos", "movimientos" to listOf(mapOf("importe" to "250", "categoria" to "Alimentación")))
+        val monthly = call("crear_pago_mensual", "importe" to "250", "dia_del_mes" to 1, "categoria" to "Alimentación")
+        val right = call("limite_categoria", "categoria" to "Alimentación", "importe" to "250")
+        listOf(expense, monthly, right, ModelReply.Text("¿Algo más?")).forEach { reply ->
+            listOf("Ponme un límite de 250 € al mes en alimentación", "No quiero gastar más de 250 al mes en comida",
+                "Presupuesto de 250 para la alimentación").forEach { text ->
+                assertEquals(text, ParsedRequest.SetLimit("default-food", "250"), refine(text, reply).requests.single())
+            }
+        }
+    }
+
+    /** Una categoría que no se ha nombrado la propone el modelo; si tampoco, la elige el usuario. */
+    @Test fun `unknown category is left to the user`() {
+        assertEquals(ParsedRequest.SetLimit(null, "80"), refine("Ponme un límite de 80 euros", ModelReply.Text("")).requests.single())
+    }
+
+    /** Sin importe se pregunta; «sube 50» suma al límite que ya había. */
+    @Test fun `limit amounts are never invented`() {
+        val invented = refine("Ponme un límite en ocio", call("limite_categoria", "categoria" to "Ocio", "importe" to "100"))
+        assertTrue(invented.missingAmount && invented.requests.isEmpty())
+        assertEquals("250,00", limitOf("Sube 50 el límite de ocio"))
+        assertEquals("150,00", limitOf("Baja 50 euros el límite de ocio"))
+        assertEquals("300", limitOf("Sube el límite de ocio a 300"))
+    }
+
+    /** Quitar un límite no borra la categoría, y «ya no quiero gastar más de» lo pone. */
+    @Test fun `removing a limit needs an order`() {
+        val wrong = call("borrar_categoria", "nombre" to "Ocio")
+        assertEquals(ParsedRequest.RemoveLimit("default-leisure"), refine("Quita el límite de ocio", wrong).requests.single())
+        assertEquals("100", limitOf("Ya no quiero gastar más de 100 en ocio"))
+    }
+
+    /** Un gasto o un mensual no se convierten en límite aunque el modelo se confunda. */
+    @Test fun `expenses are not limits`() {
+        val limit = call("limite_categoria", "categoria" to "Ocio", "importe" to "30")
+        assertEquals("30", drafts(refine("He gastado 30 en ocio", limit)).single().amountText)
+        val rule = refine("Pago 30 al mes de fibra, el día 5", limit).requests.single() as ParsedRequest.Ready
+        assertEquals(5, (rule.proposal as AssistantProposal.CreateMonthly).dayOfMonth)
+    }
+
+    /** Si el modelo acierta, las palabras del usuario no estropean la respuesta. */
+    @Test fun `correct replies survive`() {
+        listOf("Limita ocio a 150", "Que no pase de 150 en ocio este mes", "Quiero gastar menos de 150 en ocio", "Pon un máximo de 150 euros al mes para ocio").forEach { text ->
+            val reply = call("limite_categoria", "categoria" to "Ocio", "importe" to "150")
+            assertEquals(text, ParsedRequest.SetLimit("default-leisure", "150"), refine(text, reply).requests.single())
+        }
+        val balance = refine("Tengo 1.950 euros en realidad", call("ajustar_saldo", "saldo_real" to "1950")).requests.single()
+        assertEquals(ParsedRequest.AdjustBalance("1950", false), balance)
+        val water = call("crear_movimientos", "movimientos" to listOf(mapOf("importe" to "3", "categoria" to "Alimentación")))
+        assertEquals("default-food", drafts(refine("3 de agua", water)).single().categoryId)
+    }
+
+    /** Con interrogación y sin pedir un cambio es una pregunta; pedir un favor no. */
+    @Test fun `question marks are read with care`() {
+        listOf("¿Me he pasado del límite de ocio?", "¿Voy bien con el presupuesto de comida?").forEach {
+            assertTrue(it, refine(it, ModelReply.Text("")).requests.single() is ParsedRequest.Ask)
+        }
+        assertEquals(ParsedRequest.RemoveLimit("default-leisure"), refine("¿Puedes quitar el límite de ocio?", ModelReply.Text("")).requests.single())
+        assertEquals("50", limitOf("¿Me pones un límite de 50 en ocio?"))
+    }
+
+    /** Una consulta que nadie ha hecho es un gasto, o falta el importe; lo que no va de dinero no se contesta. */
+    @Test fun `questions nobody asked`() {
+        val ask = call("consultar", "dato" to "dinero_actual", "categoria" to "Otros")
+        assertEquals("8", drafts(refine("Bus 8 euros", ask)).single().amountText)
+        assertTrue(refine("Anota la cena de ayer", ask).missingAmount)
+        assertTrue(refine("¿Quién ganó el partido?", call("consultar", "dato" to "dinero_actual")).requests.isEmpty())
+        assertTrue(refine("¿Cuál es mi compra más cara?", call("consultar", "dato" to "mayor_gasto")).requests.single() is ParsedRequest.Ask)
+        assertTrue(refine("¿Algo en Mercadona?", call("consultar", "dato" to "gastado", "buscar_texto" to "Mercadona")).requests.single() is ParsedRequest.Ask)
+    }
+
+    /** Preguntar por un límite no lo cambia. */
+    @Test fun `questions never change anything`() {
+        val limit = call("limite_categoria", "categoria" to "Ocio", "importe" to "30")
+        assertTrue(refine("¿Cuánto me queda del límite de ocio?", limit).requests.single() is ParsedRequest.Ask)
+    }
+
+    // ---- Movimientos ----
+
+    /** Los duplicados del modelo desaparecen; repetir un importe cuenta si el usuario lo dijo dos veces. */
+    @Test fun `one draft per amount said`() {
+        val duplicated = call("crear_movimientos", "movimientos" to List(3) { mapOf("importe" to "5", "nota" to "Pan") })
+        assertEquals(1, drafts(refine("5 de pan", duplicated)).size)
+        assertEquals(2, drafts(refine("5 de pan y 5 de fruta", duplicated)).size)
+        assertEquals(listOf("1,80", "2,50"), drafts(refine("1,80 de café y 2,50 de tostada",
+            call("crear_movimientos", "movimientos" to listOf(mapOf("importe" to "4.30"))))).map { it.amountText })
+    }
+
+    /** Fecha, tipo y categoría de cada importe salen de las palabras que lo rodean. */
+    @Test fun `each amount keeps its own details`() {
+        val drafts = drafts(refine("Hoy he pagado 30 de gasolina y ayer cobré 15 de una apuesta", ModelReply.ToolCalls(emptyList())))
+        assertEquals(listOf("14/12/2026", "13/12/2026"), drafts.map { it.dateText })
+        assertEquals(listOf(TransactionType.EXPENSE, TransactionType.INCOME), drafts.map { it.type })
+        assertEquals("default-fuel", drafts.first().categoryId)
+    }
+
+    /** La lista de palabras corrige al modelo, pero no a una categoría propia del usuario. */
+    @Test fun `own categories win over the word list`() {
+        val pick = { category: String -> call("crear_movimientos", "movimientos" to listOf(mapOf("importe" to "50", "categoria" to category))) }
+        assertEquals("default-home", drafts(refine("50 de la luz", pick("Combustible"))).single().categoryId)
+        assertEquals("cats", drafts(refine("50 de comida para el gato", pick("Gatos"))).single().categoryId)
+    }
+
+    /** Sin importe, el modelo no puede inventarlo. */
+    @Test fun `missing amount is asked for`() {
+        val result = refine("Apunta la compra", call("crear_movimientos", "movimientos" to listOf(mapOf("importe" to "20"))))
+        assertTrue(result.missingAmount && result.requests.isEmpty())
+    }
+
+    /** Interpreta un mensaje con las categorías del test. */
+    private fun refine(text: String, reply: ModelReply) = RequestRefiner.refine(reply, text, categories, today)
+
+    /** Importe del límite que se propone para un mensaje al que el modelo no supo responder. */
+    private fun limitOf(text: String) = (refine(text, ModelReply.Text("")).requests.single() as ParsedRequest.SetLimit).amountText
+
+    /** Borradores de la única propuesta de movimientos. */
+    private fun drafts(result: Interpretation) =
+        ((result.requests.single() as ParsedRequest.Ready).proposal as AssistantProposal.CreateMovements).drafts
+
+    /** Respuesta con una llamada. */
+    private fun call(name: String, vararg arguments: Pair<String, Any?>) = calls(name to mapOf(*arguments))
+
+    /** Respuesta con varias llamadas. */
+    private fun calls(vararg calls: Pair<String, Map<String, Any?>>) = ModelReply.ToolCalls(calls.map { ToolCallRequest(it.first, it.second) })
+}

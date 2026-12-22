@@ -17,10 +17,12 @@ object AmountCrossCheck {
      *
      * Entrada: texto del usuario. Salida: valores exactos sin ceros sobrantes.
      * Pasos: 1) busca grupos de cifras con separadores; 2) cada uno se interpreta con las mismas
-     * reglas que los importes del modelo (miles con tres cifras, coma o punto decimal).
+     * reglas que los importes del modelo (miles con tres cifras, coma o punto decimal); 3) añade los
+     * escritos con letras («veinte euros»).
      */
     fun mentionedAmounts(text: String): Set<BigDecimal> =
-        numberPattern.findAll(text).mapNotNull { match -> toDecimal(match.value) }.toSet()
+        numberPattern.findAll(text).mapNotNull { match -> toDecimal(match.value) }.toSet() +
+            SaidAmounts.find(normalize(text)).mapNotNull { toDecimal(it.text) }
 
     /**
      * Indica si un importe propuesto no aparece en el mensaje.
@@ -48,6 +50,7 @@ object AmountCrossCheck {
                 proposal.copy(drafts = proposal.drafts.map { it.copy(amountNeedsReview = unsaid) })
             } ?: proposal.copy(drafts = proposal.drafts.map(check))
             is AssistantProposal.CreateMonthly -> proposal.copy(draft = check(proposal.draft))
+            is AssistantProposal.SetLimit -> proposal.copy(amountNeedsReview = needsReview(proposal.amountText, mentioned))
             else -> proposal
         }
     }

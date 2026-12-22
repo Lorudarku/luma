@@ -44,9 +44,22 @@ object ToolCallParser {
             AssistantToolNames.DELETE_MONTHLY -> ParsedRequest.DeleteMonthly(parseQuery(arguments, today))
             AssistantToolNames.CREATE_CATEGORY -> parseNewCategory(arguments)
             AssistantToolNames.DELETE_CATEGORY -> categoryName(arguments["nombre"])?.let { ParsedRequest.DeleteCategory(it) } ?: ParsedRequest.Unusable
+            AssistantToolNames.SET_LIMIT -> parseLimit(arguments, categories)
             AssistantToolNames.ASK -> parseQuestion(arguments)
             else -> ParsedRequest.Unusable
         }
+
+    /**
+     * Lee un límite mensual por categoría.
+     *
+     * Entradas: argumentos con `categoria`, `importe` y `quitar`, y catálogo.
+     * Salida: poner o quitar un límite, o [ParsedRequest.Unusable] si no trae ni importe ni `quitar`.
+     */
+    private fun parseLimit(arguments: Map<String, Any?>, categories: List<Category>): ParsedRequest {
+        val category = resolveCategory(arguments["categoria"], categories)
+        if (arguments["quitar"] == true) return ParsedRequest.RemoveLimit(category)
+        return normalizeAmount(arguments["importe"])?.let { ParsedRequest.SetLimit(category, it) } ?: ParsedRequest.Unusable
+    }
 
     /**
      * Lee una pregunta sobre lo guardado.
@@ -164,7 +177,7 @@ object ToolCallParser {
         val categoryId = resolveCategory(arguments["nueva_categoria"], categories)
         val changes = MovementChanges(
             type = parseType(arguments["nuevo_tipo"]),
-            amountText = normalizeAmount(arguments["nuevo_importe"]),
+            amountText = normalizeAmount(arguments["nuevo_importe"] ?: arguments["nueva_importe"]),
             dateText = parseDate(arguments["nueva_fecha"], today),
             changeCategory = categoryId != null,
             categoryId = categoryId,

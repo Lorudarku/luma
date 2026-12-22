@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -75,13 +76,92 @@ class AssistantViewModelTest {
         assertEquals(setOf(DraftError.AMOUNT), model.uiState.value.draftErrors[1])
     }
 
-    /** Un importe que no se escribió llega marcado para revisar. */
-    @Test fun `invented amounts are flagged`() = runTest {
+    /** Si el modelo cambia el importe, la tarjeta muestra el que escribió el usuario. */
+    @Test fun `the amount the user wrote replaces the invented one`() = runTest {
         engine.reply = calls("crear_movimientos", mapOf("movimientos" to listOf(mapOf("importe" to "12.50"))))
         val model = ready()
         model.sendText("12 en el super")
         val drafts = (model.uiState.value.proposal as AssistantProposal.CreateMovements).drafts
+        assertEquals("12", drafts.single().amountText)
+        assertFalse(drafts.single().amountNeedsReview)
+    }
+
+    /** Un importe calculado por el modelo («2 entradas a 9») no está escrito: llega marcado para revisar. */
+    @Test fun `computed amounts are flagged`() = runTest {
+        engine.reply = calls("crear_movimientos", mapOf("movimientos" to listOf(mapOf("importe" to "18"))))
+        val model = ready()
+        model.sendText("2 entradas a 9 euros")
+        val drafts = (model.uiState.value.proposal as AssistantProposal.CreateMovements).drafts
+        assertEquals("18", drafts.single().amountText)
         assertTrue(drafts.single().amountNeedsReview)
+    }
+
+    /** «Límite de 250» → tarjeta → confirmar cambia solo la categoría; deshacer recupera el límite anterior. */
+    @Test fun `limit is saved after confirming and can be undone`() = runTest {
+        categories.items.value = categories.items.value.map { if (it.id == "leisure") it.copy(monthlyLimit = Money(10_000, "EUR")) else it }
+        engine.reply = calls("limite_categoria", mapOf("categoria" to "Ocio", "importe" to "250"))
+        val model = ready()
+        model.sendText("Ponme un límite de 250 € al mes en ocio")
+        assertEquals(AssistantProposal.SetLimit("leisure", "250", Money(10_000, "EUR"), false), model.uiState.value.proposal)
+        assertEquals(10_000L, limitOf("leisure"))
+        model.confirm()
+        assertEquals(25_000L, limitOf("leisure"))
+        assertTrue(transactions.items.isEmpty() && recurring.saved.isEmpty())
+        val saved = model.uiState.value.entries.last()
+        assertEquals(AssistantNote.LIMIT_SAVED, saved.note)
+        model.undo(saved.id)
+        assertEquals(10_000L, limitOf("leisure"))
+    }
+
+    /** «Súbelo a 300» cambia el límite recién guardado; «quítalo» lo quita, siempre con confirmación. */
+    @Test fun `follow up changes the same limit`() = runTest {
+        engine.reply = calls("limite_categoria", mapOf("categoria" to "Ocio", "importe" to "250"))
+        val model = ready()
+        model.sendText("Límite de 250 en ocio")
+        model.confirm()
+        engine.reply = ModelReply.Text("No debería usarse")
+        model.sendText("Súbelo a 300")
+        model.confirm()
+        assertEquals(30_000L, limitOf("leisure"))
+        model.sendText("quítalo")
+        assertEquals(30_000L, limitOf("leisure"))
+        model.confirm()
+        assertNull(limitOf("leisure"))
+        assertTrue(categories.items.value.any { it.id == "leisure" })
+    }
+
+    /** Sin categoría no se guarda: la tarjeta la pide. Un límite de cero tampoco vale. */
+    @Test fun `limit needs a category and a valid amount`() = runTest {
+        val model = ready()
+        model.sendText("Ponme un límite de 80 euros")
+        model.confirm()
+        assertEquals(setOf(DraftError.CATEGORY_MISSING), model.uiState.value.draftErrors[0])
+        model.updateLimit("fuel", "0")
+        model.confirm()
+        assertEquals(setOf(DraftError.AMOUNT), model.uiState.value.draftErrors[0])
+        model.updateLimit("fuel", "80")
+        model.confirm()
+        assertEquals(8_000L, limitOf("fuel"))
+    }
+
+    /** Quitar un límite que no existe se dice en el chat, sin tarjeta. */
+    @Test fun `removing a missing limit says so`() = runTest {
+        val model = ready()
+        model.sendText("Quita el límite de ocio")
+        assertNull(model.uiState.value.proposal)
+        assertEquals(AssistantNote.LIMIT_NOT_FOUND, model.uiState.value.entries.last().note)
+    }
+
+    /** Si falta el importe se pregunta, y contestar solo con él completa la petición. */
+    @Test fun `answering with the amount completes the request`() = runTest {
+        engine.reply = calls("crear_movimientos", mapOf("movimientos" to listOf(mapOf("importe" to "20", "nota" to "Cine", "categoria" to "Ocio"))))
+        val model = ready()
+        model.sendText("Apunta lo del cine")
+        assertNull(model.uiState.value.proposal)
+        assertEquals(AssistantNote.MISSING_AMOUNT, model.uiState.value.entries.last().note)
+        model.sendText("9 euros")
+        val draft = (model.uiState.value.proposal as AssistantProposal.CreateMovements).drafts.single()
+        assertEquals("9" to "leisure", draft.amountText to draft.categoryId)
     }
 
     /** Deshacer elimina lo que se acaba de crear. */
@@ -493,6 +573,9 @@ class AssistantViewModelTest {
 
     private fun calls(name: String, arguments: Map<String, Any?>) = ModelReply.ToolCalls(listOf(ToolCallRequest(name, arguments)))
 
+    /** Límite guardado de una categoría, en unidades mínimas. */
+    private fun limitOf(id: String) = categories.items.value.first { it.id == id }.monthlyLimit?.amountMinor
+
     private class FakeEngine : AssistantEngine {
         var reply: ModelReply = ModelReply.Text("")
         var newTopics = 0
@@ -551,7 +634,9 @@ class AssistantViewModelTest {
         }
 
         /** No se usa. */
-        override suspend fun update(category: Category) = Unit
+        override suspend fun update(category: Category) {
+            items.value = items.value.map { if (it.id == category.id) category else it }
+        }
 
         /** Quita del catálogo. */
         override suspend fun delete(id: String) {

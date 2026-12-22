@@ -35,6 +35,19 @@ class QuestionResolverTest {
         assertNull(ask("gastado", category = "comer fuera", said = "¿cuánto en comer fuera?").text)
     }
 
+    /** «¿Cuánto me queda para alimentación?» pregunta por el límite del mes; sin límite se dice lo gastado. */
+    @Test fun `limits are answered with this month`() {
+        assertEquals(QuestionMetric.LIMIT to "food", ask("sobrante", said = "¿Cuánto me queda para alimentación?").let { it.metric to it.categoryId })
+        assertEquals(QuestionMetric.LIMIT to null, ask("gastado", said = "¿Qué límites tengo?").let { it.metric to it.categoryId })
+        assertEquals(QuestionMetric.LEFT_OVER, ask("sobrante", said = "¿Cuánto me queda este mes?").metric)
+        val limited = categories.map { if (it.id == "food") it.copy(monthlyLimit = Money(1000, "EUR")) else it }
+        val answer = QuestionResolver.answer(ask("limite", said = "¿Qué límites tengo?"), movements, limited, ZoneOffset.UTC)
+        assertEquals(listOf(1250L to -250L), answer.limits.map { it.spent to it.remaining })
+        val none = QuestionResolver.answer(ask("limite", said = "¿límite de alimentación?"), movements, categories, ZoneOffset.UTC)
+        assertTrue(none.limits.isEmpty())
+        assertEquals("Alimentación", none.categoryName)
+    }
+
     /** «Mercadona» manda sobre la categoría que deduzca el modelo, que podría dejar fuera movimientos. */
     @Test fun `searched words win over a category the user did not name`() {
         val question = ask("gastado", category = "Alimentación", text = "Mercadona", said = "¿cuánto en Mercadona?")
