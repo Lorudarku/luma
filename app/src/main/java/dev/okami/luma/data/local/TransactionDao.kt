@@ -22,8 +22,45 @@ interface TransactionDao {
     @Transaction
     suspend fun updatePreservingOccurrence(transaction: TransactionEntity): Int {
         findById(transaction.id)?.let { rememberOccurrence(it) }
-        return update(transaction)
+        return update(withExistingReferences(transaction))
     }
+
+    /**
+     * Inserta un lote sin referencias a reglas o categorías que ya no existen.
+     * Entrada: entidades validadas. Efectos: se guardan todas o ninguna.
+     */
+    @Transaction
+    suspend fun insertAllWithExistingReferences(transactions: List<TransactionEntity>) =
+        insertAll(transactions.map { withExistingReferences(it) })
+
+    /**
+     * Retira de una fila los vínculos que han dejado de ser válidos.
+     *
+     * Deshacer un borrado o guardar una tarjeta abierta puede llegar después de que el usuario borre la
+     * regla o la categoría; una referencia huérfana impediría hacer copias de seguridad.
+     * Entrada: entidad por escribir. Salida: la misma, sin regla si no existe o es de otro tipo y sin
+     * categoría si se borró.
+     */
+    suspend fun withExistingReferences(transaction: TransactionEntity): TransactionEntity {
+        val linked = transaction.recurringExpenseId?.let { ruleType(it) } == transaction.type
+        return transaction.copy(
+            categoryId = transaction.categoryId?.takeIf { categoryExists(it) },
+            recurringExpenseId = transaction.recurringExpenseId.takeIf { linked },
+            recurrenceDateEpochDay = transaction.recurrenceDateEpochDay.takeIf { linked },
+        )
+    }
+
+    /** Tipo de los movimientos de una regla, o `null` si ya no existe. */
+    @Query("SELECT type FROM recurring_expenses WHERE id = :ruleId")
+    suspend fun ruleType(ruleId: String): String?
+
+    /** Indica si una categoría sigue en el catálogo. */
+    @Query("SELECT EXISTS(SELECT 1 FROM categories WHERE id = :categoryId)")
+    suspend fun categoryExists(categoryId: String): Boolean
+
+    /** Identificadores que empiezan por un texto literal; entrada: prefijo sin comodines. */
+    @Query("SELECT id FROM transactions WHERE substr(id, 1, length(:prefix)) = :prefix")
+    suspend fun idsStartingWith(prefix: String): List<String>
 
     /** Elimina por ID y registra primero su mensualidad; salida: filas borradas dentro de una transacción. */
     @Transaction

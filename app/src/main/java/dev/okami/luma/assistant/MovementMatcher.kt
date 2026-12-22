@@ -223,7 +223,7 @@ object MovementMatcher {
      * Salida: hasta [MAX_BULK_CANDIDATES] movimientos, del más reciente al más antiguo.
      * Pasos: a diferencia de [rank], cada criterio dado es obligatorio: la fecha es exacta, el
      * tipo y el importe deben coincidir y, si hay palabras, al menos una debe aparecer. Una fecha
-     * ilegible no devuelve nada.
+     * o un importe ilegibles no devuelven nada.
      */
     fun all(
         transactions: List<Transaction>,
@@ -237,6 +237,8 @@ object MovementMatcher {
         val date = query.dateText?.let(TransactionDateCodec::parse)
         // Una fecha dada pero ilegible no se ignora: sin ella, «todos» abarcaría meses.
         if (query.dateText != null && date == null) return emptyList()
+        // Lo mismo con el importe: «todos los de 12» no puede acabar en todos.
+        if (query.amountText != null && amountMinor == null) return emptyList()
         val categoryNames = categories.associate { it.id to normalize(it.name) }
         return transactions.filter { transaction ->
             (date == null || transaction.occurredAt.atZone(zoneId).toLocalDate() == date) &&

@@ -50,6 +50,15 @@ class AssistantChecksTest {
         assertEquals("2", ranked.first().id)
     }
 
+    /** Un importe o una fecha ilegibles no convierten «todos los de…» en todos. */
+    @Test fun `bulk matcher rejects unreadable criteria`() {
+        val coffee = listOf(movement("1", "Café", 150, LocalDate.of(2026, 12, 12)))
+        fun all(date: String?, amount: String?) = MovementMatcher.all(coffee, MovementQuery("cafe", date, amount), emptyList(), ZoneOffset.UTC, "EUR").size
+        assertEquals(1, all(null, "1,50"))
+        assertEquals(0, all(null, "uno con cincuenta"))
+        assertEquals(0, all("", null))
+    }
+
     /** El nombre de la categoría también cuenta como texto del movimiento. */
     @Test fun `matcher uses category names`() {
         val category = Category("fuel", "Combustible", "⛽", true)

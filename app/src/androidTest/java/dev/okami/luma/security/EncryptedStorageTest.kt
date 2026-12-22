@@ -234,6 +234,9 @@ class EncryptedStorageTest {
             val limited = categories.observeCategories().first().first().copy(monthlyLimit = Money(20050, "EUR"))
             categories.update(limited)
             room.monthlySuggestionDao().answer(dev.okami.luma.data.local.AnsweredSuggestionEntity("EUR|ficticio"))
+            // Una regla que empieza el mes que viene no puede impedir la copia.
+            val upcoming = RecurringExpense("upcoming", Money(500, "EUR"), 1, java.time.LocalDate.of(2026, 10, 1), null, null, true)
+            rules.saveAndGenerate(upcoming, date, ZoneOffset.UTC)
             val repository = EncryptedBackupRepository(base, room, clock)
             repository.export(android.net.Uri.fromFile(file), password.toCharArray())
             assertEquals(0L, repository.inspect(file, password.toCharArray()).transactions)
@@ -241,6 +244,7 @@ class EncryptedStorageTest {
             room.openHelper.writableDatabase.execSQL("DELETE FROM answered_suggestions")
             repository.restore(file, password.toCharArray())
             assertTrue(limited in categories.observeCategories().first())
+            assertTrue(upcoming in rules.observeRules().first())
             assertEquals(listOf("EUR|ficticio"), room.monthlySuggestionDao().observeAnswered().first())
             rules.generateDue(date, ZoneOffset.UTC)
             assertTrue(room.transactionDao().observeAll().first().isEmpty())

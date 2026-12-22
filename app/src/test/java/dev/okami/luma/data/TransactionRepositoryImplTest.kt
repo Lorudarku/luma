@@ -160,6 +160,16 @@ class TransactionRepositoryImplTest {
             return affected
         }
 
+        /** Todas las reglas y categorías simuladas existen; la integridad real se prueba con Room. */
+        override suspend fun ruleType(ruleId: String): String? = "INCOME"
+
+        /** Véase [ruleType]. */
+        override suspend fun categoryExists(categoryId: String): Boolean = true
+
+        /** Filtra por prefijo literal. */
+        override suspend fun idsStartingWith(prefix: String): List<String> =
+            entities.value.map { it.id }.filter { it.startsWith(prefix) }
+
         /** Busca una entidad simulada por identificador. */
         override suspend fun findById(id: String): TransactionEntity? =
             entities.value.firstOrNull { it.id == id }

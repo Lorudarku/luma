@@ -231,6 +231,7 @@ class RecurringExpensesViewModel(
     fun save() {
         if (_uiState.value.isSaving) return
         val form = _uiState.value.form
+        val existing = _uiState.value.rules.firstOrNull { it.id == form.editingId }
         val validation = TransactionValidator.validate(
             id = form.editingId ?: draftId ?: idFactory().also { draftId = it },
             type = form.type,
@@ -239,7 +240,8 @@ class RecurringExpensesViewModel(
             dateText = form.startDateText,
             descriptionText = form.descriptionText,
             zoneId = clock.zone,
-            today = LocalDate.now(clock),
+            // Una regla que aún no ha empezado se puede editar sin adelantar su primer cargo.
+            today = maxOf(LocalDate.now(clock), existing?.startDate ?: LocalDate.MIN),
             categoryId = form.categoryId,
         )
         if (validation is TransactionValidationResult.Invalid) {
@@ -258,7 +260,6 @@ class RecurringExpensesViewModel(
 
         val transaction = (validation as TransactionValidationResult.Valid).transaction
         val startDate = transaction.occurredAt.atZone(clock.zone).toLocalDate()
-        val existing = _uiState.value.rules.firstOrNull { it.id == form.editingId }
         // Un día 31 que empieza en un mes corto se conserva mientras no se cambie la fecha.
         val original = existing?.let { it.startDate to it.dayOfMonth } ?: form.suggestion?.let { it.lastDate to it.dayOfMonth }
         val rule = RecurringExpense(

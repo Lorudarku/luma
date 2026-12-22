@@ -47,6 +47,19 @@ class RecurringExpensesViewModelTest {
         assertEquals(TransactionType.INCOME, model.uiState.value.form.type)
     }
 
+    /** Una regla que empieza el mes que viene se puede corregir sin adelantar su primer cargo. */
+    @Test fun ruleThatHasNotStartedCanBeEdited() = runTest {
+        val rule = RecurringExpense("rule", Money(1000, "EUR"), 1, LocalDate.of(2026, 10, 1), null, null, true)
+        val repository = Rules(listOf(rule))
+        val model = RecurringExpensesViewModel(repository, Categories(), Suggestions(), clock)
+        runCurrent()
+        model.edit(rule); model.updateAmount("12"); model.save(); runCurrent()
+        assertEquals(rule.copy(money = Money(1200, "EUR")), repository.attempts.single())
+        // Más allá de su propia fecha sigue siendo un error.
+        model.edit(rule); model.updateStartDate("02/10/2026"); model.save()
+        assertTrue(model.uiState.value.form.futureDate)
+    }
+
     /** Borrar cuenta antes los movimientos, deja elegir si se borran y no hace nada sin confirmar. */
     @Test fun deleteAsksAndRespectsChoice() = runTest {
         val repository = Rules()
@@ -112,12 +125,12 @@ class RecurringExpensesViewModelTest {
         override suspend fun dismiss(suggestion: MonthlySuggestion) { dismissed += suggestion }
     }
 
-    private class Rules : RecurringExpenseRepository {
+    private class Rules(private val stored: List<RecurringExpense> = emptyList()) : RecurringExpenseRepository {
         val attempts = mutableListOf<RecurringExpense>()
         var fail = false
         var gate: CompletableDeferred<Unit>? = null
-        /** Emite reglas ficticias vacías para aislar el guardado. */
-        override fun observeRules(): Flow<List<RecurringExpense>> = MutableStateFlow(emptyList())
+        /** Emite las reglas ficticias indicadas, ninguna por defecto, para aislar el guardado. */
+        override fun observeRules(): Flow<List<RecurringExpense>> = MutableStateFlow(stored)
         /** Registra una operación atómica y puede fallar o esperar para probar reintentos/doble envío. */
         override suspend fun saveAndGenerate(rule: RecurringExpense, throughDate: LocalDate, zoneId: ZoneId) {
             attempts += rule

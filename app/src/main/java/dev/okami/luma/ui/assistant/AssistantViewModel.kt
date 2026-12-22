@@ -499,8 +499,12 @@ class AssistantViewModel(
     private suspend fun mergedDelete(deletions: List<ParsedRequest.Delete>, categories: List<Category>): AssistantProposal? {
         // 1. Cada petición se resuelve como si llegara sola.
         val found = deletions.flatMap { request ->
-            if (request.all && hasCriteria(request.query)) allMatching(request.query, categories)
-            else candidates(request.query, categories).take(1)
+            when {
+                !request.all -> candidates(request.query, categories).take(1)
+                hasCriteria(request.query) -> allMatching(request.query, categories)
+                // Un «todos» sin criterios legibles no aporta nada: tampoco uno cualquiera.
+                else -> emptyList()
+            }
         }.distinctBy { it.id }
         // 2. Una sola lista con casillas marcadas.
         return found.takeIf { it.isNotEmpty() }?.let { AssistantProposal.DeleteMovement(it, it.map { t -> t.id }.toSet(), multiple = true) }

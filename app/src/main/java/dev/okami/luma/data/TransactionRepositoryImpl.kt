@@ -19,7 +19,7 @@ class TransactionRepositoryImpl(
      */
     override suspend fun add(transaction: Transaction) {
         // Convertir antes de escribir mantiene aislado el modelo de persistencia.
-        transactionDao.insert(transaction.toEntity())
+        transactionDao.insertAllWithExistingReferences(listOf(transaction.toEntity()))
     }
 
     /**
@@ -59,7 +59,7 @@ class TransactionRepositoryImpl(
      * Entrada: transacciones validadas. Efectos: inserta todas o ninguna.
      */
     override suspend fun addAll(transactions: List<Transaction>) {
-        transactionDao.insertAll(transactions.map { it.toEntity() })
+        transactionDao.insertAllWithExistingReferences(transactions.map { it.toEntity() })
     }
 
     /**

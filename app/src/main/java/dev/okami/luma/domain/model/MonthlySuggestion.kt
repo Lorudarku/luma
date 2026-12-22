@@ -137,9 +137,16 @@ private fun bestMonthlyDay(dates: List<LocalDate>, today: LocalDate): Pair<Int, 
         ?.let { (day, month, _) -> day to month }
 }
 
-/** Quita tildes, mayúsculas y espacios repetidos para comparar notas escritas a mano. */
+/**
+ * Quita tildes, mayúsculas y espacios repetidos para comparar notas escritas a mano.
+ *
+ * Entrada: nota. Salida: texto recompuesto y no más largo que una nota: descomponer alarga algunas
+ * escrituras (el coreano, el triple) y las copias de seguridad rechazan textos demasiado largos.
+ */
 private fun normalizeDescription(text: String): String =
-    Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(DIACRITICS, "").replace(SPACES, " ").trim()
+    Normalizer.normalize(
+        Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(DIACRITICS, ""), Normalizer.Form.NFC,
+    ).replace(SPACES, " ").trim().take(MAX_TRANSACTION_DESCRIPTION_LENGTH)
 
 /** Día del mes, ajustado al último cuando no existe. */
 private fun YearMonth.atDayOrLast(day: Int): LocalDate = atDay(day.coerceAtMost(lengthOfMonth()))

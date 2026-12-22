@@ -33,33 +33,38 @@ class CsvExportRepository(
     /**
      * Exporta en orden cronológico.
      *
-     * Pasos: 1) una sola consulta da una vista coherente aunque haya cambios a la vez; 2) escribe
+     * Pasos: 1) una transacción da una vista coherente: Android lee las consultas largas por partes y sin
+     * ella un cambio a mitad repetiría o perdería filas; 2) escribe
      * fila a fila, sin cargar el histórico en memoria; 3) ante un fallo o un bloqueo borra el
      * archivo incompleto, para que nadie lo tome por bueno.
      */
     override suspend fun export(uri: Uri): Int = try {
         withContext(Dispatchers.IO) {
             var written = 0
-            // 1. La categoría se une por nombre: los identificadores no significan nada fuera de Luma.
-            database.openHelper.readableDatabase.query(QUERY).use { cursor ->
-                requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use { out ->
-                    out.write(MovementCsv.BYTE_ORDER_MARK + MovementCsv.header)
-                    // 2. Se comprueba en cada fila si la sesión se ha bloqueado.
-                    while (cursor.moveToNext()) {
-                        currentCoroutineContext().ensureActive()
-                        out.write(MovementCsv.row(CsvMovement(
-                            date = Instant.ofEpochMilli(cursor.getLong(0)).atZone(zone).toLocalDate(),
-                            type = TransactionType.valueOf(cursor.getString(1)),
-                            amountMinor = cursor.getLong(2),
-                            currencyCode = cursor.getString(3),
-                            category = cursor.getString(4),
-                            description = cursor.getString(5),
-                            monthly = !cursor.isNull(6),
-                        )))
-                        written++
+            val source = database.openHelper.writableDatabase
+            source.beginTransaction()
+            try {
+                // 1. La categoría se une por nombre: los identificadores no significan nada fuera de Luma.
+                source.query(QUERY).use { cursor ->
+                    requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use { out ->
+                        out.write(MovementCsv.BYTE_ORDER_MARK + MovementCsv.header)
+                        // 2. Se comprueba en cada fila si la sesión se ha bloqueado.
+                        while (cursor.moveToNext()) {
+                            currentCoroutineContext().ensureActive()
+                            out.write(MovementCsv.row(CsvMovement(
+                                date = Instant.ofEpochMilli(cursor.getLong(0)).atZone(zone).toLocalDate(),
+                                type = TransactionType.valueOf(cursor.getString(1)),
+                                amountMinor = cursor.getLong(2),
+                                currencyCode = cursor.getString(3),
+                                category = cursor.getString(4),
+                                description = cursor.getString(5),
+                                monthly = !cursor.isNull(6),
+                            )))
+                            written++
+                        }
                     }
                 }
-            }
+            } finally { source.endTransaction() }
             written
         }
     } catch (error: Exception) {

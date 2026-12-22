@@ -231,7 +231,8 @@ class EncryptedBackupRepository(private val context: Context, private val databa
                 val active = c.getLong(7)
                 require(day in 1L..31L && active in 0L..1L)
                 val rule = RecurringExpense(c.getString(0), Money(c.getLong(1), c.getString(2)), day.toInt(), LocalDate.ofEpochDay(c.getLong(4)), c.getString(5), c.getString(6), active == 1L, TransactionType.valueOf(c.getString(8)))
-                require(rule.startDate in TransactionDateCodec.MIN_DATE..today && (rule.categoryId == null || rule.categoryId in categories))
+                // El primer cargo puede estar por llegar («cada día 5», creada el 21): solo los movimientos no admiten futuro.
+                require(rule.startDate in TransactionDateCodec.MIN_DATE..TransactionDateCodec.MAX_DATE && (rule.categoryId == null || rule.categoryId in categories))
                 require(rules.put(rule.id, rule.type) == null)
             }
         }

@@ -88,6 +88,13 @@ class MonthlySuggestionTest {
         assertTrue(detect(*charges, rules = listOf(rule)).isEmpty())
     }
 
+    /** La clave no crece con escrituras que se descomponen: una copia de seguridad la rechazaría. */
+    @Test fun `pattern key stays as short as the note`() {
+        assertEquals("EUR|cafe con leche", monthlyPatternKey("EUR", "  Café  con LECHE "))
+        val korean = "한".repeat(MAX_TRANSACTION_DESCRIPTION_LENGTH)
+        assertEquals("EUR|$korean", monthlyPatternKey("EUR", korean))
+    }
+
     /** La ventana de consulta incluye el primer cargo de cualquier propuesta posible. */
     @Test fun `window covers the oldest useful charge`() {
         assertTrue(suggestionWindowStart(today) <= LocalDate.of(2026, 9, 18))

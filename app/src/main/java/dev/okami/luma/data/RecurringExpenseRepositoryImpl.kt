@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import dev.okami.luma.data.local.AnsweredSuggestionEntity
 import dev.okami.luma.data.local.LumaDatabase
 import dev.okami.luma.data.local.RecurringExpenseDao
+import dev.okami.luma.data.local.RecurringExpenseEntity
 import dev.okami.luma.data.local.TransactionDao
 import dev.okami.luma.data.local.TransactionEntity
 import dev.okami.luma.data.local.RecurringOccurrenceEntity
@@ -53,7 +54,7 @@ class RecurringExpenseRepositoryImpl(
      */
     override suspend fun accept(suggestion: MonthlySuggestion, rule: RecurringExpense, throughDate: LocalDate, zoneId: ZoneId) {
         database.withTransaction {
-            recurringExpenseDao.insert(rule.toEntity())
+            recurringExpenseDao.insert(storable(rule))
             suggestion.coveredMonths.forEach {
                 transactionDao.insertOccurrence(RecurringOccurrenceEntity(rule.id, recurrenceMonth(it.atDay(1))))
             }
@@ -70,12 +71,17 @@ class RecurringExpenseRepositoryImpl(
     override suspend fun saveAndGenerate(rule: RecurringExpense, throughDate: LocalDate, zoneId: ZoneId) {
         database.withTransaction {
             // 1. El ID del borrador se conserva también en los reintentos.
-            if (recurringExpenseDao.findById(rule.id) == null) recurringExpenseDao.insert(rule.toEntity())
-            else check(recurringExpenseDao.update(rule.toEntity()) == 1)
+            if (recurringExpenseDao.findById(rule.id) == null) recurringExpenseDao.insert(storable(rule))
+            else check(recurringExpenseDao.update(storable(rule)) == 1)
             // 2. Un fallo en cualquier cuota revierte también el guardado de la regla.
             generateDueInsideTransaction(throughDate, zoneId)
         }
     }
+
+    /** Prepara una regla para guardarla; sin categoría si se borró con el formulario o la tarjeta abiertos. */
+    private suspend fun storable(rule: RecurringExpense): RecurringExpenseEntity =
+        rule.toEntity().copy(categoryId = rule.categoryId?.takeIf { transactionDao.categoryExists(it) })
+
     /**
      * Convierte las reglas observadas a modelos de dominio.
      *
@@ -158,7 +164,7 @@ class RecurringExpenseRepositoryImpl(
             // 1. El ID ya asociado prevalece; para una fila manual se reutiliza su ID estable.
             val occurrenceDate = transaction.recurrenceDate
                 ?: transaction.occurredAt.atZone(zoneId).toLocalDate()
-            val ruleId = transaction.recurringExpenseId ?: transaction.id
+            val ruleId = transaction.recurringExpenseId ?: freeRuleId(transaction)
             val storedRule = recurringExpenseDao.findById(ruleId)
 
             if (!enabled) {
@@ -171,7 +177,7 @@ class RecurringExpenseRepositoryImpl(
 
             // 3. Una regla ausente adopta los datos de la fila; una inactiva conserva su edición.
             if (storedRule == null) {
-                recurringExpenseDao.insert(
+                recurringExpenseDao.insert(storable(
                     RecurringExpense(
                         id = ruleId,
                         money = transaction.money,
@@ -181,17 +187,22 @@ class RecurringExpenseRepositoryImpl(
                         categoryId = transaction.categoryId,
                         active = true,
                         type = transaction.type,
-                    ).toEntity()
-                )
+                    )
+                ))
+                // Si esta fila ya tuvo una regla borrada, los cargos que se conservaron cuentan como hechos.
+                val prefix = recurringTransactionPrefix(ruleId)
+                transactionDao.idsStartingWith(prefix).mapNotNull { it.removePrefix(prefix).toLongOrNull() }.forEach { day ->
+                    transactionDao.insertOccurrence(RecurringOccurrenceEntity(ruleId, recurrenceMonth(LocalDate.ofEpochDay(day))))
+                }
             } else if (!storedRule.active) {
                 check(recurringExpenseDao.update(storedRule.copy(active = true)) == 1)
             }
 
             // 4. La fila original ocupa la clave regla-fecha e impide duplicar la primera cuota.
-            val linkedEntity = transaction.toEntity().copy(
+            val linkedEntity = transactionDao.withExistingReferences(transaction.toEntity().copy(
                 recurringExpenseId = ruleId,
                 recurrenceDateEpochDay = occurrenceDate.toEpochDay(),
-            )
+            ))
             val existing = transactionDao.findById(transaction.id)
             if (existing == null) {
                 transactionDao.insert(linkedEntity)
@@ -203,6 +214,17 @@ class RecurringExpenseRepositoryImpl(
             // 5. Reactivar rellena también los meses vencidos durante la pausa, nunca el futuro.
             generateDueInsideTransaction(throughDate, zoneId)
         }
+    }
+
+    /**
+     * Identificador de la regla de una fila que todavía no tiene ninguna.
+     *
+     * Entrada: movimiento sin vincular. Salida: su propio ID o, si ya lo usa una regla del tipo contrario (un
+     * gasto mensual convertido después en ingreso), uno derivado: una cuota tiene siempre el tipo de su regla.
+     */
+    private suspend fun freeRuleId(transaction: Transaction): String {
+        val usedBy = transactionDao.ruleType(transaction.id)
+        return if (usedBy == null || usedBy == transaction.type.name) transaction.id else "${transaction.id}:${transaction.type.name}"
     }
 
     /**
@@ -246,4 +268,7 @@ class RecurringExpenseRepositoryImpl(
  * Salida: identificador determinista seguro para reintentos.
  */
 private fun recurringTransactionId(ruleId: String, date: LocalDate): String =
-    "recurring:$ruleId:${date.toEpochDay()}"
+    recurringTransactionPrefix(ruleId) + date.toEpochDay()
+
+/** Comienzo común de los identificadores que genera una regla; entrada: ID de regla. */
+private fun recurringTransactionPrefix(ruleId: String): String = "recurring:$ruleId:"
