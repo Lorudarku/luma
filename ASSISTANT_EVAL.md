@@ -7,10 +7,14 @@ comparar modelos (Gemma 4 E2B, LFM y otros) con las mismas frases y en el mismo 
 
 - `app/src/assistantEval/java/.../assistant/eval/`: código compartido por los tests JVM y los
   instrumentados. Nunca entra en la app.
-  - `EvalCases.kt`: 53 frases en español con la llamada a herramienta que daría un modelo perfecto.
+  - `EvalCases.kt`: 62 frases en español con la llamada a herramienta que daría un modelo perfecto.
     Cubre gastos, ingresos, varios movimientos, fechas relativas, mensuales, borrar mensuales,
-    editar, borrar uno, borrar varios, crear y borrar categorías, ajustar saldo, preguntar por lo guardado y pedir datos que
-    faltan. La fecha es fija (lunes 14/12/2026) y el catálogo es el predeterminado.
+    editar, borrar uno, borrar varios, crear y borrar categorías, ajustar saldo, preguntar por lo guardado, límites por
+    categoría y pedir datos que faltan. La fecha es fija (lunes 14/12/2026) y el catálogo es el predeterminado.
+  - `EvalHoldoutCases.kt`: 50 frases reservadas, escritas antes de cambiar nada. No se usan para
+    afinar: miden si una mejora vale también para frases que nadie ha mirado. Si una falla, no se
+    añade una regla para ella; cuando se quiera usarla para afinar, se pasa a `EvalCases.kt` y se
+    escribe otra.
   - `EvalScoring.kt`: puntuación. Respuesta y referencia pasan por el mismo `ToolCallParser` que
     usa la app, así que se compara lo que Luma entendería, no el JSON literal.
   - `EvalSummary.kt`: resumen, percentiles e informe Markdown.
@@ -32,8 +36,47 @@ búsqueda valen si uno contiene al otro, sin acentos ni mayúsculas; el emoji de
 vale cualquiera salvo el genérico. Cada caso puede marcar campos opcionales, ignorados o valores
 alternativos. Un campo que nadie pidió (por ejemplo `buscar_texto` en «borra todos los gastos de
 hoy») cuenta como error; una nota extra no. La «precisión por campo» es aciertos entre campos
-evaluados. Se puntúa la respuesta del modelo tal cual: la app aún corrige algunos fallos después
-(por ejemplo, amplía a «todos» un borrado dicho en plural), así que la experiencia real puede ser mejor.
+evaluados.
+
+El informe da dos resultados: **modelo**, la respuesta tal cual, y **Luma**, lo que la app propone
+después de contrastarla con la frase (`RequestRefiner`), que es lo que ve el usuario. El primero sirve
+para comparar modelos y prompts; el segundo, para saber cuánto acierta el asistente.
+
+### Qué comprueba Luma
+
+`RequestRefiner` lee de la frase, con reglas fijas y sin modelo, los importes, las fechas, los verbos
+y las categorías nombradas, y eso manda sobre el modelo, que decide lo demás. No borra nada si no se
+ha pedido borrar, no cambia un valor por otro que el usuario no ha dicho y no inventa importes: si
+falta, pregunta. `CategoryHints` es una lista corta de palabras corrientes («luz», «farmacia») con su
+categoría de serie. Las reglas deben valer para cualquier frase: no se añaden palabras solo para que
+pase un caso.
+
+Con `LUMA_EVAL_REPLAY=ruta/results.json ./gradlew testDebugUnitTest --tests '*EvalReplayTest*' --rerun -i` se
+vuelven a puntuar respuestas ya grabadas con las reglas actuales, sin teléfono.
+
+### Resultado del 22 de diciembre de 2026
+
+Xiaomi, GPU, respuestas exactas. «App anterior» es lo que proponía Luma con las correcciones que ya
+tenía; «Luma» incluye `RequestRefiner`.
+
+| Modelo | Frases | Modelo, antes | App anterior | Modelo, ahora | Luma, ahora |
+|---|---|---|---|---|---|
+| Gemma 4 E2B | Batería (62) | 38 | 47 | 44 | 62 |
+| Gemma 4 E2B | Reservadas (50) | 30 | 34 | 37 | 48 |
+| LFM3 1.7B | Batería (62) | 23 | 29 | 27 | 61 |
+| LFM3 1.7B | Reservadas (50) | 18 | 20 | 25 | 44 |
+
+El dato que mejor predice el uso real es el de las reservadas: las reglas se escribieron mirando la
+batería. Las reservadas las escribió la misma persona que las reglas, así que también son algo
+optimistas. Se consultó su recuento, no sus frases, durante el ajuste; los fallos se miraron al final,
+así que para la próxima ronda hay que escribir otras.
+
+Lo que queda son sobre todo categorías que el modelo no acierta y que no están en la lista de palabras
+(«detergente», «bolera»); con LFM3, también un tipo equivocado, un borrado buscado entre los mensuales
+y una pregunta sin responder. Se propuso borrar o
+editar algo distinto de lo pedido en 3 de 112 frases con Gemma y 14 con LFM3 en la app anterior; ahora,
+en 0 y 1 (ese borrado buscado entre los mensuales, que no encuentra nada que coincida). Nada se guarda sin
+confirmar la tarjeta.
 
 ## Métricas
 
@@ -58,7 +101,7 @@ Para otro modelo `.litertlm`:
 tools/run_assistant_eval.sh --model ~/Descargas/LFM2.5-1.2B-Instruct.litertlm --name lfm2.5-1.2b
 ```
 
-Opciones: `--backend auto|gpu|cpu`, `--cases gasto,borrar-varios` (identificadores o prefijos),
+Opciones: `--set tuning|holdout|all` (batería, frases reservadas o las dos), `--backend auto|gpu|cpu`, `--cases gasto,borrar-varios` (identificadores o prefijos),
 `--thinking true|false` (razonamiento previo), `--fresh-engine` (un motor por caso), `--max-tokens N`,
 `--no-stats` y `--skip-build`. Para diagnosticar el motor: `--constrained`, `--sampler greedy|model|lowtemp`
 y `--only-tools crear_movimientos,…` (acorta el prompt). Para LFM3: `--thinking false --fresh-engine`.
