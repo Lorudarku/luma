@@ -1,6 +1,8 @@
 package dev.okami.luma
 
 import android.app.Application
+import dev.okami.luma.assistant.ModelDownloadController
+import dev.okami.luma.assistant.ModelFileStore
 import dev.okami.luma.data.CategoryRepositoryImpl
 import dev.okami.luma.data.RecurringExpenseRepositoryImpl
 import dev.okami.luma.data.TransactionRepositoryImpl
@@ -8,10 +10,18 @@ import dev.okami.luma.data.ExplorerRepositoryImpl
 import dev.okami.luma.domain.repository.ExplorerRepository
 import dev.okami.luma.data.local.LumaDatabase
 import dev.okami.luma.domain.repository.CategoryRepository
+import dev.okami.luma.domain.repository.MonthlySuggestionRepository
 import dev.okami.luma.domain.repository.RecurringExpenseRepository
 import dev.okami.luma.domain.repository.TransactionRepository
 
 class LumaApplication : Application() {
+    /**
+     * Descarga del modelo del asistente, compartida por la Activity y el servicio de descarga.
+     *
+     * No toca datos del usuario, así que vive con la aplicación y no con la sesión cifrada.
+     */
+    val modelDownloads: ModelDownloadController by lazy { ModelDownloadController(this, ModelFileStore(this)) }
+
     /**
      * Conecta dependencias a una base previamente desbloqueada.
      *
@@ -26,6 +36,7 @@ interface AppContainer {
     val transactionRepository: TransactionRepository
     val categoryRepository: CategoryRepository
     val recurringExpenseRepository: RecurringExpenseRepository
+    val monthlySuggestionRepository: MonthlySuggestionRepository
 }
 
 private class DefaultAppContainer(private val database: LumaDatabase) : AppContainer {
@@ -57,13 +68,16 @@ private class DefaultAppContainer(private val database: LumaDatabase) : AppConta
     /**
      * Conecta reglas mensuales y movimientos bajo la misma base de datos.
      *
-     * Salida: repositorio que genera gastos vencidos de forma transaccional.
+     * Salida: repositorio que genera gastos vencidos de forma transaccional y propone los que
+     * parecen mensuales; se expone por separado en cada contrato.
      */
-    override val recurringExpenseRepository: RecurringExpenseRepository by lazy {
+    private val recurring by lazy {
         RecurringExpenseRepositoryImpl(
             database = database,
             recurringExpenseDao = database.recurringExpenseDao(),
             transactionDao = database.transactionDao(),
         )
     }
+    override val recurringExpenseRepository: RecurringExpenseRepository get() = recurring
+    override val monthlySuggestionRepository: MonthlySuggestionRepository get() = recurring
 }

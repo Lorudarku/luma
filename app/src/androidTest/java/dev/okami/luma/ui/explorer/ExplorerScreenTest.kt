@@ -41,12 +41,13 @@ class ExplorerScreenTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             explorer = ExplorerViewModel(ExplorerRepositoryImpl(database.explorerDao()), Categories(), clock)
             editor = TransactionsViewModel(TransactionRepositoryImpl(database.transactionDao()), Categories(),
-                RecurringExpenseRepositoryImpl(database, database.recurringExpenseDao(), database.transactionDao()), clock, paged = true)
+                RecurringExpenseRepositoryImpl(database, database.recurringExpenseDao(), database.transactionDao()), clock)
             store.put("explorer", explorer); store.put("editor", editor)
         }
-        compose.setContent { LumaTheme { TransactionsRoute(editor, explorer = explorer) } }
+        compose.setContent { LumaTheme { TransactionsRoute(editor, listContent = { ExplorerMovements(explorer, editor) }) } }
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Compra ficticia").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Compra ficticia").assertIsDisplayed()
+        compose.onNodeWithText("Compra ficticia").performClick()
         compose.onNodeWithText("Editar").performClick()
         compose.runOnIdle {
             assertEquals("fictional", editor.uiState.value.form.editingId)

@@ -2,6 +2,19 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
+    <!-- Solo para dictar al asistente; se pide al pulsar el micrófono y el audio nunca se guarda. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Solo para descargar una vez el modelo del asistente (archivo público, sin datos del usuario). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Para esperar a una Wi-Fi y no gastar datos móviles sin permiso del usuario. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- La descarga sigue aunque el usuario salga de Luma, con una notificación de avance. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Se pide solo al activar el recordatorio diario; también deja ver el avance de la descarga. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Para volver a programar el recordatorio diario al reiniciar el teléfono. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:name=".LumaApplication"
@@ -9,10 +22,13 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
-        android:label="@string/app_name"
+        android:label="${appLabel}"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Luma">
+        <!-- Aceleración por GPU del asistente local cuando el fabricante la ofrece. -->
+        <uses-native-library android:name="libvndksupport.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -24,6 +40,21 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".assistant.ModelDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <!-- Solo recibe su propia alarma y avisos del sistema que borran o descolocan las alarmas. -->
+        <receiver
+            android:name=".reminder.ReminderReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

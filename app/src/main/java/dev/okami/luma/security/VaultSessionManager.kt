@@ -57,6 +57,9 @@ class VaultSessionManager @JvmOverloads constructor(
     private var maintenance = false
     var document by androidx.compose.runtime.mutableStateOf<Pair<android.net.Uri, Boolean>?>(null)
 
+    /** Destino CSV ya elegido y confirmado, a la espera de desbloquear para escribirlo. */
+    var csvDocument by androidx.compose.runtime.mutableStateOf<android.net.Uri?>(null)
+
     /**
      * Abre tras autenticación del sistema y publica solo una sesión vigente.
      * Efectos: accede a clave/base en IO; distingue la etapa del fallo sin exponer excepciones ni secretos.
@@ -158,8 +161,7 @@ class VaultSessionManager @JvmOverloads constructor(
                         restored?.close()
                         val file = context.getDatabasePath(replacement.databaseName)
                         java.io.RandomAccessFile(file, "rw").use { it.fd.sync() }
-                        val directory = android.system.Os.open(requireNotNull(file.parent), android.system.OsConstants.O_RDONLY, 0)
-                        try { android.system.Os.fsync(directory) } finally { android.system.Os.close(directory) }
+                        EncryptedDatabase.syncDirectory(requireNotNull(file.parent))
                         promoteRecovery(replacement.slot, replacement::activate,
                             { DatabaseKeyManager.activeSlot(context) }) {
                             check(previous.slot != replacement.slot && previous.slot != "unavailable")
@@ -201,6 +203,7 @@ class VaultSessionManager @JvmOverloads constructor(
                 keyManager = DatabaseKeyManager(getApplication())
                 recovering = false
                 document = null
+                csvDocument = null
                 mutableStatus.value = VaultStatus.LOCKED
             } catch (error: CancellationException) { throw error }
             catch (_: Exception) { mutableStatus.value = VaultStatus.ERROR }

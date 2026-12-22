@@ -2,163 +2,127 @@
 
 package dev.okami.luma.ui.categories
 
-import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okami.luma.R
 import dev.okami.luma.domain.model.Category
-import dev.okami.luma.domain.model.CategorySpendingSummary
-import dev.okami.luma.domain.model.Transaction
-import dev.okami.luma.ui.common.formatDateDisplay
+import dev.okami.luma.ui.common.CategoryAvatar
+import dev.okami.luma.ui.common.LumaCard
+import dev.okami.luma.ui.common.amountErrorText
 import dev.okami.luma.ui.common.formatMoneyDisplay
-import dev.okami.luma.ui.theme.LumaTheme
 
 private val COMMON_EMOJIS = listOf("🍎", "💻", "🍽️", "⛽", "🏠", "🚗", "💊", "🎮", "📦")
 
 /**
- * Recoge el estado de categorías y conecta lista, detalle y operaciones de gestión.
+ * Recoge el estado de categorías y conecta la lista con sus operaciones de gestión.
  *
- * Entrada: ViewModel retenido por la Activity.
- * Salida: superficie Compose reactiva y lifecycle-aware.
+ * Entradas: ViewModel retenido por la sesión y modificador.
+ * Salida: superficie Compose reactiva y lifecycle-aware sin dependencia de otras pantallas.
  */
 @Composable
-fun CategoriesRoute(viewModel: CategoriesViewModel, modifier: Modifier = Modifier,
-    explorer: dev.okami.luma.ui.explorer.ExplorerViewModel? = null,
-    editor: dev.okami.luma.ui.transactions.TransactionsViewModel? = null) {
+fun CategoriesRoute(viewModel: CategoriesViewModel, modifier: Modifier = Modifier) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var previousFilter by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<dev.okami.luma.domain.model.TransactionFilter?>(null) }
-    val close: () -> Unit = {
-        previousFilter?.let { explorer?.apply(it) }
-        previousFilter = null
-        viewModel.closeDetails()
-    }
-    androidx.activity.compose.BackHandler(state.selectedCategoryId != null, onBack = close)
-    if (editor != null) dev.okami.luma.ui.transactions.TransactionsRoute(editor, dialogsOnly = true)
     CategoriesScreen(
         state = state,
         onAdd = viewModel::showAddForm,
-        onOpenDetails = { viewModel.openDetails(it.id) },
-        onCloseDetails = close,
         onEdit = viewModel::edit,
         onDelete = { viewModel.requestDelete(it.id) },
         onDismissForm = viewModel::dismissForm,
         onNameChange = viewModel::updateName,
         onEmojiChange = viewModel::updateEmoji,
+        onLimitChange = viewModel::updateLimit,
         onSave = viewModel::save,
         onDismissDelete = viewModel::dismissDelete,
         onConfirmDelete = viewModel::confirmDelete,
         onDismissError = viewModel::dismissError,
         modifier = modifier,
-        contentOverride = if (explorer != null && editor != null) {
-            {
-                dev.okami.luma.ui.explorer.ExplorerCategoriesContent(explorer, editor, state,
-                    onSelect = { category ->
-                        previousFilter = explorer.filter.value
-                        explorer.category(category.id)
-                        viewModel.openDetails(category.id)
-                    }, onEdit = viewModel::edit, onDelete = { viewModel.requestDelete(it.id) })
-            }
-        } else null,
     )
 }
 
 /**
- * Alterna entre el resumen de categorías y el desglose de la selección actual.
+ * Gestión de categorías: lista con editar y borrar, botón de nueva categoría y sus diálogos.
  *
- * Entradas: estado inmutable y callbacks explícitos.
+ * Entradas: estado inmutable y callbacks explícitos. El gasto por categoría se consulta en Inicio
+ * («En qué se ha ido»), así que aquí no se repite.
  * Salida: pantalla Material 3 sin acceso directo a repositorios.
+ * Pasos: 1) error recuperable; 2) carga, vacío o lista; 3) formulario y confirmación de borrado.
  */
 @Composable
 fun CategoriesScreen(
     state: CategoriesUiState,
     onAdd: () -> Unit,
-    onOpenDetails: (Category) -> Unit,
-    onCloseDetails: () -> Unit,
     onEdit: (Category) -> Unit,
     onDelete: (Category) -> Unit,
     onDismissForm: () -> Unit,
     onNameChange: (String) -> Unit,
     onEmojiChange: (String) -> Unit,
+    onLimitChange: (String) -> Unit,
     onSave: () -> Unit,
     onDismissDelete: () -> Unit,
     onConfirmDelete: () -> Unit,
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
-    contentOverride: (@Composable () -> Unit)? = null,
 ) {
-    val selectedCategory = state.categories.firstOrNull { it.id == state.selectedCategoryId }
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        topBar = {
-            TopAppBar(
-                title = { Text(selectedCategory?.name ?: stringResource(R.string.categories_title)) },
-                navigationIcon = {
-                    if (selectedCategory != null) {
-                        TextButton(onClick = onCloseDetails) { Text(stringResource(R.string.back_to_categories)) }
-                    }
-                },
-            )
-        },
+        // El título y «volver» los aporta la página de Ajustes que aloja la lista.
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
-            if (selectedCategory == null) {
-                ExtendedFloatingActionButton(onClick = onAdd) { Text(stringResource(R.string.new_category)) }
-            }
+            ExtendedFloatingActionButton(
+                onClick = onAdd,
+                icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
+                text = { Text(stringResource(R.string.new_category)) },
+            )
         },
     ) { padding ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp).padding(top = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // 1-2. Error arriba y, debajo, el contenido según su estado.
             if (state.error) CategoryErrorCard(onDismissError)
             when {
-                contentOverride != null -> contentOverride()
                 state.isLoading -> CircularProgressIndicator()
-                selectedCategory != null -> CategoryDetails(
-                    category = selectedCategory,
-                    summary = state.summaries[selectedCategory.id],
-                    onEdit = { onEdit(selectedCategory) },
-                    onDelete = { onDelete(selectedCategory) },
-                    modifier = Modifier.weight(1f),
-                )
                 state.categories.isEmpty() -> Text(stringResource(R.string.categories_empty))
-                else -> CategorySummaryList(
-                    categories = state.categories,
-                    summaries = state.summaries,
-                    onOpenDetails = onOpenDetails,
-                    modifier = Modifier.weight(1f),
-                )
+                else -> CategoryList(state.categories, onEdit, onDelete)
             }
         }
     }
 
+    // 3. Diálogos de alta/edición y de borrado.
     if (state.isFormVisible) {
-        CategoryFormDialog(state.form, onDismissForm, onNameChange, onEmojiChange, onSave)
+        CategoryFormDialog(state.form, onDismissForm, onNameChange, onEmojiChange, onLimitChange, onSave)
     }
     if (state.pendingDeleteId != null) {
         CategoryDeleteDialog(onDismissDelete, onConfirmDelete)
@@ -182,133 +146,44 @@ private fun CategoryErrorCard(onDismiss: () -> Unit) {
     }
 }
 
-/** Renderiza tarjetas pulsables con gasto del mes y del año por moneda. */
+/**
+ * Lista de categorías: nombre con su icono, su límite mensual si lo tiene y las acciones de editar y borrar.
+ *
+ * Entradas: catálogo y acciones de editar y borrar.
+ * Salida: lista desplazable con un margen final para no quedar bajo el botón de nueva categoría.
+ */
 @Composable
-private fun CategorySummaryList(
-    categories: List<Category>,
-    summaries: Map<String, CategorySpendingSummary>,
-    onOpenDetails: (Category) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    LazyColumn(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        items(categories, key = Category::id) { category ->
-            CategorySummaryCard(category, summaries[category.id], onClick = { onOpenDetails(category) })
-        }
-    }
-}
-
-/** Presenta el resumen financiero sin acciones destructivas en la lista. */
-@Composable
-private fun CategorySummaryCard(
-    category: Category,
-    summary: CategorySpendingSummary?,
-    onClick: () -> Unit,
-) {
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("${category.emoji} ${category.name}", style = MaterialTheme.typography.titleMedium)
-            if (summary == null || summary.totals.isEmpty()) {
-                Text(stringResource(R.string.no_expenses), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                summary.totals.forEach { total ->
-                    SpendingTotalRow(stringResource(R.string.month_label, total.currencyCode), total.monthMinor, total.currencyCode)
-                    SpendingTotalRow(stringResource(R.string.year_label, total.currencyCode), total.yearMinor, total.currencyCode)
-                }
-            }
-            Text(stringResource(R.string.view_breakdown), color = MaterialTheme.colorScheme.primary)
-        }
-    }
-}
-
-/** Alinea una etiqueta temporal con un total monetario exacto. */
-@Composable
-private fun SpendingTotalRow(label: String, amountMinor: Long, currencyCode: String) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label)
-        Text(formatMoneyDisplay(amountMinor, currencyCode), fontWeight = FontWeight.SemiBold)
-    }
-}
-
-/** Muestra totales, movimientos históricos y las únicas acciones de gestión. */
-@Composable
-private fun CategoryDetails(
-    category: Category,
-    summary: CategorySpendingSummary?,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val expenses = summary?.expenses.orEmpty()
-    LazyColumn(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${category.emoji} ${category.name}", style = MaterialTheme.typography.headlineSmall)
-                    summary?.totals.orEmpty().forEach { total ->
-                        Text(
-                            stringResource(
-                                R.string.this_month_amount,
-                                formatMoneyDisplay(total.monthMinor, total.currencyCode),
-                            ),
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            stringResource(
-                                R.string.this_year_amount,
-                                formatMoneyDisplay(total.yearMinor, total.currencyCode),
-                            )
-                        )
-                    }
-                    if (summary?.totals.isNullOrEmpty()) Text(stringResource(R.string.no_expenses))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = onEdit) { Text(stringResource(R.string.edit)) }
-                        TextButton(onClick = onDelete) {
-                            Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
+private fun CategoryList(categories: List<Category>, onEdit: (Category) -> Unit, onDelete: (Category) -> Unit) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 96.dp)) {
+        items(categories, key = { it.id }) { category ->
+            LumaCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CategoryAvatar(category, isIncome = false)
+                    Column(Modifier.weight(1f)) {
+                        Text(category.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        category.monthlyLimit?.let {
+                            Text(stringResource(R.string.category_limit_summary, formatMoneyDisplay(it.amountMinor, it.currencyCode)),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
+                    TextButton(onClick = { onEdit(category) }) { Text(stringResource(R.string.edit)) }
+                    TextButton(onClick = { onDelete(category) }) {
+                        Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
+                    }
                 }
             }
         }
-        item { Text(stringResource(R.string.movements), style = MaterialTheme.typography.titleMedium) }
-        if (expenses.isEmpty()) {
-            item { Text(stringResource(R.string.category_no_expenses)) }
-        } else {
-            items(expenses, key = Transaction::id) { transaction ->
-                CategoryExpenseRow(transaction)
-            }
-        }
     }
 }
 
-/** Presenta una operación individual con fecha, descripción e importe. */
-@Composable
-private fun CategoryExpenseRow(transaction: Transaction) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(transaction.description ?: stringResource(R.string.expense_without_description))
-                Text(formatDateDisplay(transaction.occurredAt), style = MaterialTheme.typography.bodySmall)
-            }
-            Text(
-                formatMoneyDisplay(-transaction.money.amountMinor, transaction.money.currencyCode),
-                color = MaterialTheme.colorScheme.error,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-    }
-}
-
-/** Edita nombre y emoji ofreciendo accesos rápidos Unicode del sistema. */
+/** Edita nombre, emoji (con accesos rápidos Unicode del sistema) y límite mensual opcional. */
 @Composable
 private fun CategoryFormDialog(
     form: CategoryFormState,
     onDismiss: () -> Unit,
     onNameChange: (String) -> Unit,
     onEmojiChange: (String) -> Unit,
+    onLimitChange: (String) -> Unit,
     onSave: () -> Unit,
 ) {
     AlertDialog(
@@ -322,7 +197,7 @@ private fun CategoryFormDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = form.name,
                     onValueChange = onNameChange,
@@ -350,6 +225,18 @@ private fun CategoryFormDialog(
                         TextButton(onClick = { onEmojiChange(emoji) }) { Text(emoji) }
                     }
                 }
+                OutlinedTextField(
+                    value = form.limitText,
+                    onValueChange = onLimitChange,
+                    label = { Text(stringResource(R.string.category_limit)) },
+                    suffix = { Text(form.limitCurrency) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    isError = form.limitError != null,
+                    supportingText = {
+                        Text(form.limitError?.let { amountErrorText(it) } ?: stringResource(R.string.category_limit_hint))
+                    },
+                    singleLine = true,
+                )
             }
         },
         confirmButton = { TextButton(onClick = onSave) { Text(stringResource(R.string.save)) } },
@@ -367,35 +254,4 @@ private fun CategoryDeleteDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
         confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.delete)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
-}
-
-/** Proporciona un resumen ficticio para revisar contraste y jerarquía visual. */
-@Preview(name = "Categorías claro", showBackground = true, widthDp = 360)
-@Preview(
-    name = "Categorías oscuro",
-    showBackground = true,
-    widthDp = 360,
-    uiMode = Configuration.UI_MODE_NIGHT_YES,
-)
-@Composable
-private fun CategoriesScreenPreview() {
-    val category = Category("preview", "Alimentación y supermercado", "🍎", false)
-    LumaTheme {
-        CategoriesScreen(
-            state = CategoriesUiState(
-                categories = listOf(category),
-                summaries = mapOf(
-                    category.id to CategorySpendingSummary(
-                        category.id,
-                        listOf(dev.okami.luma.domain.model.CategoryCurrencySpending("EUR", 12_345, 98_765)),
-                        emptyList(),
-                    )
-                ),
-                isLoading = false,
-            ),
-            onAdd = {}, onOpenDetails = {}, onCloseDetails = {}, onEdit = {}, onDelete = {},
-            onDismissForm = {}, onNameChange = {}, onEmojiChange = {}, onSave = {},
-            onDismissDelete = {}, onConfirmDelete = {}, onDismissError = {},
-        )
-    }
 }

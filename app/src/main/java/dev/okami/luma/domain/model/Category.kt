@@ -5,11 +5,13 @@ import java.util.Locale
 const val MAX_CATEGORY_NAME_LENGTH = 40
 const val MAX_CATEGORY_EMOJI_CODE_POINTS = 8
 
+/** Categoría del catálogo; [monthlyLimit] es lo máximo que el usuario quiere gastar en ella al mes. */
 data class Category(
     val id: String,
     val name: String,
     val emoji: String,
     val isDefault: Boolean,
+    val monthlyLimit: Money? = null,
 ) {
     init {
         require(id.isNotBlank()) { "Category id must not be blank." }

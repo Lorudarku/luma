@@ -2,81 +2,67 @@
 
 package dev.okami.luma.ui.transactions
 
-import android.content.res.Configuration
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okami.luma.R
 import dev.okami.luma.domain.model.Category
-import dev.okami.luma.domain.model.CurrencyTotals
-import dev.okami.luma.domain.model.Money
-import dev.okami.luma.domain.model.Transaction
 import dev.okami.luma.domain.model.TransactionType
-import dev.okami.luma.domain.validation.AmountInputError
+import dev.okami.luma.domain.validation.AmountParseResult
+import dev.okami.luma.domain.validation.MoneyInputParser
 import dev.okami.luma.ui.common.CategorySelector
 import dev.okami.luma.ui.common.PastDatePickerField
-import dev.okami.luma.ui.common.formatDateDisplay
+import dev.okami.luma.ui.common.amountErrorText
 import dev.okami.luma.ui.common.formatMoneyDisplay
-import dev.okami.luma.ui.theme.ExpenseRedDark
-import dev.okami.luma.ui.theme.ExpenseRedLight
-import dev.okami.luma.ui.theme.IncomeGreenDark
-import dev.okami.luma.ui.theme.IncomeGreenLight
-import dev.okami.luma.ui.theme.LumaTheme
-import java.time.Instant
+import java.time.LocalDate
 
 /**
  * Recoge el estado del ViewModel respetando el ciclo de vida y conecta cada acción de usuario.
  *
- * Entrada: ViewModel de movimientos y modificador opcional.
- * Salida: árbol Compose reactivo sin acceso directo a Room.
+ * Entradas: ViewModel de movimientos, modificador, cabecera y lista que aporta quien compone la app
+ * (periodo, búsqueda y lista paginada del explorador). Sin lista solo se componen los diálogos, para
+ * que otras pantallas puedan abrir el formulario de alta.
+ * Salida: árbol Compose reactivo sin acceso directo a Room ni dependencia de otras pantallas.
  */
 @Composable
 fun TransactionsRoute(viewModel: TransactionsViewModel, modifier: Modifier = Modifier,
-    explorer: dev.okami.luma.ui.explorer.ExplorerViewModel? = null, dialogsOnly: Boolean = false) {
+    headerContent: @Composable () -> Unit = {}, listContent: (@Composable () -> Unit)? = null) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     TransactionsScreen(
         state = state,
-        onAdd = viewModel::showAddForm,
-        onEdit = viewModel::edit,
-        onDelete = { viewModel.requestDelete(it.id) },
         onDismissForm = viewModel::dismissForm,
         onTypeChange = viewModel::updateType,
         onAmountChange = viewModel::updateAmount,
@@ -89,28 +75,26 @@ fun TransactionsRoute(viewModel: TransactionsViewModel, modifier: Modifier = Mod
         onConfirmSave = viewModel::confirmSave,
         onDismissDelete = viewModel::dismissDeleteConfirmation,
         onConfirmDelete = viewModel::confirmDelete,
-        onRecurrenceChange = viewModel::requestRecurrenceChange,
         onDismissRecurrence = viewModel::dismissRecurrenceConfirmation,
         onConfirmRecurrence = viewModel::confirmRecurrenceChange,
         onDismissError = viewModel::dismissError,
         modifier = modifier,
-        listContent = explorer?.let { model -> { dev.okami.luma.ui.explorer.ExplorerMovements(model, viewModel) } },
-        showContent = !dialogsOnly,
+        headerContent = headerContent,
+        listContent = listContent,
     )
 }
 
 /**
- * Renderiza resumen, lista, formulario y confirmaciones de movimientos.
+ * Renderiza la pantalla de movimientos (si hay lista) y el formulario y las confirmaciones.
  *
- * Entradas: estado inmutable y callbacks explícitos.
+ * Entradas: estado inmutable, callbacks explícitos, cabecera y lista opcional.
  * Salida: superficie Material 3; la persistencia permanece en capas inferiores.
+ * Pasos: 1) título y cabecera aportada; 2) error y lista; 3) hojas y diálogos de alta, revisión,
+ * borrado y regla mensual, que se componen también sin lista.
  */
 @Composable
 fun TransactionsScreen(
     state: TransactionsUiState,
-    onAdd: () -> Unit,
-    onEdit: (Transaction) -> Unit,
-    onDelete: (Transaction) -> Unit,
     onDismissForm: () -> Unit,
     onTypeChange: (TransactionType) -> Unit,
     onAmountChange: (String) -> Unit,
@@ -123,54 +107,29 @@ fun TransactionsScreen(
     onConfirmSave: () -> Unit,
     onDismissDelete: () -> Unit,
     onConfirmDelete: () -> Unit,
-    onRecurrenceChange: (Transaction, Boolean) -> Unit,
     onDismissRecurrence: () -> Unit,
     onConfirmRecurrence: () -> Unit,
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
+    headerContent: @Composable () -> Unit = {},
     listContent: (@Composable () -> Unit)? = null,
-    showContent: Boolean = true,
 ) {
-    if (showContent) Scaffold(
-        modifier = modifier.fillMaxSize(),
-        topBar = { TopAppBar(title = { Text(stringResource(R.string.transactions_title)) }) },
-        floatingActionButton = {
-            if (!state.isFormVisible) {
-                ExtendedFloatingActionButton(onClick = onAdd) { Text(stringResource(R.string.add_transaction)) }
-            }
-        },
-    ) { contentPadding ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(contentPadding).padding(horizontal = 16.dp),
-        ) {
-            state.error?.let { error ->
-                ErrorCard(error, onDismissError, Modifier.padding(bottom = 12.dp))
-            }
-            if (listContent == null) state.totals.forEach { totals ->
-                SummaryCard(totals, Modifier.padding(bottom = 12.dp))
-            }
-            when {
-                listContent != null -> Box(Modifier.weight(1f)) { listContent() }
-                state.isLoading -> LoadingContent()
-                state.transactions.isEmpty() -> EmptyContent()
-                else -> TransactionList(
-                    transactions = state.transactions,
-                    runningBalances = state.runningBalances,
-                    categories = state.categories,
-                    activeRecurringRuleIds = state.recurringRules
-                        .filter { it.active }
-                        .mapTo(mutableSetOf()) { it.id },
-                    onEdit = onEdit,
-                    onDelete = onDelete,
-                    onRecurrenceChange = onRecurrenceChange,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
+    if (listContent != null) Column(
+        modifier = modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // 1. Título grande con el periodo y los filtros compartidos.
+        Text(stringResource(R.string.nav_transactions), style = MaterialTheme.typography.headlineMedium,
+            modifier = Modifier.padding(top = 16.dp).semantics { heading() })
+        headerContent()
+        // 2. Contenido principal.
+        state.error?.let { error -> ErrorCard(error, onDismissError) }
+        Box(Modifier.weight(1f)) { listContent() }
     }
 
+    // 3. Las hojas y diálogos también se usan cuando otra pantalla aloja solo los diálogos.
     if (state.isFormVisible && !state.showSaveConfirmation) {
-        TransactionFormDialog(
+        TransactionFormSheet(
             form = state.form,
             categories = state.categories,
             today = state.today,
@@ -185,7 +144,7 @@ fun TransactionsScreen(
         )
     }
     if (state.showSaveConfirmation) {
-        SaveConfirmationDialog(state.form, state.isSaving, onDismissSave, onConfirmSave)
+        SaveConfirmationDialog(state.form, state.categories, state.isSaving, onDismissSave, onConfirmSave)
     }
     if (state.pendingDeleteId != null) {
         DeleteConfirmationDialog(onDismissDelete, onConfirmDelete)
@@ -197,39 +156,6 @@ fun TransactionsScreen(
             onDismiss = onDismissRecurrence,
             onConfirm = onConfirmRecurrence,
         )
-    }
-}
-
-/**
- * Muestra ingresos, gastos y balance de una moneda.
- *
- * Entrada: totales exactos y modificador.
- * Salida: tarjeta compacta de resumen.
- */
-@Composable
-private fun SummaryCard(totals: CurrencyTotals, modifier: Modifier = Modifier) {
-    Card(modifier = modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.summary_currency, totals.currencyCode), fontWeight = FontWeight.SemiBold)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                SummaryValue(stringResource(R.string.income), formatMoneyDisplay(totals.incomeMinor, totals.currencyCode))
-                SummaryValue(stringResource(R.string.expenses), formatMoneyDisplay(totals.expenseMinor, totals.currencyCode))
-                SummaryValue(stringResource(R.string.balance), formatMoneyDisplay(totals.balanceMinor, totals.currencyCode))
-            }
-        }
-    }
-}
-
-/**
- * Presenta una etiqueta y un valor del resumen alineados verticalmente.
- *
- * Entradas: etiqueta y dinero ya formateado.
- */
-@Composable
-private fun SummaryValue(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, style = MaterialTheme.typography.labelMedium)
-        Text(value, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -248,179 +174,29 @@ private fun ErrorCard(
         TransactionsUiError.LOAD_FAILED -> stringResource(R.string.error_load)
         TransactionsUiError.SAVE_FAILED -> stringResource(R.string.error_save)
         TransactionsUiError.DELETE_FAILED -> stringResource(R.string.error_delete)
-        TransactionsUiError.TOTALS_OVERFLOW -> stringResource(R.string.error_totals)
         TransactionsUiError.RECURRENCE_FAILED -> stringResource(R.string.recurrence_error)
     }
-    Card(modifier = modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(message, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
+    Surface(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.errorContainer) {
+        Row(modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(message, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onErrorContainer)
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.dismiss)) }
         }
     }
 }
 
 /**
- * Muestra el estado de carga inicial centrado.
+ * Forma de una fila dentro de su grupo de día: solo el primero y el último llevan esquinas amplias.
  *
- * Salida: indicador y descripción textual.
+ * Entradas: si la fila abre y si cierra el grupo.
+ * Salida: forma redondeada adecuada para que el grupo parezca una única tarjeta.
  */
-@Composable
-private fun LoadingContent() {
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        CircularProgressIndicator()
-        Spacer(Modifier.height(12.dp))
-        Text(stringResource(R.string.loading_transactions))
-    }
-}
-
-/**
- * Explica el estado vacío y orienta hacia la acción flotante.
- *
- * Salida: mensaje puramente presentacional.
- */
-@Composable
-private fun EmptyContent() {
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(stringResource(R.string.empty_transactions_title), style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(8.dp))
-        Text(stringResource(R.string.empty_transactions_message))
-    }
-}
-
-/**
- * Renderiza movimientos con claves estables y separadores.
- *
- * Entradas: lista, balances, catálogo y callbacks.
- * Salida: LazyColumn eficiente.
- */
-@Composable
-private fun TransactionList(
-    transactions: List<Transaction>,
-    runningBalances: Map<String, Long>,
-    categories: List<Category>,
-    activeRecurringRuleIds: Set<String>,
-    onEdit: (Transaction) -> Unit,
-    onDelete: (Transaction) -> Unit,
-    onRecurrenceChange: (Transaction, Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    LazyColumn(modifier = modifier) {
-        items(transactions, key = Transaction::id) { transaction ->
-            TransactionRow(
-                transaction = transaction,
-                runningBalance = runningBalances[transaction.id],
-                category = categories.firstOrNull { it.id == transaction.categoryId },
-                isMonthlyActive = transaction.recurringExpenseId in activeRecurringRuleIds,
-                onEdit = { onEdit(transaction) },
-                onDelete = { onDelete(transaction) },
-                onRecurrenceChange = { enabled -> onRecurrenceChange(transaction, enabled) },
-            )
-            HorizontalDivider()
-        }
-    }
-}
-
-/**
- * Presenta un movimiento con color semántico, categoría y saldo posterior.
- *
- * Entradas: transacción, balance, categoría y acciones.
- * Salida: fila que conserva signo y etiquetas además del color.
- */
-@Composable
-fun TransactionRow(
-    transaction: Transaction,
-    runningBalance: Long?,
-    category: Category?,
-    isMonthlyActive: Boolean,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
-    onRecurrenceChange: (Boolean) -> Unit,
-) {
-    val isIncome = transaction.type == TransactionType.INCOME
-    val amountColor = if (isSystemInDarkTheme()) {
-        if (isIncome) IncomeGreenDark else ExpenseRedDark
-    } else {
-        if (isIncome) IncomeGreenLight else ExpenseRedLight
-    }
-    val signedAmount = if (isIncome) transaction.money.amountMinor else -transaction.money.amountMinor
-    val typeLabel = stringResource(
-        if (isIncome) R.string.income_singular else R.string.expense
+fun groupItemShape(isFirst: Boolean, isLast: Boolean): RoundedCornerShape {
+    val outer = 24.dp
+    val inner = 4.dp
+    return RoundedCornerShape(
+        topStart = if (isFirst) outer else inner, topEnd = if (isFirst) outer else inner,
+        bottomStart = if (isLast) outer else inner, bottomEnd = if (isLast) outer else inner,
     )
-    val monthlyDescription = stringResource(R.string.monthly_expense)
-
-    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(typeLabel, style = MaterialTheme.typography.labelLarge)
-                transaction.description?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
-                category?.let { Text("${it.emoji} ${it.name}", style = MaterialTheme.typography.bodySmall) }
-                Text(formatDateDisplay(transaction.occurredAt), style = MaterialTheme.typography.bodySmall)
-            }
-            Column(
-                horizontalAlignment = Alignment.End,
-                modifier = Modifier.semantics {
-                    contentDescription = "$typeLabel ${formatMoneyDisplay(signedAmount, transaction.money.currencyCode)}"
-                },
-            ) {
-                Text(
-                    formatMoneyDisplay(signedAmount, transaction.money.currencyCode),
-                    color = amountColor,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-                runningBalance?.let {
-                    Text(
-                        "Balance: ${formatMoneyDisplay(it, transaction.money.currencyCode)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-        if (!isIncome) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Checkbox(
-                    checked = isMonthlyActive,
-                    onCheckedChange = onRecurrenceChange,
-                    modifier = Modifier.semantics {
-                        contentDescription = monthlyDescription
-                    },
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.monthly_expense), style = MaterialTheme.typography.labelLarge)
-                    if (transaction.recurringExpenseId != null) {
-                        Text(
-                            stringResource(
-                                if (isMonthlyActive) R.string.monthly_rule_active
-                                else R.string.monthly_rule_inactive
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = onEdit) { Text(stringResource(R.string.edit)) }
-            TextButton(onClick = onDelete) { Text(stringResource(R.string.delete)) }
-        }
-    }
 }
 
 /**
@@ -470,16 +246,19 @@ private fun RecurrenceConfirmationDialog(
 }
 
 /**
- * Solicita todos los campos de un movimiento sin persistir durante la edición.
+ * Hoja inferior con todos los campos de un movimiento, sin persistir durante la edición.
  *
  * Entradas: borrador, catálogo, fecha máxima y callbacks.
- * Salida: diálogo desplazable con calendario y recurrencia opcional.
+ * Salida: hoja con tipo, importe destacado, fecha, categoría, descripción y regla mensual; el
+ * botón «Revisar» queda fijo bajo el contenido desplazable.
+ * Pasos: 1) tipo con botones segmentados; 2) importe grande con su error; 3) resto de campos;
+ * 4) revisar abre la confirmación del ViewModel.
  */
 @Composable
-private fun TransactionFormDialog(
+private fun TransactionFormSheet(
     form: TransactionFormState,
     categories: List<Category>,
-    today: java.time.LocalDate,
+    today: LocalDate,
     onDismiss: () -> Unit,
     onTypeChange: (TransactionType) -> Unit,
     onAmountChange: (String) -> Unit,
@@ -494,44 +273,44 @@ private fun TransactionFormDialog(
         form.invalidDate -> stringResource(R.string.invalid_date)
         else -> null
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
             Text(
-                stringResource(
-                    if (form.editingId == null) R.string.new_transaction
-                    else R.string.edit_transaction
-                )
+                stringResource(if (form.editingId == null) R.string.new_transaction else R.string.edit_transaction),
+                style = MaterialTheme.typography.titleLarge,
             )
-        },
-        text = {
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = form.type == TransactionType.EXPENSE,
-                        onClick = { onTypeChange(TransactionType.EXPENSE) },
-                        label = { Text(stringResource(R.string.expense)) },
-                    )
-                    FilterChip(
-                        selected = form.type == TransactionType.INCOME,
-                        onClick = { onTypeChange(TransactionType.INCOME) },
-                        label = { Text(stringResource(R.string.income)) },
-                    )
+                // 1. Gasto o ingreso, con el gasto primero por ser el caso habitual.
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    listOf(TransactionType.EXPENSE to R.string.expense, TransactionType.INCOME to R.string.income_singular)
+                        .forEachIndexed { index, (type, label) ->
+                            SegmentedButton(
+                                selected = form.type == type,
+                                onClick = { onTypeChange(type) },
+                                shape = SegmentedButtonDefaults.itemShape(index, 2),
+                            ) { Text(stringResource(label)) }
+                        }
                 }
+                // 2. El importe es el dato principal: tipografía grande y teclado decimal.
                 OutlinedTextField(
                     value = form.amountText,
                     onValueChange = onAmountChange,
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.amount)) },
-                    suffix = { Text(form.currencyCode) },
+                    suffix = { Text(form.currencyCode, style = MaterialTheme.typography.titleMedium) },
+                    textStyle = MaterialTheme.typography.headlineMedium,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     isError = form.amountError != null,
-                    supportingText = form.amountError?.let { error -> { Text(amountErrorMessage(error)) } },
+                    supportingText = form.amountError?.let { error -> { Text(amountErrorText(error)) } },
                     singleLine = true,
                 )
+                // 3. Campos secundarios.
+                Text(stringResource(R.string.optional_category), style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                CategorySelector(categories, form.categoryId, onCategoryChange)
                 PastDatePickerField(
                     value = form.dateText,
                     today = today,
@@ -540,21 +319,18 @@ private fun TransactionFormDialog(
                     onDateSelected = onDateChange,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text(stringResource(R.string.optional_category), style = MaterialTheme.typography.labelLarge)
-                CategorySelector(categories, form.categoryId, onCategoryChange)
                 OutlinedTextField(
                     value = form.descriptionText,
                     onValueChange = onDescriptionChange,
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.description_optional)) },
-                    minLines = 2,
-                    maxLines = 4,
+                    maxLines = 3,
                     isError = form.descriptionTooLong,
                     supportingText = if (form.descriptionTooLong) {
                         { Text(stringResource(R.string.description_too_long)) }
                     } else null,
                 )
-                if (form.editingId == null && form.type == TransactionType.EXPENSE) {
+                if (form.editingId == null) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -562,31 +338,47 @@ private fun TransactionFormDialog(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(stringResource(R.string.monthly_expense))
-                            Text(stringResource(R.string.monthly_same_day_hint), style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.monthly_same_day_hint), style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(checked = form.repeatMonthly, onCheckedChange = onRepeatMonthlyChange)
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onReview) { Text(stringResource(R.string.review)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
-    )
+            // 4. Acciones fijas: cancelar o revisar antes de guardar.
+            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.cancel))
+                }
+                Button(onClick = onReview, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.review))
+                }
+            }
+        }
+    }
 }
 
 /**
  * Muestra una previsualización antes de crear el movimiento o la regla mensual.
  *
- * Entradas: formulario, progreso y callbacks.
- * Salida: confirmación explícita que evita escrituras accidentales.
+ * Entradas: formulario ya validado, catálogo, progreso y callbacks.
+ * Salida: confirmación explícita que evita escrituras accidentales, con el importe y la categoría
+ * tal como se verán después.
  */
 @Composable
 private fun SaveConfirmationDialog(
     form: TransactionFormState,
+    categories: List<Category>,
     isSaving: Boolean,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
+    // El formulario ya es válido al llegar aquí; si no lo fuera, se muestra lo escrito sin inventar.
+    val amount = when (val parsed = MoneyInputParser.parse(form.amountText, form.currencyCode)) {
+        is AmountParseResult.Valid -> formatMoneyDisplay(parsed.money.amountMinor, parsed.money.currencyCode)
+        is AmountParseResult.Invalid -> "${form.amountText} ${form.currencyCode}"
+    }
+    val category = categories.firstOrNull { it.id == form.categoryId }
     AlertDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
         title = {
@@ -599,7 +391,9 @@ private fun SaveConfirmationDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(stringResource(R.string.confirm_amount, form.amountText, form.currencyCode))
+                Text(stringResource(R.string.confirm_amount, amount))
+                Text(stringResource(R.string.confirm_category,
+                    category?.let { "${it.emoji} ${it.name}" } ?: stringResource(R.string.no_category)))
                 Text(stringResource(R.string.confirm_date, form.dateText))
                 form.descriptionText.trim().takeIf { it.isNotEmpty() }?.let {
                     Text(stringResource(R.string.confirm_description, it))
@@ -632,58 +426,4 @@ private fun DeleteConfirmationDialog(onDismiss: () -> Unit, onConfirm: () -> Uni
         confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.delete)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
-}
-
-/**
- * Traduce un error monetario tipado a un mensaje del formulario.
- *
- * Entrada: error del parser exacto.
- * Salida: texto en español.
- */
-@Composable
-private fun amountErrorMessage(error: AmountInputError): String = when (error) {
-    AmountInputError.EMPTY -> stringResource(R.string.amount_empty)
-    AmountInputError.INVALID_FORMAT -> stringResource(R.string.amount_invalid)
-    AmountInputError.INVALID_CURRENCY -> stringResource(R.string.currency_invalid)
-    AmountInputError.TOO_MANY_DECIMALS -> stringResource(R.string.amount_too_many_decimals)
-    AmountInputError.NON_POSITIVE -> stringResource(R.string.amount_non_positive)
-    AmountInputError.OVERFLOW -> stringResource(R.string.amount_too_large)
-}
-
-/**
- * Proporciona datos ficticios para inspeccionar la nueva fila monetaria.
- *
- * Salida: preview sin repositorios ni datos reales.
- */
-@Preview(name = "Claro", showBackground = true)
-@Preview(name = "Oscuro", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable
-private fun TransactionsScreenPreview() {
-    LumaTheme {
-        TransactionsScreen(
-            state = TransactionsUiState(
-                transactions = listOf(
-                    Transaction(
-                        id = "preview-1",
-                        type = TransactionType.EXPENSE,
-                        money = Money(1_250, "EUR"),
-                        occurredAt = Instant.parse("2026-08-30T10:00:00Z"),
-                        description = "Compra ficticia",
-                    )
-                ),
-                totals = listOf(CurrencyTotals("EUR", 0, 1_250, -1_250)),
-                runningBalances = mapOf("preview-1" to -1_250),
-                form = TransactionFormState(dateText = "30/08/2026"),
-                isLoading = false,
-            ),
-            onAdd = {}, onEdit = {}, onDelete = {}, onDismissForm = {},
-            onTypeChange = {}, onAmountChange = {}, onDateChange = {},
-            onDescriptionChange = {}, onCategoryChange = {},
-            onRepeatMonthlyChange = {}, onReview = {}, onDismissSave = {},
-            onConfirmSave = {}, onDismissDelete = {}, onConfirmDelete = {},
-            onRecurrenceChange = { _, _ -> }, onDismissRecurrence = {},
-            onConfirmRecurrence = {},
-            onDismissError = {},
-        )
-    }
 }

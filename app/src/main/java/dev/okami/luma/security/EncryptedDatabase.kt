@@ -12,7 +12,8 @@ import java.security.MessageDigest
 /** Apertura y conversión recuperable: el original solo se elimina tras verificar el destino. */
 object EncryptedDatabase {
     const val FILE_NAME = "luma-vault.db"
-    val TABLES = listOf("categories", "recurring_expenses", "recurring_occurrences", "transactions", "saved_filters")
+    val TABLES = listOf("categories", "recurring_expenses", "recurring_occurrences", "transactions", "saved_filters",
+        "answered_suggestions")
 
     /** Abre Room cifrado en IO; convierte instalaciones previas y comprueba integridad antes de usarlas. */
     fun open(context: Context, key: ByteArray, name: String = FILE_NAME): LumaDatabase {
@@ -35,11 +36,11 @@ object EncryptedDatabase {
         }
     }
 
-    /** Construye una instancia con esquema v4; entradas contexto/nombre/clave; migra sin borrado destructivo. */
+    /** Construye una instancia con el esquema actual; entradas contexto/nombre/clave; migra sin borrado destructivo. */
     fun build(context: Context, name: String, key: ByteArray): LumaDatabase =
         Room.databaseBuilder(context, LumaDatabase::class.java, name)
             .openHelperFactory(PreservingCipherFactory(key))
-            .addMigrations(LumaDatabase.MIGRATION_1_2, LumaDatabase.MIGRATION_2_3, LumaDatabase.MIGRATION_3_4)
+            .addMigrations(*LumaDatabase.MIGRATIONS)
             .addCallback(LumaDatabase.SEED_CALLBACK)
             .setJournalMode(androidx.room.RoomDatabase.JournalMode.TRUNCATE)
             .build()
@@ -50,7 +51,7 @@ object EncryptedDatabase {
         context.deleteDatabase(temporary)
         val source = Room.databaseBuilder(context, LumaDatabase::class.java, "luma.db")
             .openHelperFactory(PreservingCipherFactory(null))
-            .addMigrations(LumaDatabase.MIGRATION_1_2, LumaDatabase.MIGRATION_2_3, LumaDatabase.MIGRATION_3_4).build()
+            .addMigrations(*LumaDatabase.MIGRATIONS).build()
         val target = build(context, temporary, key)
         try {
             // 1. El único consumidor de la base antigua es esta migración, antes de crear repositorios.
@@ -79,7 +80,16 @@ object EncryptedDatabase {
         val file = context.getDatabasePath(temporary)
         java.io.RandomAccessFile(file, "rw").use { it.fd.sync() }
         check(file.renameTo(context.getDatabasePath(FILE_NAME)))
-        val directory = android.system.Os.open(requireNotNull(file.parent), android.system.OsConstants.O_RDONLY, 0)
+        syncDirectory(requireNotNull(file.parent))
+    }
+
+    /**
+     * Hace durable un rename o una creación en un directorio.
+     *
+     * Entrada: ruta del directorio. Efectos: fsync de su entrada; cierra el descriptor aunque falle.
+     */
+    fun syncDirectory(path: String) {
+        val directory = android.system.Os.open(path, android.system.OsConstants.O_RDONLY, 0)
         try { android.system.Os.fsync(directory) } finally { android.system.Os.close(directory) }
     }
 
@@ -118,7 +128,7 @@ object EncryptedDatabase {
     /** Calcula una huella en memoria por tabla con límites de campo y orden determinista. */
     private fun digest(db: SupportSQLiteDatabase, table: String): ByteArray {
         val digest = MessageDigest.getInstance("SHA-256")
-        db.query("SELECT * FROM $table ORDER BY ${when (table) { "saved_filters" -> "name"; "recurring_occurrences" -> "ruleId, monthEpoch"; else -> "id" }}").use { c ->
+        db.query("SELECT * FROM $table ORDER BY ${when (table) { "saved_filters" -> "name"; "answered_suggestions" -> "patternKey"; "recurring_occurrences" -> "ruleId, monthEpoch"; else -> "id" }}").use { c ->
             while (c.moveToNext()) for (i in 0 until c.columnCount) {
                 val bytes = if (c.isNull(i)) byteArrayOf() else c.getString(i).toByteArray(Charsets.UTF_8)
                 digest.update(java.nio.ByteBuffer.allocate(8).putInt(c.getType(i)).putInt(bytes.size).array())

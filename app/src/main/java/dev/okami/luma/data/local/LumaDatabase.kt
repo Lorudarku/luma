@@ -12,8 +12,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         RecurringExpenseEntity::class,
         SavedFilterEntity::class,
         RecurringOccurrenceEntity::class,
+        AnsweredSuggestionEntity::class,
     ],
-    version = 4,
+    version = 6,
     exportSchema = true,
 )
 abstract class LumaDatabase : RoomDatabase() {
@@ -41,7 +42,30 @@ abstract class LumaDatabase : RoomDatabase() {
      */
     abstract fun recurringExpenseDao(): RecurringExpenseDao
 
+    /** Acceso a los gastos que pueden ser mensuales y a las propuestas ya respondidas. */
+    abstract fun monthlySuggestionDao(): MonthlySuggestionDao
+
     companion object {
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            /**
+             * Añade límites por categoría y propuestas respondidas.
+             * Entrada: esquema v5. Efectos: ninguna categoría empieza con límite; no toca movimientos.
+             */
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE categories ADD COLUMN limitMinor INTEGER")
+                db.execSQL("ALTER TABLE categories ADD COLUMN limitCurrency TEXT")
+                db.execSQL("CREATE TABLE IF NOT EXISTS answered_suggestions (patternKey TEXT NOT NULL, PRIMARY KEY(patternKey))")
+            }
+        }
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            /**
+             * Permite reglas mensuales de ingreso.
+             * Entrada: esquema v4. Efectos: añade el tipo de regla; las existentes siguen siendo gastos.
+             */
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE recurring_expenses ADD COLUMN type TEXT NOT NULL DEFAULT 'EXPENSE'")
+            }
+        }
         val MIGRATION_3_4 = object : Migration(3, 4) {
             /**
              * Conserva meses ya contabilizados antes de reparar vínculos antiguos incompatibles.
@@ -114,6 +138,9 @@ abstract class LumaDatabase : RoomDatabase() {
                 insertDefaultCategories(db)
             }
         }
+
+        /** Todas las migraciones del esquema, en orden; las usan la apertura y la conversión antigua. */
+        val MIGRATIONS: Array<Migration> get() = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
 
         val SEED_CALLBACK = object : Callback() {
             /**

@@ -1,7 +1,10 @@
 package dev.okami.luma.ui.explorer
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.cachedIn
@@ -9,6 +12,8 @@ import dev.okami.luma.domain.model.*
 import dev.okami.luma.domain.repository.CategoryRepository
 import dev.okami.luma.domain.repository.ExplorerRepository
 import dev.okami.luma.domain.repository.SavedFilter
+import dev.okami.luma.domain.validation.TransactionDateCodec
+import java.math.BigDecimal
 import java.time.Clock
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
@@ -17,7 +22,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
-data class ExplorerSummary(val rows: List<AggregateRow> = emptyList(), val dashboards: List<ExplorerDashboard> = emptyList(), val loading: Boolean = true, val error: Boolean = false)
+data class ExplorerSummary(val dashboards: List<ExplorerDashboard> = emptyList(), val loading: Boolean = true, val error: Boolean = false)
 
 /** Fuente compartida de filtros, páginas y agregados; no conserva movimientos del histórico completo. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -49,12 +54,13 @@ class ExplorerViewModel(private val repository: ExplorerRepository, categories: 
         combine(
             repository.aggregates(selected, clock.zone),
             repository.aggregates(TransactionFilter(currencies = selected.currencies, end = today), clock.zone),
-            repository.aggregates(previousFilter(selected, today), clock.zone),
-        ) { rows, history, previous ->
+            // Mismos criterios sin límite de fechas: base de «lo habitual».
+            repository.aggregates(selected.copy(start = null, end = today), clock.zone),
+        ) { rows, history, filtered ->
             val dashboards = (rows + history).map { it.currencyCode }.distinct().sorted().map { currency ->
-                calculateExplorerDashboard(rows, history, previous, selected, currency, today)
+                calculateExplorerDashboard(rows, history, filtered, selected, currency, today)
             }
-            ExplorerSummary(rows, dashboards, loading = false)
+            ExplorerSummary(dashboards, loading = false)
         }
             .onStart { emit(ExplorerSummary()) }
             .catch { cause ->
@@ -62,6 +68,17 @@ class ExplorerViewModel(private val repository: ExplorerRepository, categories: 
                 emit(ExplorerSummary(loading = false, error = true))
             }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ExplorerSummary())
+
+    /**
+     * Límites del mes en curso; como el dinero actual, no dependen del periodo ni de los filtros.
+     *
+     * Un fallo de lectura los oculta y se muestra como el resto de errores de consulta.
+     */
+    val limits = combine(
+        repository.aggregates(TransactionFilter(start = today.withDayOfMonth(1), end = today, types = setOf(TransactionType.EXPENSE)), clock.zone),
+        categories.observeCategories(),
+        ::categoryLimitStatuses,
+    ).recoverReadError().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** Aplica una selección validada a todas las pantallas; nunca publica fechas futuras. */
     fun apply(value: TransactionFilter) {
@@ -72,20 +89,22 @@ class ExplorerViewModel(private val repository: ExplorerRepository, categories: 
 
     /** Valida fechas e importes del borrador; devuelve false sin alterar la selección ante error. */
     fun applyDraft(draft: TransactionFilter, start: String, end: String, min: String, max: String): Boolean = try {
-        val formatter = java.time.format.DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(java.time.format.ResolverStyle.STRICT)
         val currency = draft.currencies.singleOrNull()
-        apply(draft.copy(start = start.takeIf { it.isNotBlank() }?.let { LocalDate.parse(it, formatter) },
-            end = end.takeIf { it.isNotBlank() }?.let { LocalDate.parse(it, formatter) },
+        apply(draft.copy(start = parseDate(start), end = parseDate(end),
             minimum = parseLimit(min, currency), maximum = parseLimit(max, currency)))
         true
     } catch (_: Exception) { false }
+
+    /** Interpreta una fecha `dd/MM/aaaa` opcional; un texto no vacío e inválido lanza para rechazar el borrador. */
+    private fun parseDate(text: String): LocalDate? =
+        if (text.isBlank()) null else requireNotNull(TransactionDateCodec.parse(text))
 
     /** Convierte un límite no negativo sin redondear ni aceptar separadores de miles ambiguos. */
     private fun parseLimit(text: String, currency: String?): Long? {
         if (text.isBlank()) return null
         require(text.trim().matches(Regex("[0-9]+([.,][0-9]+)?")))
         val digits = currencyScale(requireNotNull(currency))
-        val decimal = java.math.BigDecimal(text.trim().replace(',', '.'))
+        val decimal = BigDecimal(text.trim().replace(',', '.'))
         require(digits in 0..9 && decimal.scale() <= digits)
         return decimal.movePointRight(digits).longValueExact().also { require(it >= 0) }
     }
@@ -122,13 +141,49 @@ class ExplorerViewModel(private val repository: ExplorerRepository, categories: 
     /** Descarta un error de preferencias después de mostrarlo. */
     fun dismissError() { mutableError.value = false }
 
-    /** Acota el contexto a una categoría; los demás criterios continúan activos. */
-    fun category(id: String?) { apply(filter.value.copy(categoryIds = setOfNotNull(id), uncategorized = id == null, types = setOf(TransactionType.EXPENSE))) }
+    /**
+     * Muestra el mes o el año natural que contiene una fecha, como al tocar una barra del gasto por meses.
+     *
+     * Entradas: escala natural y fecha dentro del periodo elegido.
+     * Efectos: conserva los demás criterios y nunca termina después de hoy.
+     */
+    fun showPeriod(period: StatisticsPeriod, date: LocalDate) {
+        val (start, end) = periodRange(period, date.coerceAtMost(today))
+        apply(filter.value.copy(start = start, end = end.coerceAtMost(today), period = period))
+    }
+
+    /**
+     * Acota la selección a los gastos de una categoría en una moneda.
+     *
+     * Entradas: moneda mostrada y categoría, o `null` para los gastos sin categoría.
+     * Efectos: conserva fechas y demás criterios, y publica el filtro resultante.
+     */
+    fun drillDownToCategory(currency: String, categoryId: String?) {
+        apply(filter.value.copy(currencies = setOf(currency), categoryIds = setOfNotNull(categoryId),
+            uncategorized = categoryId == null, types = setOf(TransactionType.EXPENSE)))
+    }
+
+    /** Muestra lo gastado este mes en una categoría con límite; retira los demás filtros para que cuadre con su cifra. */
+    fun showLimitMovements(status: CategoryLimitStatus) {
+        mutableFilter.value = TransactionFilter(start = today.withDayOfMonth(1), end = today, period = StatisticsPeriod.MONTH)
+        drillDownToCategory(status.limit.currencyCode, status.category.id)
+    }
 
     /** Desplaza un rango completo manteniendo su longitud; rechaza todo avance al futuro. */
     fun shift(direction: Int) {
         val f = filter.value
         val next = shiftedRange(f, direction, today)
         if (next.first <= today) apply(f.copy(start = next.first, end = next.second.coerceAtMost(today)))
+    }
+
+    companion object {
+        /**
+         * Crea la factory del explorador para el propietario de ViewModels de la sesión.
+         *
+         * Entradas: repositorios de consultas del explorador y de categorías.
+         * Salida: factory que solo construye [ExplorerViewModel]; no conserva datos tras bloquear.
+         */
+        fun factory(repository: ExplorerRepository, categories: CategoryRepository): ViewModelProvider.Factory =
+            viewModelFactory { initializer { ExplorerViewModel(repository, categories) } }
     }
 }

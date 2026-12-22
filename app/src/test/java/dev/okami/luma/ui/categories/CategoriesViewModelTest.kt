@@ -3,20 +3,17 @@ package dev.okami.luma.ui.categories
 import dev.okami.luma.MainDispatcherRule
 import dev.okami.luma.domain.model.Category
 import dev.okami.luma.domain.model.Money
-import dev.okami.luma.domain.model.Transaction
-import dev.okami.luma.domain.model.TransactionType
 import dev.okami.luma.domain.repository.CategoryRepository
-import dev.okami.luma.domain.repository.TransactionRepository
-import java.time.Clock
-import java.time.Instant
-import java.time.ZoneOffset
+import dev.okami.luma.domain.validation.AmountInputError
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -25,48 +22,76 @@ class CategoriesViewModelTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
 
-    private val clock = Clock.fixed(Instant.parse("2026-08-31T10:00:00Z"), ZoneOffset.UTC)
-
+    /** Comprueba que el catálogo observado termina la carga y que borrar exige confirmación. */
     @Test
-    /**
-     * Comprueba resumen reactivo, selección de detalle y cierre tras eliminar la categoría.
-     */
-    fun `calculates summaries and keeps management inside details`() = runTest {
+    fun `observes the catalog and deletes only after confirmation`() = runTest {
         val category = Category("food", "Alimentación", "🍎", false)
-        val categoryRepository = FakeCategoryRepository(listOf(category))
-        val transactionRepository = FakeTransactionRepository(
-            listOf(transaction("august", 500, "2026-08-20T10:00:00Z"))
-        )
-        val viewModel = CategoriesViewModel(
-            categoryRepository,
-            transactionRepository,
-            clock,
-        )
+        val repository = FakeCategoryRepository(listOf(category))
+        val viewModel = CategoriesViewModel(repository)
         runCurrent()
 
-        val summary = viewModel.uiState.value.summaries.getValue(category.id)
-        assertEquals(500L, summary.totals.single().monthMinor)
-        assertEquals(500L, summary.totals.single().yearMinor)
+        assertFalse(viewModel.uiState.value.isLoading)
+        assertEquals(listOf(category), viewModel.uiState.value.categories)
 
-        viewModel.openDetails(category.id)
-        assertEquals(category.id, viewModel.uiState.value.selectedCategoryId)
         viewModel.requestDelete(category.id)
+        assertTrue(repository.deleted.isEmpty())
         viewModel.confirmDelete()
         runCurrent()
 
-        assertEquals(listOf(category.id), categoryRepository.deleted)
-        assertNull(viewModel.uiState.value.selectedCategoryId)
+        assertEquals(listOf(category.id), repository.deleted)
+        assertNull(viewModel.uiState.value.pendingDeleteId)
     }
 
-    /** Crea un gasto ficticio de la categoría observada. */
-    private fun transaction(id: String, amountMinor: Long, instant: String) = Transaction(
-        id = id,
-        type = TransactionType.EXPENSE,
-        money = Money(amountMinor, "EUR"),
-        occurredAt = Instant.parse(instant),
-        description = "Compra ficticia",
-        categoryId = "food",
-    )
+    /** Comprueba que un nombre vacío se rechaza sin escribir y que uno válido se guarda recortado. */
+    @Test
+    fun `validates the form before saving a trimmed category`() = runTest {
+        val repository = FakeCategoryRepository(emptyList())
+        val viewModel = CategoriesViewModel(repository) { "new-id" }
+        runCurrent()
+
+        viewModel.showAddForm()
+        viewModel.updateName("   ")
+        viewModel.save()
+        assertTrue(viewModel.uiState.value.form.invalidName)
+
+        viewModel.updateName("  Mascotas  ")
+        viewModel.updateEmoji("🐶")
+        viewModel.save()
+        runCurrent()
+
+        assertEquals(listOf(Category("new-id", "Mascotas", "🐶", false)), viewModel.uiState.value.categories)
+        assertFalse(viewModel.uiState.value.isFormVisible)
+    }
+
+    /** El límite es opcional: se rechaza si no es válido, se guarda exacto, sobrevive a otra edición y se quita vaciándolo. */
+    @Test
+    fun `saves keeps and clears the monthly limit`() = runTest {
+        val repository = FakeCategoryRepository(listOf(Category("food", "Comida", "🍎", true)))
+        val viewModel = CategoriesViewModel(repository)
+        runCurrent()
+        fun current() = viewModel.uiState.value.categories.single()
+
+        viewModel.edit(current())
+        viewModel.updateLimit("0")
+        viewModel.save()
+        assertEquals(AmountInputError.NON_POSITIVE, viewModel.uiState.value.form.limitError)
+        viewModel.updateLimit("200,50")
+        viewModel.save()
+        runCurrent()
+        assertEquals(Category("food", "Comida", "🍎", true, Money(20050, "EUR")), current())
+
+        viewModel.edit(current())
+        viewModel.updateName("Alimentación")
+        viewModel.save()
+        runCurrent()
+        assertEquals(Money(20050, "EUR"), current().monthlyLimit)
+
+        viewModel.edit(current())
+        viewModel.updateLimit(" ")
+        viewModel.save()
+        runCurrent()
+        assertNull(current().monthlyLimit)
+    }
 
     private class FakeCategoryRepository(initial: List<Category>) : CategoryRepository {
         private val categories = MutableStateFlow(initial)
@@ -90,21 +115,5 @@ class CategoriesViewModelTest {
             deleted += id
             categories.value = categories.value.filterNot { it.id == id }
         }
-    }
-
-    private class FakeTransactionRepository(initial: List<Transaction>) : TransactionRepository {
-        private val transactions = MutableStateFlow(initial)
-
-        /** Expone movimientos estables para el cálculo de gasto. */
-        override fun observeTransactions(): Flow<List<Transaction>> = transactions
-
-        /** Operación no utilizada en este test de lectura. */
-        override suspend fun add(transaction: Transaction) = Unit
-
-        /** Operación no utilizada en este test de lectura. */
-        override suspend fun update(transaction: Transaction) = Unit
-
-        /** Operación no utilizada en este test de lectura. */
-        override suspend fun delete(id: String) = Unit
     }
 }

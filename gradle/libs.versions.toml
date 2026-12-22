@@ -15,8 +15,11 @@ sqlcipher = "4.18.0"
 biometric = "1.1.0"
 fragment = "1.8.9"
 paging = "3.5.1"
+# 0.16.1 es la última que compila con Kotlin 2.2; las siguientes exigen Kotlin 2.3.
+litertlm = "0.16.1"
 
 [libraries]
+litertlm-android = { module = "com.google.ai.edge.litertlm:litertlm-android", version.ref = "litertlm" }
 androidx-fragment = { module = "androidx.fragment:fragment", version.ref = "fragment" }
 androidx-room-paging = { module = "androidx.room:room-paging", version.ref = "room" }
 sqlcipher = { module = "net.zetetic:sqlcipher-android", version.ref = "sqlcipher" }

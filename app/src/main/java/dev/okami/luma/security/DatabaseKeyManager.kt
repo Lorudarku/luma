@@ -7,6 +7,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
 import android.util.AtomicFile
+import dev.okami.luma.BuildConfig
 import java.io.File
 import java.security.KeyStore
 import java.security.SecureRandom
@@ -88,16 +89,22 @@ class DatabaseKeyManager(private val context: Context, val slot: String = active
         catch (_: StrongBoxUnavailableException) { generate(false) }
     }
 
-    /** Genera AES-256 autenticado con ventana breve para compatibilidad con credenciales del sistema. */
+    /**
+     * Genera AES-256 autenticado con ventana breve para compatibilidad con credenciales del sistema.
+     *
+     * Excepción: la variante de demostración (solo debug, con su propio applicationId y datos
+     * ficticios) crea la clave sin autenticación para poder revisar la UI sin huella.
+     */
     private fun generate(strongBox: Boolean) {
+        val requireAuth = !BuildConfig.DEMO_VAULT
         val builder = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
             .setKeySize(256).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setUserAuthenticationRequired(true)
+            .setUserAuthenticationRequired(requireAuth)
         // 1. API 30 admite seleccionar explícitamente biometría fuerte y credencial.
-        if (Build.VERSION.SDK_INT >= 30) {
+        if (requireAuth && Build.VERSION.SDK_INT >= 30) {
             builder.setUserAuthenticationParameters(15, KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL)
-        } else {
+        } else if (requireAuth) {
             @Suppress("DEPRECATION")
             builder.setUserAuthenticationValidityDurationSeconds(15)
         }
@@ -117,9 +124,7 @@ class DatabaseKeyManager(private val context: Context, val slot: String = active
             pointer.finishWrite(stream)
         } catch (error: Exception) { pointer.failWrite(stream); throw error }
         // No ejecutar failWrite tras finishWrite: el puntero publicado debe reconciliarse por lectura.
-        val directory = android.system.Os.open(context.noBackupFilesDir.absolutePath,
-            android.system.OsConstants.O_RDONLY, 0)
-        try { android.system.Os.fsync(directory) } finally { android.system.Os.close(directory) }
+        EncryptedDatabase.syncDirectory(context.noBackupFilesDir.absolutePath)
     }
 
     companion object {

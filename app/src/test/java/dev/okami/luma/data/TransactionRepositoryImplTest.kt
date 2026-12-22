@@ -8,7 +8,6 @@ import dev.okami.luma.domain.model.TransactionType
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -19,16 +18,16 @@ class TransactionRepositoryImplTest {
     /**
      * Comprueba el mapeo bidireccional y la conservación de cantidades grandes en el repositorio.
      *
-     * Pasos: crea DAO falso, añade una transacción, lee el Flow y compara dominio y entidad.
+     * Pasos: crea DAO falso, añade una transacción, la vuelve a leer y compara dominio y entidad.
      */
-    fun `observes mapped domain transactions and persists exact values`() = runTest {
+    fun `reads mapped domain transactions and persists exact values`() = runTest {
         val dao = FakeTransactionDao()
         val repository = TransactionRepositoryImpl(dao)
         val transaction = transaction(amountMinor = Long.MAX_VALUE)
 
         repository.add(transaction)
 
-        assertEquals(transaction, repository.observeTransactions().first().single())
+        assertEquals(transaction, repository.findBetween(Instant.EPOCH, Instant.parse("2027-01-01T00:00:00Z"), 10).single())
         assertEquals(Long.MAX_VALUE, dao.entities.value.single().amountMinor)
     }
 
@@ -86,22 +85,40 @@ class TransactionRepositoryImplTest {
             entities.value += transaction
         }
 
-        /**
-         * Simula la inserción idempotente de una ocurrencia recurrente.
-         *
-         * Entrada: entidad candidata.
-         * Salida: `-1` si ya existe la misma regla/fecha o un rowId ficticio.
-         */
-        override suspend fun insertIgnoringConflict(transaction: TransactionEntity): Long {
-            val duplicate = entities.value.any {
-                it.recurringExpenseId == transaction.recurringExpenseId &&
-                    it.recurrenceDateEpochDay == transaction.recurrenceDateEpochDay &&
-                    transaction.recurringExpenseId != null
-            }
-            if (duplicate) return -1
-            entities.value = entities.value + transaction
-            return 1
+        /** Simula la inserción de un lote con las mismas reglas que [insert]. */
+        override suspend fun insertAll(transactions: List<TransactionEntity>) {
+            transactions.forEach { insert(it) }
         }
+
+        /** Filtra el intervalo, ordena del más reciente al más antiguo y aplica el límite. */
+        override suspend fun findBetween(fromMillis: Long, toMillis: Long, limit: Int): List<TransactionEntity> =
+            entities.value.filter { it.occurredAtEpochMillis in fromMillis..toMillis }
+                .sortedByDescending { it.occurredAtEpochMillis }
+                .take(limit)
+
+        /** Cuenta las filas de una regla. */
+        override suspend fun countByRule(ruleId: String) = entities.value.count { it.recurringExpenseId == ruleId }
+
+        /** Borra las filas de una regla. */
+        override suspend fun deleteByRule(ruleId: String): Int {
+            val before = entities.value.size
+            entities.value = entities.value.filterNot { it.recurringExpenseId == ruleId }
+            return before - entities.value.size
+        }
+
+        /** Desvincula las filas de una regla. */
+        override suspend fun unlinkRule(ruleId: String): Int {
+            val count = countByRule(ruleId)
+            entities.value = entities.value.map {
+                if (it.recurringExpenseId == ruleId) it.copy(recurringExpenseId = null, recurrenceDateEpochDay = null) else it
+            }
+            return count
+        }
+
+        /** Suma por tipo como la consulta real. */
+        override suspend fun totalsBefore(currency: String, beforeMillis: Long): List<dev.okami.luma.data.local.TypeTotal> =
+            entities.value.filter { it.currencyCode == currency && it.occurredAtEpochMillis < beforeMillis }
+                .groupBy { it.type }.map { (type, rows) -> dev.okami.luma.data.local.TypeTotal(type, rows.sumOf { it.amountMinor }) }
 
         /**
          * Simula una actualización por identificador.
@@ -142,6 +159,16 @@ class TransactionRepositoryImplTest {
             }
             return affected
         }
+
+        /** Todas las reglas y categorías simuladas existen; la integridad real se prueba con Room. */
+        override suspend fun ruleType(ruleId: String): String? = "INCOME"
+
+        /** Véase [ruleType]. */
+        override suspend fun categoryExists(categoryId: String): Boolean = true
+
+        /** Filtra por prefijo literal. */
+        override suspend fun idsStartingWith(prefix: String): List<String> =
+            entities.value.map { it.id }.filter { it.startsWith(prefix) }
 
         /** Busca una entidad simulada por identificador. */
         override suspend fun findById(id: String): TransactionEntity? =

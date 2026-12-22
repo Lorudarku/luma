@@ -5,7 +5,6 @@ import dev.okami.luma.domain.model.currencyScale
 import dev.okami.luma.domain.validation.AmountParseResult
 import dev.okami.luma.domain.validation.MoneyInputParser
 import dev.okami.luma.domain.validation.TransactionDateCodec
-import dev.okami.luma.ui.transactions.formatMinorForInput
 import java.math.BigDecimal
 import java.text.DecimalFormat
 import java.text.NumberFormat
@@ -44,5 +43,38 @@ class DisplayFormattersTest {
     @Test fun dateLowerBoundMatchesBackupPolicy() {
         assertNull(TransactionDateCodec.parse("31/12/1899"))
         assertEquals(TransactionDateCodec.MIN_DATE, TransactionDateCodec.parse("01/01/1900"))
+    }
+
+    /** Las cabeceras de periodo nombran meses, años y semanas; los rangos libres usan dd/MM/aaaa. */
+    @Test fun periodLabelsAreShortAndLocalized() {
+        val es = Locale.forLanguageTag("es-ES")
+        val dec1 = java.time.LocalDate.of(2026, 12, 1)
+        val dec12 = java.time.LocalDate.of(2026, 12, 12)
+        assertEquals("Diciembre 2026", formatPeriodLabel(dec1, dec12, dev.okami.luma.domain.model.StatisticsPeriod.MONTH, "Todo", es))
+        assertEquals("2026", formatPeriodLabel(java.time.LocalDate.of(2026, 1, 1), dec12, dev.okami.luma.domain.model.StatisticsPeriod.YEAR, "Todo", es))
+        assertEquals("7–13 dic 2026", formatPeriodLabel(java.time.LocalDate.of(2026, 12, 7), java.time.LocalDate.of(2026, 12, 13), dev.okami.luma.domain.model.StatisticsPeriod.WEEK, "Todo", es))
+        assertEquals("30 nov–6 dic 2026", formatPeriodLabel(java.time.LocalDate.of(2026, 11, 30), java.time.LocalDate.of(2026, 12, 6), dev.okami.luma.domain.model.StatisticsPeriod.WEEK, "Todo", es))
+        assertEquals("01/12/2026 – 12/12/2026", formatPeriodLabel(dec1, dec12, null, "Todo", es))
+        assertEquals("12/12/2026", formatPeriodLabel(dec12, dec12, null, "Todo", es))
+        assertEquals("Todo", formatPeriodLabel(null, dec12, null, "Todo", es))
+    }
+
+    /** Hoy y ayer se nombran como tales; otros años muestran el año para no confundir días. */
+    @Test fun dayHeadersNameTodayYesterdayAndOtherYears() {
+        val es = Locale.forLanguageTag("es-ES")
+        val today = java.time.LocalDate.of(2026, 12, 12)
+        assertEquals("Hoy · sábado 12", formatDayHeader(today, today, "Hoy", "Ayer", es))
+        assertEquals("Ayer · viernes 11", formatDayHeader(today.minusDays(1), today, "Hoy", "Ayer", es))
+        assertEquals("Martes 1 dic", formatDayHeader(java.time.LocalDate.of(2026, 12, 1), today, "Hoy", "Ayer", es))
+        assertEquals("Miércoles 31 dic 2025", formatDayHeader(java.time.LocalDate.of(2025, 12, 31), today, "Hoy", "Ayer", es))
+    }
+
+    /** El signo es explícito en positivos y el porcentaje usa como máximo un decimal local. */
+    @Test fun signedMoneyAndPercentages() {
+        val es = Locale.forLanguageTag("es-ES")
+        assertTrue(formatSignedMoney(295_000, "EUR", es).startsWith("+"))
+        assertEquals(formatMoneyDisplay(-4_280, "EUR", es), formatSignedMoney(-4_280, "EUR", es))
+        assertEquals(formatMoneyDisplay(0, "EUR", es), formatSignedMoney(0, "EUR", es))
+        assertEquals(formatMoneyDisplay(Long.MIN_VALUE, "EUR", es), formatSignedMoney(Long.MIN_VALUE, "EUR", es))
     }
 }

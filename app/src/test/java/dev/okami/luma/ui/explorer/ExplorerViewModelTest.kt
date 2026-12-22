@@ -53,15 +53,59 @@ class ExplorerViewModelTest {
         assertTrue(model.error.value)
     }
 
+    /** Tocar una barra muestra su mes natural, conserva criterios y no pasa de hoy. */
+    @Test fun showPeriodOpensNaturalMonthUpToToday() = runTest {
+        val model = ExplorerViewModel(Queries(), Categories(), clock)
+        model.apply(TransactionFilter(end = model.today, types = setOf(TransactionType.EXPENSE)))
+        model.showPeriod(StatisticsPeriod.MONTH, LocalDate.of(2026, 3, 17))
+        assertEquals(LocalDate.of(2026, 3, 1), model.filter.value.start)
+        assertEquals(LocalDate.of(2026, 3, 31), model.filter.value.end)
+        assertEquals(StatisticsPeriod.MONTH, model.filter.value.period)
+        assertEquals(setOf(TransactionType.EXPENSE), model.filter.value.types)
+        model.showPeriod(StatisticsPeriod.MONTH, model.today)
+        assertEquals(model.today, model.filter.value.end)
+    }
+
+    /** Las flechas recorren meses completos, conservan criterios y nunca avanzan al futuro. */
+    @Test fun shiftMovesWholePeriodsWithoutReachingTheFuture() = runTest {
+        val model = ExplorerViewModel(Queries(), Categories(), clock)
+        model.apply(model.filter.value.copy(types = setOf(TransactionType.EXPENSE)))
+        model.shift(-1)
+        assertEquals(LocalDate.of(2026, 8, 1), model.filter.value.start)
+        assertEquals(LocalDate.of(2026, 8, 31), model.filter.value.end)
+        model.shift(1)
+        assertEquals(LocalDate.of(2026, 9, 1), model.filter.value.start)
+        assertEquals(LocalDate.of(2026, 9, 5), model.filter.value.end)
+        model.shift(1)
+        assertEquals(LocalDate.of(2026, 9, 1), model.filter.value.start)
+        assertEquals(setOf(TransactionType.EXPENSE), model.filter.value.types)
+    }
+
+    /** Una categoría nula significa «sin categoría»; las fechas seleccionadas se conservan. */
+    @Test fun drillDownToCategoryKeepsDatesAndLimitsToExpenses() = runTest {
+        val model = ExplorerViewModel(Queries(), Categories(), clock)
+        val original = model.filter.value
+        model.drillDownToCategory("EUR", null)
+        val filter = model.filter.value
+        assertEquals(original.start, filter.start)
+        assertEquals(original.end, filter.end)
+        assertTrue(filter.uncategorized)
+        assertTrue(filter.categoryIds.isEmpty())
+        assertEquals(setOf(TransactionType.EXPENSE), filter.types)
+        model.drillDownToCategory("EUR", "food")
+        assertEquals(setOf("food"), model.filter.value.categoryIds)
+        assertFalse(model.filter.value.uncategorized)
+    }
+
     private class Queries : ExplorerRepository {
         val savedWrites = mutableListOf<SavedFilter>()
         var failRead = false
         /** Fuente vacía; entradas criterio/zona; permite construir el ViewModel sin SQLite. */
-        override fun pages(filter: TransactionFilter, zone: ZoneId) = object : PagingSource<Int, MovementWithBalance>() {
+        override fun pages(filter: TransactionFilter, zone: ZoneId) = object : PagingSource<Int, Transaction>() {
             /** Devuelve una página ficticia vacía. */
-            override suspend fun load(params: LoadParams<Int>): LoadResult<Int, MovementWithBalance> = LoadResult.Page(emptyList(), null, null)
+            override suspend fun load(params: LoadParams<Int>): LoadResult<Int, Transaction> = LoadResult.Page(emptyList(), null, null)
             /** No hay posición que restaurar en una página vacía. */
-            override fun getRefreshKey(state: PagingState<Int, MovementWithBalance>): Int? = null
+            override fun getRefreshKey(state: PagingState<Int, Transaction>): Int? = null
         }
         /** Emite agregados vacíos para aislar los casos de formulario/preferencias. */
         override fun aggregates(filter: TransactionFilter, zone: ZoneId): Flow<List<AggregateRow>> = flowOf(emptyList())

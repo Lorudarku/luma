@@ -3,16 +3,17 @@ package dev.okami.luma.ui.categories
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.okami.luma.domain.model.Category
-import dev.okami.luma.domain.model.CategorySpendingSummary
 import dev.okami.luma.domain.model.MAX_CATEGORY_EMOJI_CODE_POINTS
 import dev.okami.luma.domain.model.MAX_CATEGORY_NAME_LENGTH
-import dev.okami.luma.domain.model.Transaction
-import dev.okami.luma.domain.model.calculateCategorySpending
 import dev.okami.luma.domain.repository.CategoryRepository
-import dev.okami.luma.domain.repository.TransactionRepository
-import java.time.Clock
-import java.time.LocalDate
+import dev.okami.luma.domain.validation.AmountInputError
+import dev.okami.luma.domain.validation.AmountParseResult
+import dev.okami.luma.domain.validation.MoneyInputParser
+import dev.okami.luma.ui.common.DEFAULT_CURRENCY_CODE
+import dev.okami.luma.ui.common.formatMinorForInput
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,14 +27,15 @@ data class CategoryFormState(
     val editingId: String? = null,
     val name: String = "",
     val emoji: String = "🍎",
+    val limitText: String = "",
+    val limitCurrency: String = DEFAULT_CURRENCY_CODE,
     val invalidName: Boolean = false,
     val invalidEmoji: Boolean = false,
+    val limitError: AmountInputError? = null,
 )
 
 data class CategoriesUiState(
     val categories: List<Category> = emptyList(),
-    val summaries: Map<String, CategorySpendingSummary> = emptyMap(),
-    val selectedCategoryId: String? = null,
     val form: CategoryFormState = CategoryFormState(),
     val isFormVisible: Boolean = false,
     val pendingDeleteId: String? = null,
@@ -43,18 +45,13 @@ data class CategoriesUiState(
 
 class CategoriesViewModel(
     private val categoryRepository: CategoryRepository,
-    private val transactionRepository: TransactionRepository,
-    private val clock: Clock = Clock.systemDefaultZone(),
     private val idFactory: () -> String = { UUID.randomUUID().toString() },
-    private val paged: Boolean = false,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(CategoriesUiState())
     val uiState: StateFlow<CategoriesUiState> = _uiState.asStateFlow()
-    private var observedTransactions: List<Transaction> = emptyList()
 
     init {
         observeCategories()
-        if (!paged) observeSpending()
     }
 
     /**
@@ -67,24 +64,6 @@ class CategoriesViewModel(
     }
 
     /**
-     * Abre el desglose de una categoría desde su tarjeta de resumen.
-     *
-     * Entrada: identificador visible en el catálogo actual.
-     * Efectos: selecciona únicamente IDs todavía existentes.
-     */
-    fun openDetails(id: String) {
-        if (_uiState.value.categories.none { it.id == id }) return
-        _uiState.update { it.copy(selectedCategoryId = id) }
-    }
-
-    /**
-     * Regresa del detalle al resumen general sin alterar filtros ni datos.
-     */
-    fun closeDetails() {
-        _uiState.update { it.copy(selectedCategoryId = null) }
-    }
-
-    /**
      * Carga una categoría existente para editarla.
      *
      * Entrada: categoría seleccionada.
@@ -93,7 +72,11 @@ class CategoriesViewModel(
     fun edit(category: Category) {
         _uiState.update {
             it.copy(
-                form = CategoryFormState(category.id, category.name, category.emoji),
+                form = CategoryFormState(
+                    category.id, category.name, category.emoji,
+                    limitText = category.monthlyLimit?.let { limit -> formatMinorForInput(limit.amountMinor, limit.currencyCode) }.orEmpty(),
+                    limitCurrency = category.monthlyLimit?.currencyCode ?: DEFAULT_CURRENCY_CODE,
+                ),
                 isFormVisible = true,
             )
         }
@@ -127,6 +110,15 @@ class CategoriesViewModel(
     }
 
     /**
+     * Actualiza el límite mensual del borrador y limpia su error.
+     *
+     * Entrada: importe escrito; vacío significa sin límite.
+     */
+    fun updateLimit(limit: String) {
+        _uiState.update { it.copy(form = it.form.copy(limitText = limit, limitError = null)) }
+    }
+
+    /**
      * Valida y persiste una categoría nueva o editada.
      *
      * Efectos: muestra errores locales o ejecuta la operación suspendida correspondiente.
@@ -138,9 +130,12 @@ class CategoriesViewModel(
         val invalidName = name.isEmpty() || name.length > MAX_CATEGORY_NAME_LENGTH
         val invalidEmoji = emoji.isEmpty() ||
             emoji.codePointCount(0, emoji.length) > MAX_CATEGORY_EMOJI_CODE_POINTS
-        if (invalidName || invalidEmoji) {
+        // El límite es opcional: solo se interpreta si hay algo escrito.
+        val limit = form.limitText.takeIf { it.isNotBlank() }?.let { MoneyInputParser.parse(it, form.limitCurrency) }
+        val limitError = (limit as? AmountParseResult.Invalid)?.error
+        if (invalidName || invalidEmoji || limitError != null) {
             _uiState.update {
-                it.copy(form = form.copy(invalidName = invalidName, invalidEmoji = invalidEmoji))
+                it.copy(form = form.copy(invalidName = invalidName, invalidEmoji = invalidEmoji, limitError = limitError))
             }
             return
         }
@@ -151,6 +146,7 @@ class CategoriesViewModel(
             name = name,
             emoji = emoji,
             isDefault = existing?.isDefault ?: false,
+            monthlyLimit = (limit as? AmountParseResult.Valid)?.money,
         )
         viewModelScope.launch {
             try {
@@ -198,11 +194,7 @@ class CategoriesViewModel(
             try {
                 categoryRepository.delete(id)
                 _uiState.update {
-                    it.copy(
-                        pendingDeleteId = null,
-                        selectedCategoryId = null,
-                        error = false,
-                    )
+                    it.copy(pendingDeleteId = null, error = false)
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -235,55 +227,7 @@ class CategoriesViewModel(
                 }
                 .collect { categories ->
                     _uiState.update { it.copy(categories = categories, isLoading = false) }
-                    if (!paged) recalculateSummaries()
                 }
-        }
-    }
-
-    /**
-     * Cuenta cuántos movimientos usan cada categoría sin duplicar consultas específicas.
-     *
-     * Entrada: repositorio de movimientos ya existente.
-     * Efectos: publica un mapa de uso reactivo.
-     */
-    private fun observeSpending() {
-        viewModelScope.launch {
-            transactionRepository.observeTransactions()
-                .catch { cause ->
-                    if (cause is CancellationException) throw cause
-                    _uiState.update { it.copy(error = true) }
-                }
-                .collect { transactions ->
-                    observedTransactions = transactions
-                    recalculateSummaries()
-                }
-        }
-    }
-
-    /**
-     * Recalcula resúmenes mensuales/anuales desde la instantánea observable compartida.
-     *
-     * Efectos: publica todos los resúmenes juntos o un error si algún total desborda [Long].
-     */
-    private fun recalculateSummaries() {
-        try {
-            // 1. El reloj inyectado fija los límites naturales del mes y año en tests y producto.
-            val referenceDate = LocalDate.now(clock)
-            val summaries = _uiState.value.categories.associate { category ->
-                category.id to calculateCategorySpending(
-                    transactions = observedTransactions,
-                    categoryId = category.id,
-                    referenceDate = referenceDate,
-                    zoneId = clock.zone,
-                )
-            }
-            _uiState.update { state ->
-                val selected = state.selectedCategoryId?.takeIf { it in summaries }
-                state.copy(summaries = summaries, selectedCategoryId = selected, error = false)
-            }
-        } catch (_: ArithmeticException) {
-            // 2. Nunca se publica una cifra truncada si un acumulado no es representable.
-            _uiState.update { it.copy(summaries = emptyMap(), error = true) }
         }
     }
 
@@ -291,24 +235,11 @@ class CategoriesViewModel(
         /**
          * Crea la factory de categorías para la composición manual de dependencias.
          *
-         * Entradas: repositorios local de categorías y movimientos.
+         * Entrada: repositorio local de categorías.
+         * Salida: factory que solo construye [CategoriesViewModel]; rechaza otras clases.
          */
-        fun factory(
-            categoryRepository: CategoryRepository,
-            transactionRepository: TransactionRepository,
-            paged: Boolean = false,
-        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
-            /**
-             * Construye el ViewModel compatible solicitado por Android.
-             *
-             * Entrada: clase de ViewModel.
-             * Salida: instancia de [CategoriesViewModel].
-             */
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                require(modelClass.isAssignableFrom(CategoriesViewModel::class.java))
-                return CategoriesViewModel(categoryRepository, transactionRepository, paged = paged) as T
-            }
+        fun factory(categoryRepository: CategoryRepository): ViewModelProvider.Factory = viewModelFactory {
+            initializer { CategoriesViewModel(categoryRepository) }
         }
     }
 }

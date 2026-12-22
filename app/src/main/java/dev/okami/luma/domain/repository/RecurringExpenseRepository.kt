@@ -28,18 +28,26 @@ interface RecurringExpenseRepository {
     suspend fun add(rule: RecurringExpense)
 
     /**
-     * Actualiza una regla sin reescribir ocurrencias históricas.
-     *
-     * Entrada: regla persistida con sus nuevos campos.
-     */
-    suspend fun update(rule: RecurringExpense)
-
-    /**
      * Desactiva futuras generaciones manteniendo el histórico.
      *
      * Entrada: identificador de regla.
      */
     suspend fun deactivate(id: String)
+
+    /**
+     * Elimina una regla creada por error.
+     *
+     * Entradas: identificador y si se borran también los movimientos que ya generó; si no, se
+     * conservan como movimientos normales. Efectos: todo o nada en una transacción.
+     */
+    suspend fun delete(id: String, deleteMovements: Boolean)
+
+    /**
+     * Cuenta los movimientos que una regla ya creó, para explicarlo antes de borrarla.
+     *
+     * Entrada: identificador. Salida: número de movimientos vinculados.
+     */
+    suspend fun countMovements(id: String): Int
 
     /**
      * Materializa de forma idempotente todas las ocurrencias vencidas.

@@ -173,6 +173,81 @@ class TransactionDaoTest {
         assertEquals(1, dao.observeAll().first().size)
     }
 
+    /** Repetir de nuevo un gasto cuya regla se borró cuenta los cargos conservados, sin fallar ni duplicarlos. */
+    @Test fun recreatedRuleKeepsFormerCharges() = runBlocking {
+        val rules = RecurringExpenseRepositoryImpl(database, database.recurringExpenseDao(), dao)
+        val original = entity("original", 1000, LocalDate.of(2026, 10, 5).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli())
+        dao.insert(original)
+        rules.setMonthlyRecurrence(original.toDomain(), true, LocalDate.of(2026, 11, 30), ZoneOffset.UTC)
+        rules.delete("original", deleteMovements = false)
+        rules.setMonthlyRecurrence(dao.findById("original")!!.toDomain(), true, LocalDate.of(2026, 12, 21), ZoneOffset.UTC)
+        val months = dao.observeAll().first().map { java.time.Instant.ofEpochMilli(it.occurredAtEpochMillis).atZone(ZoneOffset.UTC).monthValue }
+        assertEquals(listOf(12, 11, 10), months)
+    }
+
+    /** Un gasto mensual convertido en ingreso puede repetirse: su regla es otra y del mismo tipo. */
+    @Test fun convertedMovementGetsRuleOfItsOwnType() = runBlocking {
+        val rules = RecurringExpenseRepositoryImpl(database, database.recurringExpenseDao(), dao)
+        val date = LocalDate.of(2026, 12, 5)
+        val original = entity("original", 1000, date.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli())
+        dao.insert(original)
+        rules.setMonthlyRecurrence(original.toDomain(), true, date, ZoneOffset.UTC)
+        val income = original.toDomain().copy(type = TransactionType.INCOME)
+        dev.okami.luma.data.TransactionRepositoryImpl(dao).update(income)
+        rules.setMonthlyRecurrence(income, true, date, ZoneOffset.UTC)
+        val stored = dao.observeAll().first().single()
+        assertEquals("INCOME", dao.ruleType(stored.recurringExpenseId!!))
+        assertEquals("EXPENSE", dao.ruleType("original"))
+    }
+
+    /** Deshacer un borrado cuando ya no existen su regla ni su categoría no deja referencias huérfanas. */
+    @Test fun reinsertedMovementDropsMissingReferences() = runBlocking {
+        val rules = RecurringExpenseRepositoryImpl(database, database.recurringExpenseDao(), dao)
+        val transactions = dev.okami.luma.data.TransactionRepositoryImpl(dao)
+        val date = LocalDate.of(2026, 12, 5)
+        database.categoryDao().insert(dev.okami.luma.data.local.CategoryEntity("cat", "Ficticia", "ficticia", "📦", false))
+        rules.saveAndGenerate(dev.okami.luma.domain.model.RecurringExpense("rule", Money(1000, "EUR"), 5, date, null, "cat", true), date, ZoneOffset.UTC)
+        val movement = dao.observeAll().first().single().toDomain()
+        transactions.delete(movement.id)
+        transactions.addAll(listOf(movement))
+        assertEquals(movement, dao.observeAll().first().single().toDomain())
+        transactions.delete(movement.id)
+        rules.delete("rule", deleteMovements = true)
+        dev.okami.luma.data.CategoryRepositoryImpl(database, database.categoryDao(), dao, database.recurringExpenseDao()).delete("cat")
+        transactions.addAll(listOf(movement))
+        assertEquals(movement.copy(categoryId = null, recurringExpenseId = null, recurrenceDate = null), dao.observeAll().first().single().toDomain())
+    }
+
+    /** Aceptar una propuesta no toca ni duplica lo apuntado; borrar después la regla no la trae de vuelta. */
+    @Test fun acceptedSuggestionNeverDuplicatesRecordedMonths() = runBlocking {
+        val repository = RecurringExpenseRepositoryImpl(database, database.recurringExpenseDao(), dao)
+        val today = LocalDate.of(2026, 12, 21)
+        listOf("2026-10-05", "2026-11-06", "2026-12-05").forEach {
+            dao.insert(entity(it, 1299, LocalDate.parse(it).atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli()).copy(type = "EXPENSE", description = "Ficticio"))
+        }
+        val before = dao.observeAll().first()
+        val suggestion = repository.observeSuggestions(today, ZoneOffset.UTC).first().single()
+        repository.accept(suggestion, suggestion.toRule("rule"), today, ZoneOffset.UTC)
+        assertEquals(before, dao.observeAll().first())
+        assertEquals(0, repository.observeSuggestions(today, ZoneOffset.UTC).first().size)
+        // El siguiente mes sí lo crea la regla, una sola vez.
+        repeat(2) { repository.generateDue(LocalDate.of(2027, 1, 5), ZoneOffset.UTC) }
+        assertEquals(4, dao.observeAll().first().size)
+        repository.delete("rule", deleteMovements = false)
+        assertEquals(0, repository.observeSuggestions(LocalDate.of(2027, 1, 6), ZoneOffset.UTC).first().size)
+    }
+
+    /** Un descarte se recuerda aunque se siga apuntando el mismo gasto. */
+    @Test fun dismissedSuggestionDoesNotReturn() = runBlocking {
+        val repository = RecurringExpenseRepositoryImpl(database, database.recurringExpenseDao(), dao)
+        suspend fun record(date: String) = dao.insert(entity(date, 1299, LocalDate.parse(date).atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli())
+            .copy(type = "EXPENSE", description = "Ficticio"))
+        listOf("2026-10-05", "2026-11-05", "2026-12-05").forEach { record(it) }
+        repository.dismiss(repository.observeSuggestions(LocalDate.of(2026, 12, 21), ZoneOffset.UTC).first().single())
+        record("2027-01-05")
+        assertEquals(0, repository.observeSuggestions(LocalDate.of(2027, 1, 6), ZoneOffset.UTC).first().size)
+    }
+
     /**
      * Construye una entidad mínima para aislar la prueba de las decisiones de la UI.
      *
