@@ -590,7 +590,7 @@ private fun CategoryChoices(candidates: List<Category>, selectedId: String?, onS
 }
 
 /**
- * Límite mensual: para qué sirve, el que ya había, el importe y la categoría, ambos editables.
+ * Límite mensual: de qué categoría es, para qué sirve, el que ya había, el importe y la categoría, ambos editables.
  *
  * Entradas: propuesta, errores, catálogo y acción al cambiar categoría o importe.
  */
@@ -601,7 +601,10 @@ private fun SetLimitContent(
     categories: List<Category>,
     onChange: (String?, String) -> Unit,
 ) {
-    Text(stringResource(R.string.assistant_limit_title), style = MaterialTheme.typography.titleMedium)
+    // La fila de categorías se desplaza y puede no enseñar la elegida: el título siempre la dice.
+    val category = categories.firstOrNull { it.id == proposal.categoryId }
+    Text(if (category == null) stringResource(R.string.assistant_limit_title) else stringResource(R.string.assistant_limit_title_for, "${category.emoji} ${category.name}"),
+        style = MaterialTheme.typography.titleMedium)
     // Que no parezca un gasto: el importe también podría serlo.
     Text(stringResource(R.string.assistant_limit_explanation), style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
