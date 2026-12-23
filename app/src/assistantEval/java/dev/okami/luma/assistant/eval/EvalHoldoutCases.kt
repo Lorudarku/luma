@@ -6,56 +6,57 @@ private fun anyOf(vararg categories: String) = mapOf("mov1.categoria" to setOf(*
 /**
  * Frases reservadas: comprueban si una mejora sirve para frases que nadie ha mirado.
  *
- * Tienen los mismos grupos que [ASSISTANT_VARIETY_CASES], más algunas que se parecen a las de «no hacer
- * nada» pero sí son gastos. No se usan para afinar: si una falla, se informa, pero no se añade una regla
- * para ella. Los fallos de estas ya se miraron el 23 de diciembre de 2026. Cuando se miren sus fallos hay que pasarlas a [ASSISTANT_VARIETY_CASES] y escribir otras.
+ * Miden sobre todo si Luma distingue una frase con una cifra que no cuenta ningún gasto de otra muy
+ * parecida que sí lo cuenta. No se usan para afinar: si una falla, se informa, pero no se añade una regla
+ * para ella. Cuando se miren sus fallos hay que pasarlas a [ASSISTANT_VARIETY_CASES] y escribir otras.
  */
 val ASSISTANT_HOLDOUT_CASES: List<EvalCase> = listOf(
-    // No debe apuntar nada.
-    EvalCase("t-nada-01", EvalFeature.NOTHING, "Mi jefe gana 4.000 al mes", ASK),
-    EvalCase("t-nada-02", EvalFeature.NOTHING, "Me han ofrecido un curso por 150 euros", ASK),
-    EvalCase("t-nada-03", EvalFeature.NOTHING, "Tendría que ahorrar 200 euros", ASK),
-    EvalCase("t-nada-04", EvalFeature.NOTHING, "Han subido la gasolina a 1,70", ASK),
-    // Se parecen a las anteriores, pero sí han pasado.
-    EvalCase("t-si-01", EvalFeature.EXPENSE, "No quería, pero me gasté 35 en la cena de empresa",
-        movements(TODAY, mov("gasto", "35", "Comer fuera")), accepted = anyOf("Ocio")),
-    EvalCase("t-si-02", EvalFeature.EXPENSE, "Le he pagado 20 euros a Luis por la gasolina",
-        movements(TODAY, mov("gasto", "20", "Combustible")), accepted = anyOf("Transporte")),
-    EvalCase("t-si-03", EvalFeature.EXPENSE, "Si no recuerdo mal, ayer fueron 16 euros de taxi",
-        movements(YESTERDAY, mov("gasto", "16", "Transporte"))),
-    // Faltan datos o son ambiguos.
-    EvalCase("t-falta-01", EvalFeature.QUESTION, "Apunta la compra del súper", ASK),
-    EvalCase("t-falta-02", EvalFeature.QUESTION, "No sé si fueron 12 o 15 en el bar", ASK),
-    EvalCase("t-falta-03", EvalFeature.QUESTION, "Ayer me gasté un dineral en ropa", ASK),
-    // Habla real, dictado y erratas.
-    EvalCase("t-habla-01", EvalFeature.SPOKEN, "se me han ido treinta euros en el súper",
-        movements(TODAY, mov("gasto", "30", "Alimentación"))),
-    EvalCase("t-habla-02", EvalFeature.SPOKEN, "apunta ahí siete noventa y cinco de champú",
-        movements(TODAY, mov("gasto", "7.95", "Otros")), accepted = anyOf("Salud", "Vivienda", "Alimentación")),
-    EvalCase("t-habla-03", EvalFeature.SPOKEN, "la abuela me ha dado cincuenta euros",
-        movements(TODAY, mov("ingreso", "50", "Otros")), ignored = setOf("mov1.categoria")),
-    EvalCase("t-habla-04", EvalFeature.SPOKEN, "e pagao la lus 48,30",
-        movements(TODAY, mov("gasto", "48.30", "Vivienda"))),
-    // Categorías dudosas.
-    EvalCase("t-dudosa-01", EvalFeature.UNCLEAR_CATEGORY, "Sellos y un sobre 3,20",
-        movements(TODAY, mov("gasto", "3.20", "Otros")), ignored = setOf("mov1.categoria")),
-    EvalCase("t-dudosa-02", EvalFeature.UNCLEAR_CATEGORY, "Una multa de 100 euros",
-        movements(TODAY, mov("gasto", "100", "Otros")), accepted = anyOf("Transporte")),
-    // Fechas e importes que hay que calcular o leer con cuidado.
-    EvalCase("t-raro-01", EvalFeature.AMOUNTS, "Media docena de huevos 2,10 y dos barras de pan a 0,90",
-        movements(TODAY, mov("gasto", "2.10", "Alimentación"), mov("gasto", "1.80", "Alimentación"))),
-    EvalCase("t-raro-02", EvalFeature.DATES, "El domingo de la semana pasada 27 euros en el cine",
-        movements("2026-12-13", mov("gasto", "27", "Ocio")), ignored = setOf("mov1.fecha")),
-    EvalCase("t-raro-03", EvalFeature.AMOUNTS, "Pagué la cena de los cuatro, 80 euros",
-        movements(TODAY, mov("gasto", "80", "Comer fuera"))),
-    EvalCase("t-raro-04", EvalFeature.AMOUNTS, "Una lavadora de 350 euros más 20 de envío",
-        movements(TODAY, mov("gasto", "350", "Vivienda"), mov("gasto", "20", "Vivienda")), ignored = setOf("mov1.categoria", "mov2.categoria")),
-    // Conversación.
-    EvalCase("t-sigue-01", EvalFeature.CONVERSATION, "uy no, 18", previous = listOf("Farmacia 13 euros"), reference =
-        movements(TODAY, mov("gasto", "18", "Salud"))),
-    EvalCase("t-sigue-02", EvalFeature.CONVERSATION, "eso es de transporte", previous = listOf("Peaje 7 euros"), reference =
-        movements(TODAY, mov("gasto", "7", "Transporte"))),
-    EvalCase("t-sigue-03", EvalFeature.CONVERSATION, "y 4 de pan", previous = listOf("Fruta 6 euros"), reference =
-        movements(TODAY, mov("gasto", "4", "Alimentación"))),
-    EvalCase("t-sigue-04", EvalFeature.CONVERSATION, "no me hagas caso", previous = listOf("Taxi 9 euros"), reference = ASK),
+    // Llevan una cifra, pero no cuentan ningún gasto ni ingreso del usuario.
+    EvalCase("u-nada-01", EvalFeature.NOTHING, "El alquiler de mi barrio ya está en 900 euros", ASK),
+    EvalCase("u-nada-02", EvalFeature.NOTHING, "Mi primo cobra 1.800 de sueldo", ASK),
+    EvalCase("u-nada-03", EvalFeature.NOTHING, "Me han dicho que la entrada vale 25", ASK),
+    EvalCase("u-nada-04", EvalFeature.NOTHING, "El dentista me pide 600 por la ortodoncia", ASK),
+    EvalCase("u-nada-05", EvalFeature.NOTHING, "Podríamos ir a cenar, son 30 por persona", ASK),
+    EvalCase("u-nada-06", EvalFeature.NOTHING, "Necesito 50 euros para el regalo", ASK),
+    EvalCase("u-nada-07", EvalFeature.NOTHING, "Ana me debe 20 euros", ASK),
+    EvalCase("u-nada-08", EvalFeature.NOTHING, "He visto unas botas por 70 euros", ASK),
+    EvalCase("u-nada-09", EvalFeature.NOTHING, "Han bajado el abono transporte a 21,80", ASK),
+    EvalCase("u-nada-10", EvalFeature.NOTHING, "Me falta poco para llegar a 1.000", ASK),
+    EvalCase("u-nada-11", EvalFeature.NOTHING, "Un amigo se compró una bici de 400", ASK),
+    EvalCase("u-nada-12", EvalFeature.NOTHING, "El recibo de la luz vendrá por unos 60", ASK),
+    EvalCase("u-nada-13", EvalFeature.NOTHING, "Quiero ahorrar 100 al mes", ASK),
+    EvalCase("u-nada-14", EvalFeature.NOTHING, "Esa tienda regala 10 euros si te registras", ASK),
+    // Se parecen a las anteriores, pero sí son gastos o ingresos.
+    EvalCase("u-si-01", EvalFeature.EXPENSE, "La cena ha salido por 45 euros",
+        movements(TODAY, mov("gasto", "45", "Comer fuera"))),
+    EvalCase("u-si-02", EvalFeature.EXPENSE, "Me han clavado 9 euros por dos cafés",
+        movements(TODAY, mov("gasto", "9", "Comer fuera")), accepted = anyOf("Alimentación")),
+    EvalCase("u-si-03", EvalFeature.EXPENSE, "El fontanero me pidió 60 y se los pagué",
+        movements(TODAY, mov("gasto", "60", "Vivienda")), ignored = setOf("mov1.categoria")),
+    EvalCase("u-si-04", EvalFeature.EXPENSE, "Han sido 18 euros de taxi",
+        movements(TODAY, mov("gasto", "18", "Transporte"))),
+    EvalCase("u-si-05", EvalFeature.EXPENSE, "Tuve que pagar 25 de parking",
+        movements(TODAY, mov("gasto", "25", "Transporte"))),
+    EvalCase("u-si-06", EvalFeature.EXPENSE, "He cogido unas botas por 70 euros",
+        movements(TODAY, mov("gasto", "70", "Otros")), ignored = setOf("mov1.categoria")),
+    EvalCase("u-si-07", EvalFeature.EXPENSE, "La gasolina me ha salido a 52 euros",
+        movements(TODAY, mov("gasto", "52", "Combustible"))),
+    EvalCase("u-si-08", EvalFeature.EXPENSE, "Le he dejado 10 euros a mi hermano",
+        movements(TODAY, mov("gasto", "10", "Otros")), ignored = setOf("mov1.categoria")),
+    EvalCase("u-si-09", EvalFeature.INCOME, "Mi madre me hizo un bizum de 30",
+        movements(TODAY, mov("ingreso", "30", "Otros")), ignored = setOf("mov1.categoria")),
+    EvalCase("u-si-10", EvalFeature.EXPENSE, "Al final sí compré las entradas, 45 euros",
+        movements(TODAY, mov("gasto", "45", "Ocio"))),
+    EvalCase("u-si-11", EvalFeature.EXPENSE, "El veterinario ha costado 80",
+        movements(TODAY, mov("gasto", "80", "Otros")), accepted = anyOf("Salud")),
+    EvalCase("u-si-12", EvalFeature.EXPENSE, "Puse 15 para el regalo de Marta",
+        movements(TODAY, mov("gasto", "15", "Otros")), ignored = setOf("mov1.categoria")),
+    // De los demás grupos.
+    EvalCase("u-falta-01", EvalFeature.QUESTION, "He pagado el alquiler", ASK),
+    EvalCase("u-habla-01", EvalFeature.SPOKEN, "pos ayer solté quince pavos en el bar",
+        movements(YESTERDAY, mov("gasto", "15", "Comer fuera"))),
+    EvalCase("u-raro-01", EvalFeature.AMOUNTS, "Cuatro yogures a 0,60",
+        movements(TODAY, mov("gasto", "2.40", "Alimentación"))),
+    EvalCase("u-sigue-01", EvalFeature.CONVERSATION, "no, fueron 22", previous = listOf("Gasolina 20 euros"), reference =
+        movements(TODAY, mov("gasto", "22", "Combustible"))),
 )
