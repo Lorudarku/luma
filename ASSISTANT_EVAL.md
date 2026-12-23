@@ -11,13 +11,13 @@ comparar modelos (Gemma 4 E2B, LFM y otros) con las mismas frases y en el mismo 
     Cubre gastos, ingresos, varios movimientos, fechas relativas, mensuales, borrar mensuales,
     editar, borrar uno, borrar varios, crear y borrar categorías, ajustar saldo, preguntar por lo guardado, límites por
     categoría y pedir datos que faltan. La fecha es fija (lunes 14/12/2026) y el catálogo es el predeterminado.
-  - `EvalVarietyCases.kt`: 112 frases variadas, como las diría cualquiera: cosas que no hay que apuntar
+  - `EvalVarietyCases.kt`: 136 frases variadas, como las diría cualquiera: cosas que no hay que apuntar
     («casi me compro…»), datos que faltan o son ambiguos, habla real y dictado, categorías dudosas,
     fechas e importes que hay que calcular, y conversación seguida («no, eran 15»).
   - `EvalRetiredHoldoutCases.kt`: 50 frases que estuvieron reservadas y ya se han mirado. Con las dos
-    anteriores forman la batería que se puede usar para afinar (224).
-  - `EvalHoldoutCases.kt`: 24 frases reservadas de los mismos grupos, más algunas que se parecen a las de
-    «no apuntar» pero sí son gastos. Se escribieron después de cerrar las reglas de la tercera ronda y sus
+    anteriores forman la batería que se puede usar para afinar (248).
+  - `EvalHoldoutCases.kt`: 30 frases reservadas, sobre todo con una cifra que no cuenta ningún gasto y otras
+    muy parecidas que sí lo cuentan. Se guardaron en git antes que las reglas de la cuarta ronda y sus
     fallos ya se han mirado: antes de afinar otra vez hay que pasarlas a las variadas y escribir otras. No se usan para afinar: miden si una mejora vale también para frases que nadie ha
     mirado. Si una falla, no se añade una regla para ella; cuando se miren sus fallos, se pasan a las
     variadas y se escriben otras.
@@ -70,7 +70,8 @@ ha pedido borrar, no cambia un valor por otro que el usuario no ha dicho y no in
 falta, pregunta. `CategoryHints` es una lista corta de palabras corrientes («luz», «farmacia») con su
 categoría de serie. También junta los céntimos dichos en voz alta («doce con cincuenta»), calcula precios
 por unidad, repartos y descuentos («tres entradas a 9», «60 entre tres», «de 40 con un 25 % de descuento»), pregunta si se duda entre dos importes y no
-apunta intenciones, condiciones ni gastos ajenos («casi me compro…», «mi vecino paga…»).
+apunta intenciones, condiciones ni gastos ajenos («casi me compro…», «mi vecino paga…»). Una cifra sola no basta:
+si el verbo habla de otra cosa (ofertas, precios, sueldos ajenos, planes) y el usuario no dice que pagó o cobró, no propone nada.
 `ConversationMemory` recuerda solo la última tarjeta: «no, eran 15», «fue ayer», «ponlo en ocio» o «y otro
 igual» la corrigen, o proponen editar el movimiento si ya se guardó. Las reglas deben valer para cualquier frase: no se añaden palabras solo para que
 pase un caso.
@@ -107,11 +108,23 @@ La tercera ronda corrigió los fallos graves de esas 38 (deseos, «40 y pico», 
 respuestas, Gemma queda en 33 / 0 y LFM3 en 31 / 0, pero ya no son frases sin ver. LFM3 no se ha medido con
 las 24 últimas.
 
-**Límite conocido:** los 4 errores graves de las 24 son frases con una cifra que no cuentan ningún gasto («Mi jefe
+Los 4 errores graves de las 24 eran frases con una cifra que no cuentan ningún gasto («Mi jefe
 gana 4.000 al mes», «Me han ofrecido un curso por 150 euros», «Tendría que ahorrar 200 euros», «Han subido la
-gasolina a 1,70»). Luma propone una tarjeta que no toca, aunque no guarda nada sin confirmar. En las otras 20
-no hubo ninguno. No se han añadido reglas para estas frases. Las muestras son pequeñas y las escribió la misma
-persona que las reglas.
+gasolina a 1,70»). La cuarta ronda añade una regla por tipos de verbo (`TELLS_NO_MOVEMENT`) y se midió en el
+teléfono con 30 frases nuevas: 14 con una cifra que no cuentan un gasto, 12 parecidas que sí y 4 de otros grupos.
+«Antes» son las mismas respuestas con las reglas de la tercera ronda:
+
+| Modelo | Solo el modelo | Antes | Cuarta ronda |
+|---|---|---|---|
+| Gemma 4 E2B | 12 / 16 | 17 / 12 | 28 / 1 |
+| LFM3 1.7B | 3 / 18 | 15 / 13 | 26 / 2 |
+
+Las respuestas grabadas de las tandas anteriores no empeoran y siguen sin errores graves.
+
+**Límites conocidos:** con los dos modelos falla «Esa tienda regala 10 euros si te registras»; con LFM3, además, «Mi
+madre me hizo un bizum de 30» sale como gasto. No se han añadido reglas para ellas. Luma no guarda nada sin
+confirmar. Las muestras son pequeñas y las escribió la misma persona que las reglas, con la idea general de la regla ya
+pensada, así que el resultado es algo optimista: las frases reales del usuario valdrían más.
 
 ### Resultado del 22 de diciembre de 2026
 
