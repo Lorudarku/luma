@@ -12,7 +12,6 @@ import dev.okami.luma.assistant.VoiceActivity
 import dev.okami.luma.assistant.assistantToolSchemas
 import dev.okami.luma.assistant.AssistantModel
 import dev.okami.luma.assistant.AssistantProposal
-import dev.okami.luma.assistant.AssistantToolNames
 import dev.okami.luma.assistant.BalanceAdjustment
 import dev.okami.luma.assistant.adjustmentMovement
 import dev.okami.luma.assistant.normalize
@@ -25,15 +24,17 @@ import dev.okami.luma.assistant.MovementQuery
 import dev.okami.luma.assistant.MovementQuestion
 import dev.okami.luma.assistant.ParsedRequest
 import dev.okami.luma.assistant.QuestionAnswer
+import dev.okami.luma.assistant.QuestionMetric
 import dev.okami.luma.assistant.QuestionResolver
-import dev.okami.luma.assistant.ToolCallParser
-import dev.okami.luma.assistant.ToolCallRequest
-import dev.okami.luma.assistant.UserDateHint
+import dev.okami.luma.assistant.RequestRefiner
+import dev.okami.luma.assistant.LimitFollowUp
+import dev.okami.luma.assistant.UserMessage
 import dev.okami.luma.assistant.buildAssistantInstructions
 import dev.okami.luma.domain.model.Category
 import dev.okami.luma.domain.model.MAX_CATEGORY_EMOJI_CODE_POINTS
 import dev.okami.luma.domain.model.MAX_CATEGORY_NAME_LENGTH
 import dev.okami.luma.domain.model.MAX_TRANSACTION_DESCRIPTION_LENGTH
+import dev.okami.luma.domain.model.Money
 import dev.okami.luma.domain.model.normalizeCategoryName
 import dev.okami.luma.domain.model.RecurringExpense
 import dev.okami.luma.domain.model.Transaction
@@ -88,7 +89,7 @@ enum class ChatRole { USER, ASSISTANT }
 /** Frases fijas del asistente; la pantalla las traduce a texto. */
 enum class AssistantNote {
     PROPOSAL, NOT_UNDERSTOOD, NOT_HEARD, NOT_FOUND, CATEGORY_NOT_FOUND, BALANCE_MATCHES, MONTHLY_DELETED, SAVED, MONTHLY_SAVED,
-    EDITED, DELETED, CATEGORY_SAVED, CATEGORY_DELETED, DISCARDED, FAILED, UNDONE,
+    MISSING_AMOUNT, LIMIT_SAVED, LIMIT_REMOVED, LIMIT_NOT_FOUND, EDITED, DELETED, CATEGORY_SAVED, CATEGORY_DELETED, DISCARDED, FAILED, UNDONE,
 }
 
 /**
@@ -109,7 +110,7 @@ data class ChatEntry(
 )
 
 /** Campos de un borrador que no superan la validación al confirmar. */
-enum class DraftError { AMOUNT, DATE, FUTURE_DATE, DESCRIPTION, CATEGORY_NAME, CATEGORY_DUPLICATE, CATEGORY_EMOJI }
+enum class DraftError { AMOUNT, DATE, FUTURE_DATE, DESCRIPTION, CATEGORY_NAME, CATEGORY_DUPLICATE, CATEGORY_EMOJI, CATEGORY_MISSING }
 
 /** Estado completo de la pantalla del asistente. */
 data class AssistantUiState(
@@ -129,22 +130,16 @@ private sealed interface UndoAction {
     data class Restore(val original: Transaction) : UndoAction
     data class Reinsert(val originals: List<Transaction>) : UndoAction
     data class RemoveCategory(val id: String) : UndoAction
+    data class RestoreLimit(val categoryId: String, val limit: Money?) : UndoAction
 }
-
-/** Palabras del usuario que piden varios movimientos a la vez («borra todos los gastos de hoy»). */
-private val PLURAL_REQUEST = Regex("\\b(todos|todas|los gastos|los ingresos|los movimientos)\\b")
 
 /** Grupos de cifras de un texto, para comparar lo que dice el modelo con lo que dijo el usuario. */
 private val FIGURES = Regex("\\d+")
 
-/** Palabras del usuario que limitan un borrado a gastos o a ingresos. */
-private val EXPENSE_WORDS = Regex("\\bgastos?\\b")
-private val INCOME_WORDS = Regex("\\bingresos?\\b")
-
 /**
  * Lleva la conversación con el asistente y convierte sus propuestas en escrituras confirmadas.
  *
- * Flujo obligatorio: mensaje → modelo → [ToolCallParser] → tarjeta editable → validador de Luma →
+ * Flujo obligatorio: mensaje → modelo → [RequestRefiner] → tarjeta editable → validador de Luma →
  * confirmación del usuario → repositorio. El modelo nunca escribe ni ve identificadores.
  *
  * Entradas: repositorios de la sesión, acceso al modelo local y reloj.
@@ -164,6 +159,12 @@ class AssistantViewModel(
     private var request: Job? = null
     private var nextEntryId = 0L
     private val undoActions = mutableMapOf<Long, UndoAction>()
+
+    /** Mensaje al que le faltaba el importe; se completa si el usuario contesta solo con él. */
+    private var waitingForAmount: String? = null
+
+    /** Categoría del límite del que se acaba de hablar, para entender «súbelo a 300». */
+    private var recentLimitCategory: String? = null
 
     init {
         viewModelScope.launch {
@@ -286,90 +287,98 @@ class AssistantViewModel(
     /**
      * Pide al modelo que interprete un texto y lo convierte en tarjeta o frase.
      *
-     * Pasos: 0) «¿y en octubre?» tras una respuesta se resuelve sin el modelo; 1) el contexto se
-     * reconstruye cada vez (día y categorías actuales); 2) una propuesta cierra el tema; una pregunta
-     * lo mantiene abierto para la respuesta del usuario.
+     * Pasos: 0) lo que solo se entiende con el mensaje anterior («¿y en octubre?», «súbelo a 300», «20
+     * euros») se resuelve sin el modelo; 1) el contexto se reconstruye cada vez (día y categorías
+     * actuales); 2) [RequestRefiner] contrasta la respuesta con lo que dijo el usuario; 3) una propuesta
+     * cierra el tema; una pregunta del modelo lo mantiene abierto para la respuesta del usuario.
      */
     private suspend fun interpret(current: AssistantEngine, text: String) {
         val state = _uiState.value
-        // 0. Solo si lo último que dijo el asistente fue la respuesta a una pregunta.
+        val limitCategory = recentLimitCategory.also { recentLimitCategory = null }
+        val incomplete = waitingForAmount.also { waitingForAmount = null }
+        // 0. Solo si lo último que dijo el asistente fue eso mismo.
         state.entries.lastOrNull { it.role == ChatRole.ASSISTANT }?.answer
             ?.let { QuestionResolver.followUp(text, it.question, state.categories, today()) }
             ?.let { return addAnswer(it) }
+        limitCategory?.let { LimitFollowUp.find(text, it) }?.let { return propose(listOf(it), text) }
+        val request = if (incomplete != null && isOnlyAmount(text)) "$incomplete, $text" else text
         // 1. Si cambia el día o las categorías, el modelo lo sabe.
         val context = AssistantContext(
             buildAssistantInstructions(today(), state.categories),
             assistantToolSchemas(today(), state.categories.map { it.name }),
         )
-        // 2. Tarjeta, respuesta o frase.
-        when (val reply = current.send(text, context)) {
-            is ModelReply.Text -> if (QuestionResolver.isQuestion(text)) {
+        val reply = current.send(request, context)
+        // 2. El texto del usuario manda sobre lo que proponga el modelo.
+        val understood = RequestRefiner.refine(reply, request, state.categories, today())
+        val answer = (reply as? ModelReply.Text)?.text
+        // 3. Tarjeta, respuesta o frase.
+        when {
+            understood.requests.isNotEmpty() -> {
                 current.startNewTopic()
-                addAnswer(QuestionResolver.resolve(ParsedRequest.Ask(null, null, null), text, state.categories, today()))
-            } else addAssistant(
-                if (reply.text.isBlank() || inventsFigures(reply.text, text)) ChatEntry(newId(), ChatRole.ASSISTANT, note = AssistantNote.NOT_UNDERSTOOD)
-                else ChatEntry(newId(), ChatRole.ASSISTANT, text = reply.text)
-            )
-            is ModelReply.ToolCalls -> {
+                propose(understood.requests, request)
+            }
+            understood.missingAmount -> {
                 current.startNewTopic()
-                handleCalls(reply.calls, text)
+                waitingForAmount = request
+                addNote(AssistantNote.MISSING_AMOUNT)
+            }
+            answer.isNullOrBlank() || inventsFigures(answer, request) -> {
+                current.startNewTopic()
+                addNote(AssistantNote.NOT_UNDERSTOOD)
+            }
+            else -> {
+                waitingForAmount = request.takeIf { UserMessage(it, today(), emptyList()).amounts.isEmpty() }
+                addAssistant(ChatEntry(newId(), ChatRole.ASSISTANT, text = answer))
             }
         }
     }
 
+    /** Indica si el mensaje es solo un importe («20», «fueron 12,50 euros»), sin nada más que apuntar. */
+    private fun isOnlyAmount(text: String): Boolean = UserMessage(text, today(), emptyList()).let { it.amounts.size == 1 && it.nameIn() == null }
+
     /**
-     * Convierte las llamadas del modelo en una propuesta, buscando candidatos si hace falta.
+     * Convierte las peticiones ya contrastadas en una respuesta o en una tarjeta.
      *
-     * Entradas: llamadas del modelo y texto del usuario (escrito o transcrito).
-     * Pasos: 1) varias llamadas de creación se funden en una, y varias de borrado en una lista;
-     * un borrado dicho en plural se amplía a todos los que encajan, con la fecha y el tipo que dijo
-     * el usuario si el modelo los olvidó; 2) si no, se usa la primera
-     * interpretable; 3) ediciones y borrados buscan el movimiento en el repositorio y un ajuste
-     * que ya cuadra se dice en el chat; 4) se marcan
-     * los importes que no aparecen en el texto.
+     * Entradas: peticiones (al menos una) y texto del usuario (escrito o transcrito).
+     * Pasos: 1) las preguntas solo leen y se responden sin tarjeta; si el mensaje también pide un
+     * cambio, manda el cambio; 2) varias creaciones se funden en una, y varios borrados en una lista;
+     * 3) si no, se usa la primera que tenga sentido con los datos locales; 4) sin nada que enseñar se
+     * dice por qué; 5) se marcan los importes que no aparecen en el texto.
      */
-    private suspend fun handleCalls(calls: List<ToolCallRequest>, userText: String) {
+    private suspend fun propose(requests: List<ParsedRequest>, userText: String) {
         val categories = _uiState.value.categories
-        val parsed = calls.map { ToolCallParser.parse(it.name, it.arguments, categories, today()) }
-            .map { request -> widenDelete(repairDates(request, UserDateHint.find(userText, today())), userText) }
-            // Con varias acciones no se sabe a cuál se refiere cada palabra: no se completa ninguna.
-            .let { requests -> if (requests.size == 1) requests.map { completeDelete(it, userText) } else requests }
-        // Preguntar solo lee: se responde sin tarjeta. Si el mensaje también pide un cambio, manda el cambio.
-        // Una frase que es claramente una pregunta nunca acaba en un cambio, aunque el modelo se confunda.
-        val questions = parsed.filterIsInstance<ParsedRequest.Ask>()
-            .ifEmpty { if (QuestionResolver.isQuestion(userText)) listOf(ParsedRequest.Ask(null, null, null)) else emptyList() }
-        if (questions.isNotEmpty() && (QuestionResolver.isQuestion(userText) || parsed.all { it is ParsedRequest.Ask || it == ParsedRequest.Unusable })) {
-            questions.map { QuestionResolver.resolve(it, userText, categories, today()) }.distinct().take(MAX_QUESTIONS).forEach { addAnswer(it) }
+        // 1. Una pregunta nunca acaba en un cambio.
+        if (requests.all { it is ParsedRequest.Ask }) {
+            requests.filterIsInstance<ParsedRequest.Ask>().map { QuestionResolver.resolve(it, userText, categories, today()) }
+                .distinct().take(MAX_QUESTIONS).forEach { addAnswer(it) }
             return
         }
-        // 1. «Gasté 5 en café» y «10 en taxi» pueden llegar como dos llamadas: se muestran juntas.
-        val creations = parsed.filterIsInstance<ParsedRequest.Ready>().map { it.proposal }
-            .filterIsInstance<AssistantProposal.CreateMovements>()
-        val deletions = parsed.filterIsInstance<ParsedRequest.Delete>()
+        // 2. «Gasté 5 en café» y «10 en taxi» pueden llegar como dos llamadas: se muestran juntas.
+        val creations = requests.filterIsInstance<ParsedRequest.Ready>().map { it.proposal }.filterIsInstance<AssistantProposal.CreateMovements>()
+        val deletions = requests.filterIsInstance<ParsedRequest.Delete>()
         val proposal = when {
-            creations.size > 1 && calls.all { it.name == AssistantToolNames.CREATE_MOVEMENTS } ->
+            creations.size > 1 && creations.size == requests.size ->
                 AssistantProposal.CreateMovements(creations.flatMap { it.drafts }.take(MAX_DRAFTS_PER_REQUEST))
-            // «Borra el café y el taxi» puede llegar como dos borrados: se confirman en una sola lista.
-            deletions.size > 1 && deletions.size == parsed.size -> mergedDelete(deletions, categories)
-            // 2-3. Ante varias acciones distintas se atiende la primera que tenga sentido.
-            else -> parsed.firstNotNullOfOrNull { resolve(it, categories, userText) }
+            deletions.size > 1 && deletions.size == requests.size -> mergedDelete(deletions, categories)
+            // 3. Ante varias acciones distintas se atiende la primera que tenga sentido.
+            else -> requests.firstNotNullOfOrNull { resolve(it, categories, userText) }
         }
-        when {
-            proposal == null && parsed.any { it is ParsedRequest.AdjustBalance } ->
-                addAssistant(ChatEntry(newId(), ChatRole.ASSISTANT, note = AssistantNote.BALANCE_MATCHES))
-            proposal == null && parsed.any { it is ParsedRequest.DeleteCategory } ->
-                addAssistant(ChatEntry(newId(), ChatRole.ASSISTANT, note = AssistantNote.CATEGORY_NOT_FOUND))
-            proposal == null && parsed.any { it is ParsedRequest.Edit || it is ParsedRequest.Delete || it is ParsedRequest.DeleteMonthly } ->
-                addAssistant(ChatEntry(newId(), ChatRole.ASSISTANT, note = AssistantNote.NOT_FOUND))
-            proposal == null -> addAssistant(ChatEntry(newId(), ChatRole.ASSISTANT, note = AssistantNote.NOT_UNDERSTOOD))
-            else -> {
-                // 4. Un importe que el usuario no escribió se resalta para que lo revise.
-                val checked = AmountCrossCheck.mark(proposal, userText)
-                addAssistant(ChatEntry(newId(), ChatRole.ASSISTANT, note = AssistantNote.PROPOSAL))
-                // Una categoría que ya existe se avisa antes de confirmar, no después.
-                _uiState.update { it.copy(proposal = checked, draftErrors = categoryErrors(checked, categories)) }
-            }
-        }
+        // 4. No encontrar nada que cambiar también es una respuesta.
+        if (proposal == null) return addNote(notFoundNote(requests))
+        // 5. Un importe que el usuario no escribió se resalta; una categoría repetida se avisa antes de confirmar.
+        val checked = AmountCrossCheck.mark(proposal, userText)
+        addNote(AssistantNote.PROPOSAL)
+        recentLimitCategory = (checked as? AssistantProposal.SetLimit)?.categoryId
+        _uiState.update { it.copy(proposal = checked, draftErrors = categoryErrors(checked, categories)) }
+    }
+
+    /** Frase que explica por qué unas peticiones no han dado ninguna tarjeta. */
+    private fun notFoundNote(requests: List<ParsedRequest>): AssistantNote = when {
+        requests.any { it is ParsedRequest.AdjustBalance } -> AssistantNote.BALANCE_MATCHES
+        requests.any { it is ParsedRequest.DeleteCategory } -> AssistantNote.CATEGORY_NOT_FOUND
+        requests.any { it is ParsedRequest.RemoveLimit } -> AssistantNote.LIMIT_NOT_FOUND
+        requests.any { it is ParsedRequest.Edit || it is ParsedRequest.Delete || it is ParsedRequest.DeleteMonthly } -> AssistantNote.NOT_FOUND
+        else -> AssistantNote.NOT_UNDERSTOOD
     }
 
     /**
@@ -401,6 +410,10 @@ class AssistantViewModel(
         is ParsedRequest.DeleteMonthly -> MovementMatcher
             .matchRules(recurring.observeRules().first(), request.query, userText, categories, ASSISTANT_CURRENCY)
             .takeIf { it.candidates.isNotEmpty() }?.let { AssistantProposal.DeleteMonthly(it.candidates, it.selectedId) }
+        is ParsedRequest.SetLimit -> AssistantProposal.SetLimit(request.categoryId, request.amountText, categories.firstOrNull { it.id == request.categoryId }?.monthlyLimit)
+        // Solo se ofrecen categorías que tienen límite; si no se nombró ninguna, elige el usuario.
+        is ParsedRequest.RemoveLimit -> categories.filter { it.monthlyLimit != null && (request.categoryId == null || it.id == request.categoryId) }
+            .takeIf { it.isNotEmpty() }?.let { AssistantProposal.RemoveLimit(it, it.singleOrNull()?.id) }
         // Las preguntas no proponen cambios; se atienden antes de llegar aquí.
         is ParsedRequest.Ask, ParsedRequest.Unusable -> null
     }
@@ -417,6 +430,7 @@ class AssistantViewModel(
         val movements = transactions.findBetween(from, to, Int.MAX_VALUE)
         val categories = _uiState.value.categories
         val answer = withContext(computeDispatcher) { QuestionResolver.answer(question, movements, categories, clock.zone) }
+        if (question.metric == QuestionMetric.LIMIT) recentLimitCategory = question.categoryId
         addAssistant(ChatEntry(newId(), ChatRole.ASSISTANT, answer = answer))
     }
 
@@ -428,65 +442,6 @@ class AssistantViewModel(
     private fun inventsFigures(reply: String, userText: String): Boolean {
         val said = FIGURES.findAll(userText).map { it.value }.toSet()
         return FIGURES.findAll(reply).any { it.value !in said }
-    }
-
-    /**
-     * Sustituye las fechas que el modelo escribió rotas por la que dijo el usuario, si la dijo.
-     *
-     * Entradas: petición tipada y fecha leída del mensaje (`null` si no dijo ninguna).
-     * Salida: la misma petición con los campos de fecha ilegibles (cadena vacía) rellenados.
-     * Sin pista, la fecha ilegible se queda vacía: la tarjeta la marca o el borrado no se propone.
-     */
-    private fun repairDates(request: ParsedRequest, hint: String?): ParsedRequest {
-        if (hint == null) return request
-        val fix = { date: String? -> if (date == "") hint else date }
-        return when (request) {
-            is ParsedRequest.Delete -> request.copy(query = request.query.copy(dateText = fix(request.query.dateText)))
-            is ParsedRequest.Edit -> request.copy(query = request.query.copy(dateText = fix(request.query.dateText)))
-            is ParsedRequest.Ready -> when (val proposal = request.proposal) {
-                is AssistantProposal.CreateMovements ->
-                    ParsedRequest.Ready(proposal.copy(drafts = proposal.drafts.map { it.copy(dateText = fix(it.dateText).orEmpty()) }))
-                else -> request
-            }
-            else -> request
-        }
-    }
-
-    /**
-     * Convierte un borrado de uno en un borrado de todos cuando el usuario habló en plural.
-     *
-     * Entradas: petición tipada y texto del usuario. Salida: la misma petición o su versión «todos».
-     * El modelo pequeño a veces olvida `todos=true` en «elimina los gastos de hoy»; el texto del
-     * usuario lo decide de forma determinista y la tarjeta permite desmarcar cualquiera.
-     */
-    private fun widenDelete(request: ParsedRequest, userText: String): ParsedRequest =
-        if (request is ParsedRequest.Delete && !request.all && PLURAL_REQUEST.containsMatchIn(normalize(userText))) {
-            request.copy(all = true)
-        } else {
-            request
-        }
-
-    /**
-     * Completa un «borra todos…» con la fecha y el tipo que dijo el usuario y el modelo no pasó.
-     *
-     * Entradas: petición tipada y texto del usuario. Salida: la misma petición con los criterios que
-     * faltaban. Lo que dio el modelo no se cambia y cada criterio añadido solo reduce lo que se
-     * borra: «borra todos los gastos de hoy» no propone ni otros días ni ingresos.
-     */
-    private fun completeDelete(request: ParsedRequest, userText: String): ParsedRequest {
-        if (request !is ParsedRequest.Delete || !request.all) return request
-        val text = normalize(userText)
-        val expenses = EXPENSE_WORDS.containsMatchIn(text)
-        val incomes = INCOME_WORDS.containsMatchIn(text)
-        val saidType = when {
-            expenses == incomes -> null
-            expenses -> TransactionType.EXPENSE
-            else -> TransactionType.INCOME
-        }
-        return request.copy(query = request.query.copy(
-            dateText = request.query.dateText ?: UserDateHint.find(userText, today()),
-            type = request.query.type ?: saidType,
-        ))
     }
 
     /**
@@ -519,7 +474,7 @@ class AssistantViewModel(
     private fun hasCriteria(query: MovementQuery): Boolean {
         val date = query.dateText?.let(TransactionDateCodec::parse)
         if (query.dateText != null && date == null) return false
-        return query.text?.let { MovementMatcher.searchWords(it).isNotEmpty() } == true || date != null || query.amountText != null
+        return query.text?.let { MovementMatcher.searchWords(it).isNotEmpty() } == true || date != null || query.amountText != null || query.period != null
     }
 
     /**
@@ -618,6 +573,7 @@ class AssistantViewModel(
                 else -> proposal.copy(selectedIds = setOf(id))
             }
             is AssistantProposal.DeleteMonthly -> if (proposal.candidates.any { it.id == id }) proposal.copy(selectedId = id) else proposal
+            is AssistantProposal.RemoveLimit -> if (proposal.candidates.any { it.id == id }) proposal.copy(selectedId = id) else proposal
             is AssistantProposal.DeleteCategory -> if (proposal.candidates.any { it.id == id }) proposal.copy(selectedId = id) else proposal
             else -> proposal
         }
@@ -631,6 +587,22 @@ class AssistantViewModel(
     fun updateCategory(name: String, emoji: String) {
         updateProposal { proposal -> if (proposal is AssistantProposal.CreateCategory) proposal.copy(name = name, emoji = emoji) else proposal }
         _uiState.update { state -> state.copy(draftErrors = state.proposal?.let { categoryErrors(it, state.categories) }.orEmpty()) }
+    }
+
+    /**
+     * Cambia la categoría o el importe del límite propuesto.
+     *
+     * Efectos: actualiza la tarjeta, con el límite que ya tenía la categoría elegida.
+     */
+    fun updateLimit(categoryId: String?, amountText: String) {
+        val categories = _uiState.value.categories
+        updateProposal { proposal ->
+            if (proposal !is AssistantProposal.SetLimit) proposal else proposal.copy(
+                categoryId = categoryId, amountText = amountText, previous = categories.firstOrNull { it.id == categoryId }?.monthlyLimit,
+                amountNeedsReview = proposal.amountNeedsReview && amountText == proposal.amountText,
+            )
+        }
+        recentLimitCategory = categoryId
     }
 
     /** Elige si al borrar un mensual se borran también los movimientos que ya creó. */
@@ -676,6 +648,8 @@ class AssistantViewModel(
                     is AssistantProposal.DeleteMonthly -> confirmDeleteMonthly(proposal)
                     is AssistantProposal.CreateCategory -> confirmCreateCategory(proposal)
                     is AssistantProposal.DeleteCategory -> confirmDeleteCategory(proposal)
+                    is AssistantProposal.SetLimit -> confirmSetLimit(proposal)
+                    is AssistantProposal.RemoveLimit -> confirmRemoveLimit(proposal)
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -835,6 +809,35 @@ class AssistantViewModel(
         finish(AssistantNote.CATEGORY_DELETED, 1, null)
     }
 
+    /**
+     * Guarda el límite mensual de la categoría elegida.
+     *
+     * Pasos: 1) importe con las reglas de Luma y categoría obligatoria; 2) con errores, los muestra y no
+     * escribe; 3) cambia solo el límite de la categoría actual y permite volver al que tenía.
+     */
+    private suspend fun confirmSetLimit(proposal: AssistantProposal.SetLimit) {
+        // 1. La categoría se relee del catálogo: pudo cambiar o borrarse con la tarjeta abierta.
+        val category = _uiState.value.categories.firstOrNull { it.id == proposal.categoryId }
+        val limit = (MoneyInputParser.parse(proposal.amountText, ASSISTANT_CURRENCY) as? AmountParseResult.Valid)?.money
+        // 2. Sin una de las dos cosas no hay límite que guardar.
+        if (category == null || limit == null) {
+            val errors = setOfNotNull(DraftError.CATEGORY_MISSING.takeIf { category == null }, DraftError.AMOUNT.takeIf { limit == null })
+            _uiState.update { it.copy(draftErrors = mapOf(0 to errors)) }
+            return
+        }
+        // 3. Los movimientos no cambian.
+        categoryRepository.update(category.copy(monthlyLimit = limit))
+        finish(AssistantNote.LIMIT_SAVED, 1, UndoAction.RestoreLimit(category.id, category.monthlyLimit))
+        recentLimitCategory = category.id
+    }
+
+    /** Quita el límite de la categoría elegida, sin tocar sus movimientos, y permite deshacerlo. */
+    private suspend fun confirmRemoveLimit(proposal: AssistantProposal.RemoveLimit) {
+        val category = _uiState.value.categories.firstOrNull { it.id == proposal.selectedId } ?: return
+        categoryRepository.update(category.copy(monthlyLimit = null))
+        finish(AssistantNote.LIMIT_REMOVED, 1, UndoAction.RestoreLimit(category.id, category.monthlyLimit))
+    }
+
     /** Cierra la tarjeta y deja el resultado en el chat. */
     private fun finish(note: AssistantNote, count: Int, undo: UndoAction?) {
         val entry = ChatEntry(newId(), ChatRole.ASSISTANT, note = note, count = count, canUndo = undo != null)
@@ -859,6 +862,9 @@ class AssistantViewModel(
                     is UndoAction.Restore -> transactions.update(action.original)
                     is UndoAction.Reinsert -> transactions.addAll(action.originals)
                     is UndoAction.RemoveCategory -> categoryRepository.delete(action.id)
+                    // Solo vuelve el límite: un nombre cambiado después se conserva.
+                    is UndoAction.RestoreLimit -> _uiState.value.categories.firstOrNull { it.id == action.categoryId }
+                        ?.let { categoryRepository.update(it.copy(monthlyLimit = action.limit)) }
                 }
                 addAssistant(ChatEntry(newId(), ChatRole.ASSISTANT, note = AssistantNote.UNDONE))
             } catch (error: CancellationException) {
@@ -898,6 +904,9 @@ class AssistantViewModel(
     }
 
     private fun addAssistant(entry: ChatEntry) = _uiState.update { it.copy(entries = it.entries + entry) }
+
+    /** Añade al chat una frase fija del asistente. */
+    private fun addNote(note: AssistantNote) = addAssistant(ChatEntry(newId(), ChatRole.ASSISTANT, note = note))
     private fun newId(): Long = nextEntryId++
     private fun today(): LocalDate = LocalDate.now(clock)
 

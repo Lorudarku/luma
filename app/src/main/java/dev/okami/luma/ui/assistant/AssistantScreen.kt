@@ -82,7 +82,7 @@ import kotlinx.coroutines.launch
 private val EXAMPLES = listOf(
     R.string.assistant_example_1, R.string.assistant_example_2, R.string.assistant_example_3,
     R.string.assistant_example_4, R.string.assistant_example_5, R.string.assistant_example_6,
-    R.string.assistant_example_question,
+    R.string.assistant_example_limit, R.string.assistant_example_question,
 )
 
 /**
@@ -159,7 +159,7 @@ private fun ChatList(state: AssistantUiState, viewModel: AssistantViewModel, mod
                     ProposalActions(
                         onDraftChange = viewModel::updateDraft, onRemoveDraft = viewModel::removeDraft,
                         onMonthlyDay = viewModel::updateMonthlyDay, onSelectCandidate = viewModel::selectCandidate,
-                        onChanges = viewModel::updateChanges, onDeleteMovements = viewModel::updateDeleteMovements, onCategoryChange = viewModel::updateCategory,
+                        onChanges = viewModel::updateChanges, onDeleteMovements = viewModel::updateDeleteMovements, onLimitChange = viewModel::updateLimit, onCategoryChange = viewModel::updateCategory,
                         onConfirm = viewModel::confirm, onDiscard = viewModel::discard,
                     ),
                 )
@@ -262,6 +262,10 @@ private fun noteText(entry: ChatEntry): String = when (entry.note) {
     AssistantNote.FAILED -> stringResource(R.string.assistant_note_failed)
     AssistantNote.UNDONE -> stringResource(R.string.assistant_note_undone)
     AssistantNote.CATEGORY_NOT_FOUND -> stringResource(R.string.assistant_note_category_not_found)
+    AssistantNote.MISSING_AMOUNT -> stringResource(R.string.assistant_note_missing_amount)
+    AssistantNote.LIMIT_SAVED -> stringResource(R.string.assistant_note_limit_saved)
+    AssistantNote.LIMIT_REMOVED -> stringResource(R.string.assistant_note_limit_removed)
+    AssistantNote.LIMIT_NOT_FOUND -> stringResource(R.string.assistant_note_limit_not_found)
     AssistantNote.CATEGORY_SAVED -> stringResource(R.string.assistant_note_category_saved)
     AssistantNote.CATEGORY_DELETED -> stringResource(R.string.assistant_note_category_deleted)
 }

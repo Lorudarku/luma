@@ -12,8 +12,9 @@ Aplicación Android de finanzas personales: ingresos, gastos, categorías, mensu
 - Listados paginados, saldo histórico, filtros guardados y resúmenes completos de la selección.
 - Gráficas con tablas alternativas y detalle de los movimientos.
 - Autenticación del sistema, bloqueo al salir y copias cifradas manuales con contraseña independiente.
+- Asistente local opcional, por texto o voz: apunta, corrige y borra movimientos, pone límites por categoría y responde preguntas, siempre con confirmación antes de guardar.
 
-No hay conversión entre monedas, sincronización, IA ni reconocimiento de voz implementados.
+No hay conversión entre monedas ni sincronización.
 
 ## Compilar
 

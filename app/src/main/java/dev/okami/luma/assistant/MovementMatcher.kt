@@ -88,6 +88,8 @@ object MovementMatcher {
      * Entradas: criterios y hoy. Salida: primer y último día inclusivos.
      */
     fun searchWindow(query: MovementQuery, today: LocalDate): ClosedRange<LocalDate> {
+        // «Los gastos de noviembre»: exactamente ese periodo, sin margen.
+        query.period?.let { return (it.start ?: TransactionDateCodec.MIN_DATE)..it.end }
         val date = query.dateText?.let(TransactionDateCodec::parse)
         return if (date != null) date.minusDays(DATE_SEARCH_MARGIN_DAYS)..date.plusDays(DATE_SEARCH_MARGIN_DAYS)
         else today.minusDays(DEFAULT_SEARCH_DAYS)..today

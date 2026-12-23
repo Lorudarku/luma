@@ -369,6 +369,23 @@
     <string name="assistant_note_category_not_found">No encuentro esa categoría. Dime su nombre tal como aparece.</string>
     <string name="assistant_note_category_saved">Categoría creada.</string>
     <string name="assistant_note_category_deleted">Categoría eliminada. Sus movimientos siguen ahí, sin categoría.</string>
+    <string name="assistant_note_missing_amount">¿De cuánto es? Dime el importe y lo preparo.</string>
+    <string name="assistant_note_limit_saved">Límite guardado.</string>
+    <string name="assistant_note_limit_removed">Límite quitado. Tus movimientos no cambian.</string>
+    <string name="assistant_note_limit_not_found">Ahí no tienes ningún límite que quitar.</string>
+    <string name="assistant_limit_title">Límite mensual</string>
+    <string name="assistant_limit_title_for">Límite mensual en %1$s</string>
+    <string name="assistant_limit_explanation">Lo máximo que quieres gastar cada mes en esta categoría. No apunta ningún gasto.</string>
+    <string name="assistant_limit_previous">Ahora el límite es de %1$s.</string>
+    <string name="assistant_limit_choose_category">Elige la categoría del límite.</string>
+    <string name="assistant_limit_save">Guardar límite</string>
+    <string name="assistant_limit_remove_title">Quitar un límite</string>
+    <string name="assistant_limit_remove_message">Solo se quita el límite: la categoría y sus movimientos siguen igual.</string>
+    <string name="assistant_limit_remove_confirm">Quitar límite</string>
+    <string name="assistant_answer_no_limits">No tienes ningún límite.</string>
+    <string name="assistant_answer_no_limit_in">No tienes límite en %1$s.</string>
+    <string name="assistant_answer_month_spent">Este mes has gastado %1$s.</string>
+    <string name="assistant_example_limit">Ponme un límite de 100 € al mes en ocio</string>
     <string name="assistant_example_6">Crea una categoría para el pan</string>
 
     <!-- Ajustes del asistente y licencias -->

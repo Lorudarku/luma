@@ -33,6 +33,7 @@ import org.junit.runner.RunWith
  * - `modelName`: nombre para el informe; por defecto, el del archivo.
  * - `backend`: `auto`, `gpu` o `cpu`.
  * - `cases`: identificadores o prefijos separados por comas (p. ej. `gasto,borrar-varios-01`).
+ * - `set`: `tuning` (la batería, por defecto), `holdout` (frases reservadas) o `all`.
  * - `thinking`: `true` o `false` para pedir o quitar el razonamiento previo; sin él, lo que diga el modelo.
  * - `maxTokens`: tamaño del contexto del motor; sin él, el del archivo del modelo.
  * - `constrained`: `true` activa la decodificación restringida del runtime.
@@ -145,13 +146,14 @@ class AssistantEvalRunner {
                 val run = EvalRun(
                     case = case,
                     score = score(case, result.getOrNull(), EVAL_CATEGORIES, EVAL_TODAY),
+                    understood = scoreUnderstood(case, result.getOrNull(), EVAL_CATEGORIES, EVAL_TODAY),
                     totalMs = totalMs,
                     stats = engine.lastReplyStats().takeIf { result.isSuccess },
                     rawReply = result.getOrNull()?.let(::rawReplyText).orEmpty(),
                     error = result.exceptionOrNull()?.let { it.javaClass.simpleName + ": " + it.message?.take(200) },
                 )
                 runs += run
-                reportStatus("${index + 1}/${cases.size} ${case.id}: ${outcomeLabel(run.score.outcome)} (${run.totalMs} ms)")
+                reportStatus("${index + 1}/${cases.size} ${case.id}: Luma ${outcomeLabel(run.understood.outcome)}, modelo ${outcomeLabel(run.score.outcome)} (${run.totalMs} ms)")
                 // Si la ejecución se corta, lo hecho hasta ahora no se pierde.
                 File(outDir, "results.json").writeText(resultsJson(info, summarize(runs), runs).toString(2))
             }
@@ -160,7 +162,7 @@ class AssistantEvalRunner {
             File(outDir, "report.md").writeText(markdownReport(info, summary, runs))
             File(outDir, "results.json").writeText(resultsJson(info, summary, runs).toString(2))
             File(outDir, "results.csv").writeText(resultsCsv(info, runs))
-            reportStatus("Exactos ${summary.exact}/${summary.total}, parciales ${summary.partial}, fallos ${summary.fail}. Informe: ${outDir.path}")
+            reportStatus("Exactos: Luma ${summary.understood.exact}/${summary.total}, modelo ${summary.exact}/${summary.total}. Informe: ${outDir.path}")
         } finally {
             engine.close()
         }
@@ -169,12 +171,17 @@ class AssistantEvalRunner {
     /**
      * Filtra la batería por identificadores o prefijos.
      *
-     * Entrada: argumentos. Salida: casos en el orden de la batería; todos si no hay filtro.
+     * Entrada: argumentos. Salida: casos del conjunto pedido, en su orden; todos si no hay filtro.
      */
     private fun selectCases(args: Bundle): List<EvalCase> {
+        val pool = when (args.getString(ARG_SET)) {
+            "holdout" -> ASSISTANT_HOLDOUT_CASES
+            "all" -> ASSISTANT_EVAL_CASES + ASSISTANT_HOLDOUT_CASES
+            else -> ASSISTANT_EVAL_CASES
+        }
         val filters = args.getString(ARG_CASES)?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
-        if (filters.isEmpty()) return ASSISTANT_EVAL_CASES
-        return ASSISTANT_EVAL_CASES.filter { case -> filters.any { case.id.startsWith(it) } }
+        if (filters.isEmpty()) return pool
+        return pool.filter { case -> filters.any { case.id.startsWith(it) } }
             .also { check(it.isNotEmpty()) { "Ningún caso coincide con $filters" } }
     }
 
@@ -189,6 +196,7 @@ class AssistantEvalRunner {
         const val ARG_MODEL_NAME = "modelName"
         const val ARG_BACKEND = "backend"
         const val ARG_CASES = "cases"
+        const val ARG_SET = "set"
         const val ARG_THINKING = "thinking"
         const val ARG_FRESH_ENGINE = "freshEngine"
         const val ARG_STATS = "stats"
@@ -214,7 +222,15 @@ private fun safeName(name: String) = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
 /** Respuesta del modelo como texto JSON compacto, para el informe. */
 private fun rawReplyText(reply: ModelReply): String = when (reply) {
     is ModelReply.Text -> JSONObject().put("texto", reply.text).toString()
-    is ModelReply.ToolCalls -> JSONArray(reply.calls.map { JSONObject().put("name", it.name).put("arguments", JSONObject(it.arguments)) }).toString()
+    is ModelReply.ToolCalls -> JSONArray(reply.calls.map { JSONObject().put("name", it.name).put("arguments", JSONObject(it.arguments.mapValues { (_, value) -> plain(value) })) }).toString()
+}
+
+/** Pasa los números del runtime a tipos de Kotlin: `JSONObject` escribe `null` si no conoce la clase. */
+private fun plain(value: Any?): Any? = when (value) {
+    is Number -> value.toString().let { it.toLongOrNull() ?: it.toDouble() }
+    is Map<*, *> -> JSONObject(value.entries.associate { it.key.toString() to plain(it.value) })
+    is List<*> -> JSONArray(value.map(::plain))
+    else -> value
 }
 
 /**
@@ -237,12 +253,13 @@ private fun resultsJson(info: EvalRunInfo, summary: EvalSummary, runs: List<Eval
         .put("summary", JSONObject()
             .put("total", summary.total).put("exact", summary.exact).put("partial", summary.partial).put("fail", summary.fail)
             .put("fieldAccuracy", summary.fieldAccuracy)
+            .put("understood", summary.understood.let { JSONObject().put("exact", it.exact).put("partial", it.partial).put("fail", it.fail) })
             .put("latencyMs", latency(summary.latency) ?: JSONObject.NULL)
             .put("timeToFirstTokenMs", latency(summary.timeToFirstToken) ?: JSONObject.NULL)
             .put("decodeTokensPerSecond", summary.decodeTokensPerSecond ?: JSONObject.NULL)
             .put("byFeature", JSONArray(summary.byFeature.map {
                 JSONObject().put("feature", it.feature.name).put("label", it.feature.label)
-                    .put("exact", it.exact).put("partial", it.partial).put("fail", it.fail)
+                    .put("exact", it.exact).put("partial", it.partial).put("fail", it.fail).put("understoodExact", it.understoodExact)
             })))
         .put("cases", JSONArray(runs.map { run ->
             JSONObject()
@@ -250,6 +267,9 @@ private fun resultsJson(info: EvalRunInfo, summary: EvalSummary, runs: List<Eval
                 .put("feature", run.case.feature.name)
                 .put("prompt", run.case.prompt)
                 .put("outcome", run.score.outcome.name)
+                .put("understoodOutcome", run.understood.outcome.name)
+                .put("understoodAction", run.understood.actual.action)
+                .put("understoodFields", JSONObject(run.understood.actual.fields))
                 .put("matchedFields", run.score.matchedFields)
                 .put("totalFields", run.score.totalFields)
                 .put("expectedAction", run.score.expected.action)
@@ -279,10 +299,10 @@ private fun resultsJson(info: EvalRunInfo, summary: EvalSummary, runs: List<Eval
 private fun resultsCsv(info: EvalRunInfo, runs: List<EvalRun>): String = buildString {
     /** Entrecomilla un valor CSV. */
     fun q(value: Any?) = "\"" + (value?.toString() ?: "").replace("\"", "\"\"") + "\""
-    append("model,backend,case,feature,outcome,matched_fields,total_fields,total_ms,ttft_ms,prefill_tokens,decode_tokens,decode_tps\n")
+    append("model,backend,case,feature,outcome,understood_outcome,matched_fields,total_fields,total_ms,ttft_ms,prefill_tokens,decode_tokens,decode_tps\n")
     runs.forEach { run ->
         append(listOf(
-            q(info.modelName), q(info.backend), q(run.case.id), q(run.case.feature.name), q(run.score.outcome.name),
+            q(info.modelName), q(info.backend), q(run.case.id), q(run.case.feature.name), q(run.score.outcome.name), q(run.understood.outcome.name),
             run.score.matchedFields, run.score.totalFields, run.totalMs,
             run.stats?.timeToFirstTokenMs ?: "", run.stats?.prefillTokens ?: "", run.stats?.decodeTokens ?: "",
             run.stats?.decodeTokensPerSecond?.let { String.format(java.util.Locale.ROOT, "%.1f", it) } ?: "",

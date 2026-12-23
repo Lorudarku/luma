@@ -164,9 +164,16 @@ class ToolCallParserTest {
         assertTrue(runCatching { adjustmentMovement(Long.MIN_VALUE, 1) }.exceptionOrNull() is ArithmeticException)
     }
 
+    /** Un límite necesita importe, salvo que se pida quitarlo. */
+    @Test fun `limits are parsed`() {
+        assertEquals(ParsedRequest.SetLimit(null, "250"), parse("limite_categoria", mapOf("categoria" to "Inventada", "importe" to 250)))
+        assertTrue(parse("limite_categoria", mapOf("categoria" to "Ocio", "quitar" to true)) is ParsedRequest.RemoveLimit)
+        assertEquals(ParsedRequest.Unusable, parse("limite_categoria", mapOf("categoria" to "Ocio")))
+    }
+
     @Test fun `tool schemas are valid json`() {
         val schemas = assistantToolSchemas(today, listOf("Casa \"nueva\"", "Ocio\\Viajes"))
-        assertEquals(9, schemas.size)
+        assertEquals(10, schemas.size)
         schemas.forEach { assertTrue(JsonParser.parseString(it).isJsonObject) }
         assertTrue(assistantToolSchemas(today, emptyList()).all { JsonParser.parseString(it).isJsonObject })
     }

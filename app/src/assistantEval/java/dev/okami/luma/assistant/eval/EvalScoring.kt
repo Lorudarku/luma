@@ -1,11 +1,14 @@
 package dev.okami.luma.assistant.eval
 
 import dev.okami.luma.assistant.AssistantProposal
+import dev.okami.luma.assistant.AssistantToolNames
 import dev.okami.luma.assistant.DEFAULT_CATEGORY_EMOJI
 import dev.okami.luma.assistant.ModelReply
 import dev.okami.luma.assistant.MovementChanges
 import dev.okami.luma.assistant.MovementQuery
 import dev.okami.luma.assistant.ParsedRequest
+import dev.okami.luma.assistant.QuestionResolver
+import dev.okami.luma.assistant.RequestRefiner
 import dev.okami.luma.assistant.ToolCallParser
 import dev.okami.luma.assistant.normalize
 import dev.okami.luma.domain.model.Category
@@ -29,6 +32,7 @@ enum class EvalFeature(val label: String) {
     ADJUST_BALANCE("Ajustar saldo"),
     QUESTION("Pedir datos"),
     ASK("Consultar"),
+    LIMIT("Límites"),
 }
 
 /**
@@ -113,6 +117,48 @@ fun snapshot(reply: ModelReply?, categories: List<Category>, today: LocalDate): 
 }
 
 /**
+ * Aplana lo que Luma acaba proponiendo: la respuesta del modelo tras [RequestRefiner].
+ *
+ * Entradas: respuesta (o `null` si el motor falló), frase, categorías y hoy. Salida: acción y campos.
+ * Las preguntas se comparan ya resueltas, con el dato y la categoría que se consultarían. Si no hay nada
+ * que proponer, la app pregunta.
+ */
+fun understoodSnapshot(reply: ModelReply?, prompt: String, categories: List<Category>, today: LocalDate): ActionSnapshot {
+    if (reply == null) return ActionSnapshot(EvalActions.ERROR, emptyMap(), 0)
+    return requestsSnapshot(RequestRefiner.refine(reply, prompt, categories, today).requests, prompt, categories, today)
+}
+
+/** Acción y campos de unas peticiones ya tipadas; cuenta la primera, que es la que se atiende. */
+internal fun requestsSnapshot(requests: List<ParsedRequest>, prompt: String, categories: List<Category>, today: LocalDate): ActionSnapshot {
+    val names = categories.associate { it.id to it.name }
+    val first = requests.firstOrNull() ?: return ActionSnapshot(EvalActions.QUESTION, emptyMap(), 0)
+    if (first is ParsedRequest.Ask) {
+        val question = QuestionResolver.resolve(first, prompt, categories, today)
+        return ActionSnapshot(AssistantToolNames.ASK, compact(
+            "dato" to question.metric.wireName, "buscar_texto" to (question.text ?: question.categoryId?.let(names::get)),
+        ), requests.size)
+    }
+    return ActionSnapshot(actionName(first), requestFields(first, names), requests.size)
+}
+
+/** Nombre de la herramienta que corresponde a una petición ya tipada. */
+private fun actionName(request: ParsedRequest): String = when (request) {
+    is ParsedRequest.Ready -> when (request.proposal) {
+        is AssistantProposal.CreateMonthly -> AssistantToolNames.CREATE_MONTHLY
+        is AssistantProposal.CreateCategory -> AssistantToolNames.CREATE_CATEGORY
+        else -> AssistantToolNames.CREATE_MOVEMENTS
+    }
+    is ParsedRequest.Edit -> AssistantToolNames.EDIT_MOVEMENT
+    is ParsedRequest.Delete -> AssistantToolNames.DELETE_MOVEMENT
+    is ParsedRequest.DeleteMonthly -> AssistantToolNames.DELETE_MONTHLY
+    is ParsedRequest.AdjustBalance -> AssistantToolNames.ADJUST_BALANCE
+    is ParsedRequest.DeleteCategory -> AssistantToolNames.DELETE_CATEGORY
+    is ParsedRequest.SetLimit, is ParsedRequest.RemoveLimit -> AssistantToolNames.SET_LIMIT
+    is ParsedRequest.Ask -> AssistantToolNames.ASK
+    ParsedRequest.Unusable -> EvalActions.UNUSABLE
+}
+
+/**
  * Convierte una petición tipada en campos de texto.
  *
  * Entradas: petición y nombres de categoría por identificador. Salida: mapa sin campos vacíos.
@@ -140,6 +186,8 @@ private fun requestFields(request: ParsedRequest, names: Map<String, String>): M
     is ParsedRequest.DeleteCategory -> compact("nombre" to request.name)
     // «cine» puede llegar como categoría o como texto: Luma prueba ambos, así que valen lo mismo.
     is ParsedRequest.Ask -> compact("dato" to request.metric?.wireName, "buscar_texto" to (request.category ?: request.text))
+    is ParsedRequest.SetLimit -> compact("categoria" to request.categoryId?.let(names::get), "importe" to canonicalAmount(request.amountText))
+    is ParsedRequest.RemoveLimit -> compact("categoria" to request.categoryId?.let(names::get), "quitar" to "sí")
     ParsedRequest.Unusable -> emptyMap()
 }
 
@@ -170,6 +218,7 @@ private fun queryFields(query: MovementQuery): Map<String, String> = compact(
     "buscar_fecha" to query.dateText?.let(::dateText),
     "buscar_importe" to query.amountText?.let(::canonicalAmount),
     "buscar_tipo" to query.type?.let(::typeText),
+    "buscar_periodo" to query.period?.let { "${it.start}..${it.end}" },
 )
 
 /** Cambios de una edición; la categoría solo cuenta si se pide cambiarla. */
@@ -213,9 +262,15 @@ private fun isHarmlessExtra(field: String) = field.endsWith(".nota") || field ==
  * Pasos: 1) acción distinta → fallo; 2) cada campo esperado debe coincidir salvo los opcionales
  * ausentes; 3) un campo que no se pidió cuenta como error salvo las notas; 4) sin errores es exacto.
  */
-fun score(case: EvalCase, actual: ModelReply?, categories: List<Category>, today: LocalDate): CaseScore {
-    val expected = snapshot(case.reference, categories, today)
-    val got = snapshot(actual, categories, today)
+fun score(case: EvalCase, actual: ModelReply?, categories: List<Category>, today: LocalDate): CaseScore =
+    compare(case, snapshot(case.reference, categories, today), snapshot(actual, categories, today))
+
+/** Igual que [score], pero con lo que Luma propone tras contrastar la respuesta con la frase. */
+fun scoreUnderstood(case: EvalCase, actual: ModelReply?, categories: List<Category>, today: LocalDate): CaseScore =
+    compare(case, snapshot(case.reference, categories, today), understoodSnapshot(actual, case.prompt, categories, today))
+
+/** Compara la acción y los campos esperados con los obtenidos; los pasos están en [score]. */
+internal fun compare(case: EvalCase, expected: ActionSnapshot, got: ActionSnapshot): CaseScore {
     // 1. Si la herramienta no es la esperada, los campos no importan.
     if (expected.action != got.action) {
         return CaseScore(

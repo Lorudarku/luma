@@ -9,6 +9,7 @@ import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.ExperimentalApi
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.ExperimentalFlags
+import com.google.ai.edge.litertlm.LiteRtLmJniException
 import com.google.ai.edge.litertlm.LogSeverity
 import com.google.ai.edge.litertlm.OpenApiTool
 import com.google.ai.edge.litertlm.SamplerConfig
@@ -29,9 +30,11 @@ private val LOW_TEMPERATURE_SAMPLER = SamplerConfig(topK = 1, topP = 1.0, temper
 
 /**
  * Por encima de este tamaño de tema se empieza uno nuevo antes de enviar: deja sitio para el
- * mensaje y una respuesta normal sin pasar de [GPU_SAFE_CONTEXT_TOKENS].
+ * mensaje y una respuesta normal (unos 170 tokens la más larga de la batería) sin pasar de
+ * [GPU_SAFE_CONTEXT_TOKENS]. Las instrucciones ocupan unos 1.650: con menos sitio, la respuesta a una
+ * pregunta del modelo empezaría siempre un tema nuevo.
  */
-private const val CONTEXT_RESET_TOKENS = GPU_SAFE_CONTEXT_TOKENS - 384
+private const val CONTEXT_RESET_TOKENS = GPU_SAFE_CONTEXT_TOKENS - 288
 
 /** Límite de tokens de respuesta: veinte movimientos caben de sobra. */
 private const val MAX_OUTPUT_TOKENS = 1024
@@ -126,7 +129,7 @@ class LiteRtAssistantEngine(
      *
      * Pasos: 0) si el tema en curso se acerca a [GPU_SAFE_CONTEXT_TOKENS], empieza uno nuevo;
      * 1) abre una conversación nueva si no hay tema en curso; 2) envía el mensaje, cancelando
-     * el cálculo si la corrutina se cancela; 3) guarda las medidas si se piden; 4) convierte
+     * el cálculo si la corrutina se cancela; una llamada ilegible cuenta como respuesta sin llamadas; 3) guarda las medidas si se piden; 4) convierte
      * llamadas o texto en [ModelReply].
      */
     override suspend fun send(text: String, context: AssistantContext): ModelReply {
@@ -150,7 +153,15 @@ class LiteRtAssistantEngine(
             ).also { conversation = it }
             // 2. sendMessage bloquea este hilo; cancelProcess lo libera si el usuario cancela.
             val thinkingConfig = thinking?.let { ThinkingConfig(enableThinking = it) }
-            val message = cancellableNative(active) { active.sendMessage(Contents.of(text), thinkingConfig = thinkingConfig) }
+            val message = try {
+                cancellableNative(active) { active.sendMessage(Contents.of(text), thinkingConfig = thinkingConfig) }
+            } catch (error: LiteRtLmJniException) {
+                if (!isUnreadableToolCall(error)) throw error
+                // El modelo quiso usar una herramienta pero la escribió rota: Luma aún puede leer el mensaje.
+                lastStats = null
+                startNewTopic()
+                return@withContext ModelReply.ToolCalls(emptyList())
+            }
             // 3. Las medidas no deben romper una respuesta válida si el runtime no las ofrece.
             lastStats = if (collectStats) runCatching { active.readStats() }.getOrNull() else null
             // 4. Las llamadas mandan; algunos modelos las escriben como texto XML que el runtime no lee.
@@ -190,6 +201,9 @@ class LiteRtAssistantEngine(
             }
         }
     }
+
+    /** Distingue una llamada mal escrita por el modelo de un fallo del motor; el texto del error no se registra. */
+    private fun isUnreadableToolCall(error: LiteRtLmJniException) = error.message?.contains(UNREADABLE_CALL) == true
 
     /** Medidas de la última respuesta de esta conversación, según el runtime. */
     override fun lastReplyStats(): ReplyStats? = lastStats
@@ -288,6 +302,9 @@ class LiteRtAssistantEngine(
     private companion object {
         /** Respuesta acordada cuando el audio no contiene voz. */
         const val NOTHING_HEARD = "-"
+
+        /** Con esto empieza el error del runtime cuando no entiende la llamada que escribió el modelo. */
+        const val UNREADABLE_CALL = "Failed to parse tool calls"
         const val TRANSCRIBE_INSTRUCTIONS =
             "Transcribes notas de voz en español de forma literal. No añades nada, no traduces y no respondes a lo que dicen. " +
                 "Escribe las cantidades con cifras. Si no se oye a nadie hablar, respondes solo $NOTHING_HEARD"

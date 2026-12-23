@@ -26,12 +26,12 @@ val EVAL_CATEGORIES: List<Category> = listOf(
     Category("default-other", "Otros", "📦", true),
 )
 
-private const val TODAY = "2026-12-14"
-private const val YESTERDAY = "2026-12-13"
+internal const val TODAY = "2026-12-14"
+internal const val YESTERDAY = "2026-12-13"
 private const val SATURDAY = "2026-12-12"
 
 /** Movimiento de referencia dentro de `crear_movimientos`. */
-private fun mov(tipo: String, importe: String, categoria: String, nota: String? = null, fecha: String? = null) =
+internal fun mov(tipo: String, importe: String, categoria: String, nota: String? = null, fecha: String? = null) =
     buildMap<String, Any?> {
         put("tipo", tipo)
         put("importe", importe)
@@ -41,19 +41,25 @@ private fun mov(tipo: String, importe: String, categoria: String, nota: String? 
     }
 
 /** Referencia de una única llamada. */
-private fun call(name: String, vararg arguments: Pair<String, Any?>) =
+internal fun call(name: String, vararg arguments: Pair<String, Any?>) =
     ModelReply.ToolCalls(listOf(ToolCallRequest(name, mapOf(*arguments))))
 
 /** Referencia de `crear_movimientos` con fecha común. */
-private fun movements(fecha: String, vararg items: Map<String, Any?>) =
+internal fun movements(fecha: String, vararg items: Map<String, Any?>) =
     call(AssistantToolNames.CREATE_MOVEMENTS, "fecha" to fecha, "movimientos" to items.toList())
 
 /** Referencia de una consulta; [text] es la categoría o las palabras que acotan. */
-private fun ask(metric: QuestionMetric, text: String? = null) =
+internal fun ask(metric: QuestionMetric, text: String? = null) =
     call(AssistantToolNames.ASK, "dato" to metric.wireName, "buscar_texto" to text)
 
+/** Referencia de un límite mensual para una categoría. */
+internal fun limit(category: String, amount: String) = call(AssistantToolNames.SET_LIMIT, "categoria" to category, "importe" to amount)
+
+/** Referencia de quitar el límite de una categoría. */
+internal fun noLimit(category: String) = call(AssistantToolNames.SET_LIMIT, "categoria" to category, "quitar" to true)
+
 /** Respuesta correcta cuando falta información: preguntar sin llamar a herramientas. */
-private val ASK = ModelReply.Text("¿Cuánto fue?")
+internal val ASK = ModelReply.Text("¿Cuánto fue?")
 
 private val EAT = setOf("Comer fuera", "Alimentación")
 
@@ -184,4 +190,16 @@ val ASSISTANT_EVAL_CASES: List<EvalCase> = listOf(
     EvalCase("pregunta-01", EvalFeature.QUESTION, "He gastado dinero en el súper", ASK),
     EvalCase("pregunta-02", EvalFeature.QUESTION, "Apunta lo del cine", ASK),
     EvalCase("pregunta-03", EvalFeature.QUESTION, "¿Qué tiempo hará mañana?", ASK),
+    // Límites mensuales por categoría, y dos frases parecidas que no lo son.
+    EvalCase("limite-01", EvalFeature.LIMIT, "Ponme un límite de 250 € al mes en alimentación", limit("Alimentación", "250")),
+    EvalCase("limite-02", EvalFeature.LIMIT, "Sube el límite de ocio a 300", limit("Ocio", "300")),
+    EvalCase("limite-03", EvalFeature.LIMIT, "Quita el límite de ocio", noLimit("Ocio")),
+    EvalCase("limite-04", EvalFeature.LIMIT, "¿Cuánto me queda para comida?", ask(QuestionMetric.LIMIT, "Alimentación"),
+        accepted = mapOf("buscar_texto" to setOf("comida"))),
+    EvalCase("limite-05", EvalFeature.LIMIT, "Límite de transporte: 60 euros", limit("Transporte", "60")),
+    EvalCase("limite-06", EvalFeature.LIMIT, "Quiero gastar como máximo 100 al mes en comer fuera", limit("Comer fuera", "100")),
+    EvalCase("limite-07", EvalFeature.LIMIT, "¿Qué límites tengo?", ask(QuestionMetric.LIMIT)),
+    EvalCase("limite-08", EvalFeature.LIMIT, "Pago 250 al mes de la compra, el día 1",
+        call(AssistantToolNames.CREATE_MONTHLY, "tipo" to "gasto", "importe" to "250", "dia_del_mes" to 1, "categoria" to "Alimentación")),
+    EvalCase("limite-09", EvalFeature.LIMIT, "He gastado 30 en ocio", movements(TODAY, mov("gasto", "30", "Ocio"))),
 )

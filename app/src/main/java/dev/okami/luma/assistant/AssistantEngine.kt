@@ -8,7 +8,7 @@ data class ToolCallRequest(val name: String, val arguments: Map<String, Any?>)
 
 /** Respuesta del modelo: llamadas a herramientas o una frase (normalmente una pregunta). */
 sealed interface ModelReply {
-    /** El modelo propone una o varias acciones. */
+    /** El modelo propone una o varias acciones; vacío si quiso proponer algo pero no se puede leer. */
     data class ToolCalls(val calls: List<ToolCallRequest>) : ModelReply
 
     /** El modelo contesta con texto, p. ej. para pedir un dato que falta. */

@@ -7,6 +7,7 @@
 #   tools/run_assistant_eval.sh --model ~/modelos/LFM2.5-1.2B-Instruct.litertlm --name lfm2.5-1.2b
 #   tools/run_assistant_eval.sh --backend cpu --cases gasto,borrar-varios
 #   tools/run_assistant_eval.sh --skip-build          # no recompila ni reinstala
+#   --set tuning|holdout|all  batería (por defecto), frases reservadas o las dos
 #   --thinking true|false   pide o quita el razonamiento previo del modelo
 #   --fresh-engine          un motor nuevo por caso (modelos LFM en LiteRT-LM < 0.20)
 #   --no-stats              no pide medidas al runtime
@@ -34,6 +35,7 @@ while [[ $# -gt 0 ]]; do
     --name) NAME="$2"; shift 2 ;;
     --backend) BACKEND="$2"; shift 2 ;;
     --cases) CASES="$2"; shift 2 ;;
+    --set) EXTRA+=(-e set "$2"); shift 2 ;;
     --skip-build) BUILD=0; shift ;;
     --thinking) EXTRA+=(-e thinking "$2"); shift 2 ;;
     --fresh-engine) EXTRA+=(-e freshEngine true); shift ;;
@@ -42,7 +44,7 @@ while [[ $# -gt 0 ]]; do
     --constrained) EXTRA+=(-e constrained true); shift ;;
     --sampler) EXTRA+=(-e sampler "$2"); shift 2 ;;
     --only-tools) EXTRA+=(-e onlyTools "$2"); shift 2 ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
     *) echo "Argumento desconocido: $1" >&2; exit 2 ;;
   esac
 done
