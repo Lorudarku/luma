@@ -86,6 +86,19 @@ class RequestRefinerTest {
         ).forEach { assertEquals(it, listOf("80"), drafts(refine(it, replies.first())).map { draft -> draft.amountText }) }
     }
 
+    /** Pedir algo a Luma con «necesito», «podrías» o «tengo que» no es un plan: se hace. */
+    @Test fun `requests to Luma are not plans`() {
+        val create = call("crear_movimientos", "movimientos" to listOf(mapOf("tipo" to "gasto", "importe" to "80", "categoria" to "Ocio")))
+        listOf("Necesito añadir 80 de cine", "Podrías añadir un gasto de 80 en cine", "Necesito que me apuntes 80 de cine", "Quiero que añadas 80 de cine", "Me gustaría meter 80 de cine")
+            .forEach { assertEquals(it, listOf("80"), drafts(refine(it, create)).map { draft -> draft.amountText }) }
+        val monthly = call("crear_pago_mensual", "tipo" to "gasto", "importe" to "80", "dia_del_mes" to 1)
+        listOf("Necesito crear un gasto mensual de 80 el día 1", "Podrías crear un gasto mensual de 80", "Tengo que pagar 80 al mes de gimnasio").forEach { text ->
+            val proposal = (refine(text, monthly).requests.singleOrNull() as? ParsedRequest.Ready)?.proposal
+            assertEquals(text, "80", (proposal as? AssistantProposal.CreateMonthly)?.draft?.amountText)
+        }
+        assertTrue(refine("Tengo que pagar 80 de multa", create).requests.isEmpty())
+    }
+
     /** Las cuentas las hace Luma con decimales exactos, acierte o no el modelo. */
     @Test fun `unit prices and halves are computed exactly`() {
         val wrong = call("crear_movimientos", "movimientos" to listOf(mapOf("tipo" to "gasto", "importe" to "9", "categoria" to "Ocio")))

@@ -87,8 +87,11 @@ object RequestRefiner {
     private val MONTH_DAY = Regex("""\bdias? (\d{1,2})\b|\b(\d{1,2}) de cada mes\b|\bel (\d{1,2})\b(?![.,]\d)(?!\s*(?:€|eur|pavo))""")
     private val ITEM_AFTER = Regex("""^\s*(?:€|euros?|eur|pavos?)?\s*(?:de|del|en|por|para)\b""")
 
-    /** Verbos con los que se pide algo a Luma: «quiero apuntar…», «tengo que cambiar…». */
-    private const val APP_ORDER = "(?:apunt|anot|registr|anad|agreg|met|pon|cre|borr|quit|elimin|cambi|corrig|modific|edit|ajust|fij|establec|limit)"
+    /** Pide algo a Luma con rodeos: «necesito crear…», «podrías añadir…», «quiero que me apuntes…». */
+    private val ASKS_LUMA = Regex(
+        """\b(?:quiero|quisiera|querria|necesito|(?:me )?gustaria|podrias|puedes|debo|(?:tengo|hay) que) (?:que )?(?:me |nos )?(?:lo |la )?""" +
+            """(?:apunt|anot|registr|anad|agreg|met|pon|cre|borr|quit|elimin|cambi|corrig|modific|edit|ajust|fij|establec|limit)\w*""",
+    )
 
     /** Orden de apuntar algo; sin importe hay que preguntarlo. */
     private val RECORD = Regex("""\b(?:apunt|anot|registr)(?:a|ar)(?:me|nos)?(?:l[oa]s?)?\b""")
@@ -109,15 +112,16 @@ object RequestRefiner {
     /**
      * Frases con una cifra cuyo verbo no cuenta un movimiento del usuario. Va por tipos de verbo, no por temas:
      * 1) lo que otros dicen u ofrecen («me han ofrecido…», «me pide 600»); 2) lo que otros ganan, tienen o deben;
-     * 3) precios que suben, bajan o están a una cifra; 4) lo que habría que hacer o se quiere hacer, salvo las
-     * órdenes a Luma («quiero apuntar 20»); 5) lo que solo se ha visto o se necesita.
+     * 3) precios que suben, bajan o están a una cifra; 4) lo que habría que hacer o se quiere hacer;
+     * 5) lo que solo se ha visto o se necesita.
      */
     private val TELLS_NO_MOVEMENT = Regex(
         """\b(?:me|nos|le|les) (?:(?:ha|han) (?:ofrec|pedid|dich|propuest|promet|recomend|coment|contad|ensen|presupuest|calculad)\w*|(?:ofrec|pid|dic|propon|promet|recomiend)\w*|dij\w+)""" +
             """|\bganan?\b|\b(?:mi|mis|su|sus|un|una) \p{L}+ (?:tienen?|deben?|ahorran?)\b|\b(?:me|nos) deben?\b""" +
             """|\b(?:ha|han) (?:subid|bajad|aumentad|encarecid)\w*|\b(?:suben?|bajan?|subio|subieron|bajaron)\b|\besta(?:n|ba|ban)? (?:a|en|por)\b""" +
             """|\b(?:tendr|deber|podr|querr|gustar|har|comprar|pagar|gastar|costar|necesitar|ahorrar)ia(?:n|s|mos)?\b""" +
-            """|\b(?:quiero|queremos|necesito|necesitamos|debo|debemos|pienso|espero|(?:tengo|tenemos|hay) que) (?!$APP_ORDER)\p{L}+[aei]r(?:me|nos|l[oa]s?)?\b""" +
+            """|\b(?:quiero|queremos|necesito|necesitamos|pienso|espero) \p{L}+[aei]r(?:me|nos|l[oa]s?)?\b""" +
+            """|\b(?:debo|debemos|(?:tengo|tenemos|hay) que) (?!pag)\p{L}+[aei]r(?:me|nos|l[oa]s?)?\b""" +
             """|\b(?:he|hemos) visto\b|\bvi un[ao]?s?\b|\b(?:necesito|necesitamos|(?:me|nos) faltan?)\b""",
     )
 
@@ -210,10 +214,11 @@ object RequestRefiner {
      *
      * Apuntar algo falso es peor que no entenderlo: ante una intención, una condición, una pregunta o un
      * gasto ajeno no se propone nada, salvo que pida apuntarlo («apunta 20 que se ha gastado Ana»).
-     * Si además dice que pagó o cobró («me pidió 60 y se los pagué»), sí lo es.
+     * Si además dice que pagó o cobró («me pidió 60 y se los pagué»), sí lo es. «Tengo que pagar 30 al mes» puede
+     * ser un gasto mensual; si es de una vez, lo descarta [comesLater].
      */
     private fun happened(said: UserMessage): Boolean =
-        said.has(RECORD) || !(said.has(NOT_MINE_OR_NOT_YET) || (said.has(TELLS_NO_MOVEMENT) && !said.has(MY_MOVEMENT)) || (CONDITION.containsMatchIn(said.raw.trim()) && !said.has(ASIDE)) || said.has(OPEN_QUESTION))
+        said.has(RECORD) || said.has(ASKS_LUMA) || !(said.has(NOT_MINE_OR_NOT_YET) || (said.has(TELLS_NO_MOVEMENT) && !said.has(MY_MOVEMENT)) || (CONDITION.containsMatchIn(said.raw.trim()) && !said.has(ASIDE)) || said.has(OPEN_QUESTION))
 
     /** Indica si el gasto está por venir; «pagué la cuota del mes que viene» ya ha pasado. */
     private fun comesLater(said: UserMessage): Boolean = said.has(NOT_YET) && !said.has(RECORD) && !said.has(ALREADY_SPENT)
