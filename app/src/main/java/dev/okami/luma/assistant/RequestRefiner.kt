@@ -7,6 +7,7 @@ import dev.okami.luma.domain.model.Category
 import dev.okami.luma.domain.model.TransactionType
 import dev.okami.luma.domain.validation.TransactionDateCodec
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.LocalDate
 
 /**
@@ -33,6 +34,7 @@ data class Interpretation(val requests: List<ParsedRequest>, val missingAmount: 
 object RequestRefiner {
     private const val NUM = """(\d+(?:[.,]\d+)*)"""
     private const val CUR = """\s*(?:€|euros?|eur|pavos?)?"""
+    private val SHARES = mapOf("dos" to 2, "tres" to 3, "cuatro" to 4, "cinco" to 5, "seis" to 6, "siete" to 7, "ocho" to 8, "nueve" to 9, "diez" to 10)
     private const val WAS = "(?:fue|fueron|era|eran|es|son|costo|costaron)"
 
     /** «Cancelé el viaje» cuenta algo que ya pasó: sin acentos se confunde con «cancele», así que no se admite. */
@@ -57,6 +59,8 @@ object RequestRefiner {
         """\b(?:cambia(?:me|lo|la)?|cambiar(?:lo|la)|(?:quiero|puedes) cambiar|corrige\w*|corregir|modifica\w*|rectifica\w*|en realidad|pasa(?:lo|la)?|mueve\w*)\b|\bpon(?:me|lo|la)? (?:lo |la |el )?(?:de |en )\b""" +
             """|\bno $WAS\b|,\s*(?:y )?no (?:\d|un[ao]?\b)|\b$WAS un (?:gasto|ingreso)\b""",
     )
+
+    private val WAS_WORD = Regex("""\b$WAS\b""")
 
     /** «El taxi fue ayer» corrige la fecha, pero «la cena fue ayer, 30 euros» es un gasto nuevo. */
     private val EDIT_DATE = Regex("""\b$WAS (?:el |ayer\b|hoy\b|anteayer\b)""")
@@ -85,6 +89,47 @@ object RequestRefiner {
 
     /** Orden de apuntar algo; sin importe hay que preguntarlo. */
     private val RECORD = Regex("""\b(?:apunt|anot|registr)(?:a|ar)(?:me|nos)?(?:l[oa]s?)?\b""")
+
+    /**
+     * Gastos que no han ocurrido o que no son del usuario: «casi me compro…», «no compré…», «quiero comprar…»,
+     * «… pero no me lo he llevado», «mi hermana se ha gastado…», «mi vecino paga…».
+     */
+    private val NOT_MINE_OR_NOT_YET = Regex(
+        """\bojala\b|\b(?:pensando|planteando\w*) (?:en )?\p{L}+r(?:me|nos|l[oa]s?)?\b|\bno cuentan?\b|\b(?:hubiera|hubiese|habria)(?:mos)?\b|\ba punto de\b|\bcasi (?:me |nos |lo |la )*(?:compr|gast|pag|cog|pid)""" +
+            """|\bno (?:me |nos |lo |la |los |las |he |hemos )*(?:compr|gast|pag)\w*""" +
+            """|\bque quiero\b|\bquiero comprar|\bquisiera\b|\bme gustaria\b|\bvoy a (?:comprar|gastar|pagar)""" +
+            """|\b(?:se|le|les) (?:ha|han) (?:gastado|comprado)\b|\bse (?:gasto|gastaron|compro|compraron)\b""" +
+            """|\bpero (?:al final )?no (?:me |nos |lo |la |los |las )*(?:he|hemos|compr|cog|llev)""" +
+            """|\b(?:mi|mis|su|sus) \p{L}+ (?:pagan?|gastan|cobran?|(?:ha|han) (?:pagado|gastado|comprado|cobrado))\b""",
+    )
+
+    /** Gasto que está por venir. «Esta mañana» y «por la mañana» ya han pasado. */
+    private val NOT_YET = Regex(
+        """\b(?:que viene|proxim[oa]s?)\b|(?<!esta )(?<!la )(?<!de )\bmanana\b|\b(?:tengo|tenemos|hay) que (?:comprar|pagar)""" +
+            """|\b(?:sera|seran|costara|costaran|pagare|pagaremos|comprare|compraremos|gastare|gastaremos)\b""",
+    )
+
+    /** «Si me toca la lotería…» es una condición; «sí, 20 de pan» lleva acento o coma. */
+    private val CONDITION = Regex("""^si\s+\p{L}""", RegexOption.IGNORE_CASE)
+
+    /** Pregunta de cuentas o de otra cosa: nunca es un movimiento nuevo. */
+    private val OPEN_QUESTION = Regex("""^[¿\s]*(?:cuant[oa]s?|cual(?:es)?|cuando|quien(?:es)?|que|donde|como|por que|es|son|seria|crees|puedo|deberia)\b.*\?""")
+
+    /** «A medias con Ana, 40 en total»: al usuario le toca la mitad. */
+    private val HALF = Regex("""\ba medias\b""")
+
+    /** «60 entre tres» o «entre 4 amigos»: cuántos pagan. «Entre dos tiendas» no reparte nada. */
+    private val SHARED = Regex("""\bentre (?:los |las )?(\d{1,2}|${SHARES.keys.joinToString("|")})(?: (?:personas|amig[oa]s|colegas))?(?=\s*(?:$|[,.;!]|(?:y|en|de|del|el|la|hoy|ayer)\b))""")
+    private val IN_TOTAL = Regex("""\b(?:en|de) total\b""")
+
+    /**
+     * Dinero que puede entrar aunque el verbo no lo aclare: «propinas 12», «bizum de Ana 20» o lo que alguien
+     * le da al usuario («me han soltado cien euros»). Entonces decide el modelo.
+     */
+    private val MAYBE_INCOME = Regex(
+        """\b(?:ingresos?|bizum|transferencia|propinas?|beca|premio|loteria|paga|herencia|pension|paro|subsidio|ayuda|intereses|dividendos?|extra|clases?|trabajos?|encargos?|factura)\b""" +
+            """|\b(?:me|nos) (?:ha|han|da|dan|dio|dieron)\b""",
+    )
 
     /** Acción que pide el mensaje. */
     private enum class Intent { ASK, SET_LIMIT, REMOVE_LIMIT, BALANCE, CREATE_CATEGORY, DELETE_CATEGORY, EDIT, DELETE_MONTHLY, DELETE, CREATE_MONTHLY, CREATE }
@@ -122,13 +167,28 @@ object RequestRefiner {
             Intent.EDIT -> edit(first as? ParsedRequest.Edit, said)
             Intent.DELETE_MONTHLY -> deleteMonthly(first, said)
             Intent.DELETE -> delete(parsed, said)
-            Intent.CREATE_MONTHLY -> createMonthly(proposal, said)
-            Intent.CREATE -> create(parsed, said)
-            null -> NOTHING
+            Intent.CREATE_MONTHLY -> if (happened(said)) createMonthly(proposal, said) else NOTHING
+            Intent.CREATE -> if (happened(said) && !comesLater(said)) create(parsed, said) else NOTHING
+            // «Me han pagado la clase» cuenta un movimiento: si el modelo no lo ve, se pregunta cuánto fue.
+            null -> if (called && said.amounts.isEmpty() && said.has(FLOW) && said.nameIn() != null && !question && happened(said) && !comesLater(said)) {
+                Interpretation(emptyList(), missingAmount = true)
+            } else NOTHING
         }
     }
 
     private val NOTHING = Interpretation(emptyList())
+
+    /**
+     * Indica si el mensaje puede ser un movimiento del usuario.
+     *
+     * Apuntar algo falso es peor que no entenderlo: ante una intención, una condición, una pregunta o un
+     * gasto ajeno no se propone nada, salvo que pida apuntarlo («apunta 20 que se ha gastado Ana»).
+     */
+    private fun happened(said: UserMessage): Boolean =
+        said.has(RECORD) || !(said.has(NOT_MINE_OR_NOT_YET) || CONDITION.containsMatchIn(said.raw.trim()) || said.has(OPEN_QUESTION))
+
+    /** Indica si el gasto está por venir; «pagué la cuota del mes que viene» ya ha pasado. */
+    private fun comesLater(said: UserMessage): Boolean = said.has(NOT_YET) && !said.has(RECORD) && !said.has(ALREADY_SPENT)
 
     /** Interpretación con una sola petición. */
     private fun one(request: ParsedRequest) = Interpretation(listOf(request))
@@ -168,7 +228,8 @@ object RequestRefiner {
     private fun modelIntent(said: UserMessage, model: ParsedRequest?, called: Boolean): Intent? {
         val create = Intent.CREATE.takeIf { said.amounts.isNotEmpty() }
         return when (model) {
-            is ParsedRequest.Edit -> if (!said.has(FLOW) && edit(model, said).requests.isNotEmpty()) Intent.EDIT else create
+            // «El cine nueve euros» no corrige nada: con importe hace falta un «fue» o un «eran».
+            is ParsedRequest.Edit -> if (!said.has(FLOW) && (create == null || said.has(WAS_WORD)) && edit(model, said).requests.isNotEmpty()) Intent.EDIT else create
             is ParsedRequest.AdjustBalance -> if (said.has(HAVE_MONEY) && create != null) Intent.BALANCE else create
             is ParsedRequest.SetLimit -> if (said.has(FLOW)) create else create?.let { Intent.SET_LIMIT }
             // «Taxi 8 pavos» no pregunta nada.
@@ -375,15 +436,16 @@ object RequestRefiner {
         }
         // 1. El modelo inventa un importe antes que preguntar.
         if (said.amounts.isEmpty()) return Interpretation(emptyList(), missingAmount = true)
+        val single = said.amounts.size == 1
+        val amounts = said.amounts.map { it.copy(text = payable(said, it, single)) }
         // 2. Un producto o una suma no está escrito tal cual: decide el usuario en la tarjeta.
-        if (SaidAmounts.hasQuantities(said.clean) && drafts.isNotEmpty() && drafts.none { said.saysAmount(it.amountText) }) {
+        if (amounts == said.amounts && SaidAmounts.hasQuantities(said.clean) && drafts.isNotEmpty() && drafts.none { said.saysAmount(it.amountText) }) {
             return one(ParsedRequest.Ready(AssistantProposal.CreateMovements(drafts.map { it.copy(dateText = dateFor(said, 0, it.dateText)) })))
         }
         // 3-5. En el orden en que se dijeron; repetir un importe solo cuenta si el usuario lo dijo dos veces.
-        val single = said.amounts.size == 1
         val left = drafts.toMutableList()
         var flow: TransactionType? = null
-        val result = said.amounts.take(MAX_DRAFTS_PER_REQUEST).mapIndexed { index, amount ->
+        val result = amounts.take(MAX_DRAFTS_PER_REQUEST).mapIndexed { index, amount ->
             val draft = left.filter { sameAmount(it.amountText, amount.text) }.maxByOrNull { it.description.length } ?: drafts.singleOrNull()?.takeIf { single }
             draft?.let { left.remove(it) }
             val start = if (index == 0) 0 else said.amounts[index - 1].range.last + 1
@@ -394,6 +456,25 @@ object RequestRefiner {
     }
 
     /**
+     * Lo que paga el usuario por un importe que ha dicho.
+     *
+     * Entradas: mensaje, importe y si es el único. Salida: importe con coma decimal, que la tarjeta marca
+     * para revisar si no está escrito tal cual. Pasos: 1) «tres entradas a 9» son 27 y «de 40 con un 25 % de
+     * descuento», 30; 2) «a medias, 40 en
+     * total» son 20 y «60 entre tres», también, redondeado al céntimo.
+     */
+    private fun payable(said: UserMessage, amount: SaidAmount, single: Boolean): String {
+        val total = SaidAmounts.discounted(said.clean, amount) ?: SaidAmounts.total(said.clean, amount)
+        val shares = when {
+            !single -> null
+            said.has(HALF) && said.has(IN_TOTAL) -> 2
+            else -> SHARED.find(said.clean)?.groupValues?.get(1)?.let { SHARES[it] ?: it.toIntOrNull() }?.takeIf { it > 0 }
+        } ?: return total
+        val part = decimal(total)?.divide(BigDecimal(shares), 2, RoundingMode.HALF_UP) ?: return total
+        return part.stripTrailingZeros().toPlainString().replace('.', ',')
+    }
+
+    /**
      * Borrador de un importe con lo que dice su trozo de mensaje y lo que propuso el modelo.
      *
      * La categoría sale, por orden, de la que nombra el usuario, de una propia del usuario elegida por el
@@ -401,7 +482,8 @@ object RequestRefiner {
      */
     private fun draftFor(said: UserMessage, amount: SaidAmount, segment: IntRange, model: MovementDraft?, flow: TransactionType?, dateText: String): MovementDraft {
         val hint = said.hintIn(segment)
-        val type = flow ?: if (hint != null) TransactionType.EXPENSE else model?.type ?: TransactionType.EXPENSE
+        // Sin nada que hable de cobrar, «flores 15 euros» es un gasto aunque el modelo diga otra cosa.
+        val type = flow ?: model?.type?.takeIf { hint == null && said.has(MAYBE_INCOME) } ?: TransactionType.EXPENSE
         val own = model?.categoryId?.takeIf { id -> said.categories.any { it.id == id && !it.isDefault } }
         val named = QuestionResolver.categoryNamedIn(said.clean.substring(segment), said.categories)
         // Con varios importes el modelo copia a veces el mensaje entero en cada nota.
@@ -418,7 +500,7 @@ object RequestRefiner {
      * Fecha de un importe.
      *
      * Entradas: mensaje, posición del importe y fecha del modelo. Salida: fecha visible.
-     * Pasos: 1) sin fechas dichas es hoy, salvo que hable de un periodo más ancho: entonces la del modelo;
+     * Pasos: 1) sin fechas dichas es hoy, salvo que hable de un periodo más ancho ([dateWithin]);
      * 2) una sola fecha vale para todos; 3) con varias, la anterior más cercana si el mensaje empieza
      * por una fecha («hoy 30… y ayer 15…»), o la siguiente si las dice al final.
      */
@@ -426,7 +508,7 @@ object RequestRefiner {
         val dates = said.dates
         val chosen = when {
             // 1. El modelo se equivoca al restar días, así que solo decide si no hay otra pista.
-            dates.isEmpty() -> return if (said.widerPeriod && modelDate != null) modelDate else TransactionDateCodec.format(said.today)
+            dates.isEmpty() -> return if (said.widerPeriod) dateWithin(said, modelDate) else TransactionDateCodec.format(said.today)
             // 2. «El sábado: 25 de cena y 6 de taxi».
             dates.map { it.date }.distinct().size == 1 -> dates.first()
             // 3. Cada fecha acompaña a los importes de su lado.
@@ -436,6 +518,19 @@ object RequestRefiner {
             }
         }
         return TransactionDateCodec.format(chosen.date)
+    }
+
+    /**
+     * Día de un gasto del que solo se dice el periodo («el finde», «la semana pasada»).
+     *
+     * Entradas: mensaje y fecha del modelo. Salida: la del modelo si cae en ese periodo; si no, su último día
+     * que ya haya llegado, que el usuario ve y puede cambiar en la tarjeta.
+     */
+    private fun dateWithin(said: UserMessage, modelDate: String?): String {
+        val period = QuestionPeriodParser.find(said.raw, said.today) ?: return modelDate ?: TransactionDateCodec.format(said.today)
+        val proposed = modelDate?.let(TransactionDateCodec::parse)
+        val last = minOf(period.end, said.today)
+        return if (proposed != null && proposed <= last && (period.start == null || proposed >= period.start)) modelDate else TransactionDateCodec.format(last)
     }
 
     /**

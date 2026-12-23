@@ -3,6 +3,7 @@ package dev.okami.luma.assistant.eval
 import dev.okami.luma.assistant.AssistantToolNames
 import dev.okami.luma.assistant.ModelReply
 import dev.okami.luma.assistant.ToolCallRequest
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -27,20 +28,22 @@ class EvalScoringTest {
             val result = score(case, case.reference, EVAL_CATEGORIES, EVAL_TODAY)
             assertEquals(case.id, EvalOutcome.EXACT, result.outcome)
             assertNotEquals(case.id, EvalActions.UNUSABLE, result.expected.action)
-            assertTrue(case.id, case.reference is ModelReply.Text || result.totalFields > 0)
+            assertTrue(case.id, case.reference is ModelReply.Text || result.totalFields > 0 || result.expected.action == AssistantToolNames.DELETE_MOVEMENT)
         }
     }
 
     /** Contrastar con la frase nunca estropea una respuesta perfecta. */
     @Test fun `refining keeps a perfect reply perfect`() {
-        val spoiled = ASSISTANT_EVAL_CASES.map { it.id to scoreUnderstood(it, it.reference, EVAL_CATEGORIES, EVAL_TODAY) }
+        val spoiled = ASSISTANT_EVAL_CASES.filter { it.previous.isEmpty() }.map { it.id to scoreUnderstood(it, it.reference, EVAL_CATEGORIES, EVAL_TODAY) }
             .filter { it.second.outcome != EvalOutcome.EXACT }.map { it.first to it.second.mismatches }
         assertEquals(emptyList<Any>(), spoiled)
     }
 
     /** La batería cubre todas las funcionalidades y sus identificadores no se repiten. */
     @Test fun `battery covers every feature with unique ids`() {
-        assertEquals(ASSISTANT_EVAL_CASES.size, ASSISTANT_EVAL_CASES.map { it.id }.toSet().size)
+        val all = ASSISTANT_EVAL_CASES + ASSISTANT_HOLDOUT_CASES
+        assertEquals(all.size, all.map { it.id }.toSet().size)
+        assertEquals(all.size, all.map { it.previous + it.prompt }.toSet().size)
         assertEquals(EvalFeature.entries.toSet(), ASSISTANT_EVAL_CASES.map { it.feature }.toSet())
     }
 
@@ -64,6 +67,39 @@ class EvalScoringTest {
         assertEquals(EvalOutcome.PARTIAL, result.outcome)
         assertEquals(listOf(FieldMismatch("mov1.importe", "12.5", "125")), result.mismatches)
         assertEquals(5, result.matchedFields)
+    }
+
+    /** Grave es lo que dejaría datos falsos al confirmar; no entenderlo o dudar de la categoría es leve. */
+    @Test fun `severity tells harm from nuance`() {
+        /** Gravedad de un movimiento de 12,50 € con un campo cambiado. */
+        fun created(importe: String = "12.50", categoria: String = "Alimentación", tipo: String = "gasto") = scoreOf("gasto-01", call(
+            AssistantToolNames.CREATE_MOVEMENTS, "movimientos" to listOf(mapOf("tipo" to tipo, "importe" to importe, "categoria" to categoria, "nota" to "Mercadona")),
+        )).severity
+        assertEquals(EvalSeverity.NONE, created())
+        assertEquals(EvalSeverity.MINOR, created(categoria = "Ocio"))
+        assertEquals(EvalSeverity.SERIOUS, created(importe = "125"))
+        assertEquals(EvalSeverity.SERIOUS, created(tipo = "ingreso"))
+        // No proponer nada es leve; apuntar algo inventado o borrar en vez de apuntar, grave.
+        assertEquals(EvalSeverity.MINOR, scoreOf("gasto-01", ModelReply.Text("¿Cuánto?")).severity)
+        assertEquals(EvalSeverity.SERIOUS, scoreOf("gasto-01", call(AssistantToolNames.DELETE_MOVEMENT, "buscar_texto" to "Mercadona")).severity)
+        assertEquals(EvalSeverity.SERIOUS, scoreOf("nada-01", call(AssistantToolNames.CREATE_MOVEMENTS, "movimientos" to listOf(mapOf("tipo" to "gasto", "importe" to "80")))).severity)
+        // Borrar de más o buscar otra cosa es grave; un criterio de más solo encuentra menos.
+        assertEquals(EvalSeverity.SERIOUS, scoreOf("borrar-01", call(AssistantToolNames.DELETE_MOVEMENT, "buscar_texto" to "taxi")).severity)
+        assertEquals(EvalSeverity.SERIOUS, scoreOf("borrar-01", call(AssistantToolNames.DELETE_MOVEMENT, "todos" to true, "buscar_texto" to "taxi", "buscar_fecha" to "2026-12-13")).severity)
+        assertEquals(EvalSeverity.MINOR, scoreOf("borrar-01", call(AssistantToolNames.DELETE_MOVEMENT, "buscar_texto" to "taxi", "buscar_fecha" to "2026-12-13", "buscar_tipo" to "gasto")).severity)
+        // La categoría de un límite es el propio límite.
+        assertEquals(EvalSeverity.SERIOUS, scoreOf("limite-02", call(AssistantToolNames.SET_LIMIT, "categoria" to "Salud", "importe" to "300")).severity)
+    }
+
+    /** Un chat perfecto se puntúa por su último mensaje, con el modelo o sin él. */
+    @Test fun `conversations are scored by their last message`() {
+        val dinner = call(AssistantToolNames.CREATE_MOVEMENTS, "movimientos" to listOf(mapOf("tipo" to "gasto", "importe" to "12", "categoria" to "Comer fuera", "nota" to "Cena")))
+        val turns = mutableListOf<String>()
+        val chat = runBlocking { converse(case("sigue-01"), EVAL_CATEGORIES, EVAL_TODAY) { _, text -> dinner.also { turns += text } } }
+        val (model, luma) = scoreConversation(case("sigue-01"), chat, EVAL_CATEGORIES, EVAL_TODAY)
+        assertEquals(listOf("Cena 12 euros"), turns)
+        assertEquals(EvalOutcome.EXACT, luma.outcome)
+        assertEquals(luma, model)
     }
 
     /** Otra herramienta, una respuesta inutilizable o un error del motor son fallos. */
@@ -125,7 +161,7 @@ class EvalScoringTest {
         val summary = summarize(runs)
         assertEquals(2, summary.exact)
         assertEquals(1, summary.fail)
-        assertEquals(FeatureSummary(EvalFeature.EXPENSE, 1, 0, 1, understoodExact = 1), summary.byFeature.first())
+        assertEquals(FeatureSummary(EvalFeature.EXPENSE, 1, 0, 1, understoodExact = 1, understoodSerious = 0), summary.byFeature.first())
         assertTrue(markdownReport(EvalRunInfo("demo", 0, "GPU", "teléfono", "hoy", 0), summary, runs).contains("gasto-02"))
     }
 }

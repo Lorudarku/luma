@@ -5,6 +5,7 @@ import com.google.gson.JsonParser
 import dev.okami.luma.assistant.ModelReply
 import dev.okami.luma.assistant.ToolCallRequest
 import java.io.File
+import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
@@ -32,18 +33,22 @@ class EvalReplayTest {
                 val case = cases[row["id"].asString] ?: return@mapNotNull null
                 // Una llamada ilegible ya no es un error del motor: Luma lee el mensaje.
                 val unreadable = !row["error"].isJsonNull && "Failed to parse tool calls" in row["error"].asString
-                val reply = if (unreadable) ModelReply.ToolCalls(emptyList()) else replyOf(row["rawReply"].asString)
-                Triple(case, score(case, reply, EVAL_CATEGORIES, EVAL_TODAY), scoreUnderstood(case, reply, EVAL_CATEGORIES, EVAL_TODAY)) to row["rawReply"].asString
+                // Los informes antiguos solo traen la última respuesta.
+                val raws = row["turnReplies"]?.asJsonArray?.map { it.asString } ?: listOf(row["rawReply"].asString)
+                val replies = raws.map(::replyOf).let { if (unreadable) it.dropLast(1) + ModelReply.ToolCalls(emptyList()) else it }
+                val chat = runBlocking { converse(case, EVAL_CATEGORIES, EVAL_TODAY) { turn, _ -> replies.getOrNull(turn) } }
+                val (model, luma) = scoreConversation(case, chat, EVAL_CATEGORIES, EVAL_TODAY)
+                Triple(case, model, luma) to raws.joinToString(" → ")
             }
             // 3. Primero el recuento y luego los fallos de las frases que sí se usan para afinar.
             scored.groupBy { (it.first.first in ASSISTANT_HOLDOUT_CASES) }.forEach { (holdout, rows) ->
                 println("REPLAY ${report["model"].asString} ${if (holdout) "reservadas" else "batería"}: modelo ${rows.count { it.first.second.outcome == EvalOutcome.EXACT }}, " +
-                    "Luma ${rows.count { it.first.third.outcome == EvalOutcome.EXACT }} de ${rows.size}")
+                    "Luma ${countOutcomes(rows.map { it.first.third }).let { "${it.exact} (${it.serious} graves, ${it.minor} leves)" }} de ${rows.size}")
                 rows.zip(rows.map { (result, _) -> report.getAsJsonArray("cases").first { it.asJsonObject["id"].asString == result.first.id }.asJsonObject["outcome"].asString })
                     .filter { (row, before) -> row.first.second.outcome.name != before }
                     .forEach { (row, before) -> println("REPLAY   cambia ${row.first.first.id}: $before -> ${row.first.second.outcome} ${row.first.second.mismatches}") }
                 if (!holdout || System.getenv("LUMA_EVAL_SHOW_HOLDOUT") == "true") rows.filter { it.first.third.outcome != EvalOutcome.EXACT }.forEach { (result, raw) ->
-                    println("REPLAY   ${result.first.id} «${result.first.prompt}» ${result.third.mismatches} $raw")
+                    println("REPLAY   ${severityLabel(result.third.severity)} ${result.first.id} «${promptText(result.first)}» ${result.third.mismatches} $raw")
                 }
             }
         }

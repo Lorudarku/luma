@@ -63,6 +63,9 @@ internal val ASK = ModelReply.Text("¿Cuánto fue?")
 
 private val EAT = setOf("Comer fuera", "Alimentación")
 
+/** Todo lo que se puede mirar para afinar: lo básico, las reservadas que ya se vieron y las variadas. */
+val ASSISTANT_EVAL_CASES: List<EvalCase> get() = ASSISTANT_BASIC_CASES + ASSISTANT_RETIRED_HOLDOUT_CASES + ASSISTANT_VARIETY_CASES
+
 /**
  * Batería en español que recorre todas las funciones del asistente.
  *
@@ -70,7 +73,7 @@ private val EAT = setOf("Comer fuera", "Alimentación")
  * ascendente (`mov1` es el más barato), que es como los ordena [snapshot]. La categoría de los
  * ingresos se ignora: ninguna de las predeterminadas encaja de forma inequívoca.
  */
-val ASSISTANT_EVAL_CASES: List<EvalCase> = listOf(
+private val ASSISTANT_BASIC_CASES: List<EvalCase> = listOf(
     // Gastos sueltos.
     EvalCase("gasto-01", EvalFeature.EXPENSE, "He gastado 12,50 € en el Mercadona",
         movements(TODAY, mov("gasto", "12.50", "Alimentación", "Mercadona"))),

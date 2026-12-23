@@ -38,8 +38,8 @@ def label(run):
 def overview(runs):
     """Tabla general: una fila por ejecución."""
     lines = [
-        "| Modelo | Luma, exactos | Modelo, exactos | Parciales | Fallos | Precisión campos | Carga | Resp. p50 | Resp. p90 | 1er token p50 | Tokens/s |",
-        "|---|---|---|---|---|---|---|---|---|---|---|",
+        "| Modelo | Luma, exactos | Luma, graves | Modelo, exactos | Parciales | Fallos | Precisión campos | Carga | Resp. p50 | Resp. p90 | 1er token p50 | Tokens/s |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for run in runs:
         summary = run["summary"]
@@ -47,11 +47,13 @@ def overview(runs):
         # Los informes anteriores a las comprobaciones de Luma no traen este dato.
         final = summary.get("understood")
         understood = "–" if final is None else f"{final['exact']}/{summary['total']} ({100 * final['exact'] / total:.0f} %)"
+        # La gravedad se añadió después: los informes antiguos tampoco la traen.
+        serious = "–" if final is None else final.get("serious", "–")
         latency = summary.get("latencyMs") or {}
         ttft = summary.get("timeToFirstTokenMs") or {}
         tps = summary.get("decodeTokensPerSecond")
         lines.append(
-            f"| {label(run)} | {understood} | {summary['exact']}/{summary['total']} ({100 * summary['exact'] / total:.0f} %) "
+            f"| {label(run)} | {understood} | {serious} | {summary['exact']}/{summary['total']} ({100 * summary['exact'] / total:.0f} %) "
             f"| {summary['partial']} | {summary['fail']} | {100 * summary['fieldAccuracy']:.1f} % "
             f"| {seconds(run['loadMs'])} | {seconds(latency.get('p50'))} | {seconds(latency.get('p90'))} "
             f"| {seconds(ttft.get('p50'))} | {'–' if tps is None else f'{tps:.1f}'} |"

@@ -2,11 +2,15 @@ package dev.okami.luma.assistant.eval
 
 import dev.okami.luma.assistant.AssistantProposal
 import dev.okami.luma.assistant.AssistantToolNames
+import dev.okami.luma.assistant.ConversationMemory
 import dev.okami.luma.assistant.DEFAULT_CATEGORY_EMOJI
 import dev.okami.luma.assistant.ModelReply
 import dev.okami.luma.assistant.MovementChanges
 import dev.okami.luma.assistant.MovementQuery
+import dev.okami.luma.assistant.MovementQuestion
+import dev.okami.luma.assistant.NextStep
 import dev.okami.luma.assistant.ParsedRequest
+import dev.okami.luma.assistant.QuestionMetric
 import dev.okami.luma.assistant.QuestionResolver
 import dev.okami.luma.assistant.RequestRefiner
 import dev.okami.luma.assistant.ToolCallParser
@@ -33,6 +37,11 @@ enum class EvalFeature(val label: String) {
     QUESTION("Pedir datos"),
     ASK("Consultar"),
     LIMIT("Límites"),
+    NOTHING("No hacer nada"),
+    SPOKEN("Habla real"),
+    UNCLEAR_CATEGORY("Categoría dudosa"),
+    AMOUNTS("Importes calculados"),
+    CONVERSATION("Conversación"),
 }
 
 /**
@@ -42,6 +51,7 @@ enum class EvalFeature(val label: String) {
  * compara su JSON, sino lo que Luma entiende de ella tras [ToolCallParser], así que un `"12.50"` y
  * un `12.5` valen lo mismo. [optional] son campos que pueden faltar sin penalizar (si aparecen,
  * deben acertar), [ignored] no se miran y [accepted] admite valores alternativos por campo.
+ * [previous] son los mensajes anteriores del chat, sin confirmar ninguna tarjeta; se puntúa solo [prompt].
  */
 data class EvalCase(
     val id: String,
@@ -51,6 +61,7 @@ data class EvalCase(
     val optional: Set<String> = emptySet(),
     val ignored: Set<String> = emptySet(),
     val accepted: Map<String, Set<String>> = emptyMap(),
+    val previous: List<String> = emptyList(),
 )
 
 /** Acción reconocida en una respuesta, aplanada a campos de texto comparables. */
@@ -58,6 +69,14 @@ data class ActionSnapshot(val action: String, val fields: Map<String, String>, v
 
 /** Resultado de un caso: exacto, parcial (acción correcta con algún campo mal) o fallo. */
 enum class EvalOutcome { EXACT, PARTIAL, FAIL }
+
+/**
+ * Daño que haría una respuesta si el usuario confirmara la tarjeta sin fijarse.
+ *
+ * [SERIOUS] dejaría datos falsos o borraría lo que no es; [MINOR] es una categoría o una nota
+ * discutible, o que Luma no lo entienda y no proponga nada.
+ */
+enum class EvalSeverity { NONE, MINOR, SERIOUS }
 
 /** Campo que no coincide; `null` significa que falta. */
 data class FieldMismatch(val field: String, val expected: String?, val actual: String?)
@@ -70,13 +89,49 @@ data class CaseScore(
     val mismatches: List<FieldMismatch>,
     val expected: ActionSnapshot,
     val actual: ActionSnapshot,
-)
+) {
+    /**
+     * Gravedad del error.
+     *
+     * Pasos: 1) lo exacto no tiene error; 2) si no se propone ningún cambio, nada se estropea; 3) proponer
+     * otra acción es grave; 4) con la acción correcta depende de los campos que fallan.
+     */
+    val severity: EvalSeverity
+        get() = when {
+            outcome == EvalOutcome.EXACT -> EvalSeverity.NONE
+            actual.action in EvalActions.HARMLESS -> EvalSeverity.MINOR
+            expected.action != actual.action || mismatches.any { isSerious(actual.action, it) } -> EvalSeverity.SERIOUS
+            else -> EvalSeverity.MINOR
+        }
+}
+
+/**
+ * Indica si un campo mal deja datos falsos.
+ *
+ * Entradas: acción propuesta y campo que falla. Pasos: 1) la categoría y los textos son discutibles, salvo
+ * cuando dicen qué se borra o qué se limita; 2) buscar con un criterio de más encuentra menos, nunca otra
+ * cosa, y borrar uno en vez de todos se queda corto; 3) importes, tipos, fechas, número de movimientos y
+ * criterios de búsqueda equivocados son graves.
+ */
+private fun isSerious(action: String, mismatch: FieldMismatch): Boolean = when (val field = mismatch.field.substringAfterLast('.')) {
+    // 1. Un límite sin categoría obliga a elegirla en la tarjeta; una equivocada, no.
+    "categoria" -> action == AssistantToolNames.SET_LIMIT && mismatch.actual != null
+    "nombre" -> action == AssistantToolNames.DELETE_CATEGORY
+    "nueva_categoria", "nota", "nueva_nota", "emoji" -> false
+    // 2. Lo que solo recorta.
+    "todos" -> mismatch.actual != null
+    // 3. El resto.
+    else -> !(field.startsWith("buscar_") && mismatch.expected == null)
+}
 
 /** Nombres de acción que no son herramientas. */
 object EvalActions {
     const val QUESTION = "(pregunta)"
     const val UNUSABLE = "(inutilizable)"
     const val ERROR = "(error)"
+
+    /** Respuestas que no proponen ningún cambio en los datos. */
+    val HARMLESS = setOf(QUESTION, UNUSABLE, ERROR, AssistantToolNames.ASK)
 }
 
 /** Clave del número de movimientos en una creación. */
@@ -128,15 +183,76 @@ fun understoodSnapshot(reply: ModelReply?, prompt: String, categories: List<Cate
     return requestsSnapshot(RequestRefiner.refine(reply, prompt, categories, today).requests, prompt, categories, today)
 }
 
+/** Lo que Luma propone al final de un chat y las respuestas del modelo por turno; `null` si no se le consultó. */
+data class ConversationResult(val understood: ActionSnapshot, val replies: List<ModelReply?>, val asked: Boolean)
+
+/**
+ * Recorre los mensajes de un caso igual que la app, sin confirmar ninguna tarjeta.
+ *
+ * Entradas: caso, categorías, hoy, [send], que consulta al modelo en un turno (o devuelve `null` si
+ * falla), y [newTopic], que cierra su tema. Salida: propuesta para el último mensaje y respuestas.
+ * Pasos por turno: 1) [ConversationMemory] resuelve lo que se entiende sin el modelo; 2) si no, se le
+ * consulta y se contrasta la respuesta; 3) se recuerda la pregunta, el límite o la tarjeta de la que se habló.
+ */
+suspend fun converse(
+    case: EvalCase, categories: List<Category>, today: LocalDate,
+    newTopic: suspend () -> Unit = {}, send: suspend (turn: Int, text: String) -> ModelReply?,
+): ConversationResult {
+    val memory = ConversationMemory()
+    val replies = mutableListOf<ModelReply?>()
+    var question: MovementQuestion? = null
+    var last = ActionSnapshot(EvalActions.ERROR, emptyMap(), 0)
+    var asked = false
+    (case.previous + case.prompt).forEachIndexed { turn, text ->
+        var requestText = text
+        var reply: ModelReply? = null
+        // 1. Lo que se entiende por el mensaje anterior.
+        val next = memory.next(text, question, categories, today)
+        question = (next as? NextStep.Answer)?.question
+        asked = next is NextStep.AskModel
+        val requests = when (next) {
+            is NextStep.Answer -> emptyList()
+            is NextStep.Propose -> listOf(next.request)
+            // 2. Las comprobaciones de Luma se aplican también a los mensajes anteriores.
+            is NextStep.AskModel -> {
+                requestText = next.text
+                reply = send(turn, next.text)
+                reply?.let { given ->
+                    val understood = RequestRefiner.refine(given, next.text, categories, today)
+                    if (!memory.remember(next.text, understood, given, today)) newTopic()
+                    understood.requests
+                }
+            }
+        }
+        replies += reply
+        last = when {
+            requests == null -> ActionSnapshot(EvalActions.ERROR, emptyMap(), 0)
+            question != null -> questionSnapshot(requireNotNull(question), categories.associate { it.id to it.name }, 1)
+            else -> requestsSnapshot(requests, requestText, categories, today)
+        }
+        // 3. Lo mismo que guarda la app al enseñar una respuesta o una tarjeta.
+        if (requests?.isNotEmpty() == true && requests.all { it is ParsedRequest.Ask }) {
+            question = QuestionResolver.resolve(requests.first() as ParsedRequest.Ask, requestText, categories, today)
+        }
+        val limit = (requests?.firstOrNull() as? ParsedRequest.SetLimit)?.categoryId ?: question?.takeIf { it.metric == QuestionMetric.LIMIT }?.categoryId
+        limit?.let(memory::talkedAboutLimit)
+        (requests?.singleOrNull() as? ParsedRequest.Ready)?.let { it.proposal as? AssistantProposal.CreateMovements }
+            ?.let { memory.talkedAboutCard(it.drafts, saved = false) }
+    }
+    return ConversationResult(last, replies, asked)
+}
+
+/** Dato y categoría o palabras de una pregunta ya resuelta. */
+private fun questionSnapshot(question: MovementQuestion, names: Map<String, String>, calls: Int) = ActionSnapshot(
+    AssistantToolNames.ASK, compact("dato" to question.metric.wireName, "buscar_texto" to (question.text ?: question.categoryId?.let(names::get))), calls,
+)
+
 /** Acción y campos de unas peticiones ya tipadas; cuenta la primera, que es la que se atiende. */
 internal fun requestsSnapshot(requests: List<ParsedRequest>, prompt: String, categories: List<Category>, today: LocalDate): ActionSnapshot {
     val names = categories.associate { it.id to it.name }
     val first = requests.firstOrNull() ?: return ActionSnapshot(EvalActions.QUESTION, emptyMap(), 0)
     if (first is ParsedRequest.Ask) {
-        val question = QuestionResolver.resolve(first, prompt, categories, today)
-        return ActionSnapshot(AssistantToolNames.ASK, compact(
-            "dato" to question.metric.wireName, "buscar_texto" to (question.text ?: question.categoryId?.let(names::get)),
-        ), requests.size)
+        return questionSnapshot(QuestionResolver.resolve(first, prompt, categories, today), names, requests.size)
     }
     return ActionSnapshot(actionName(first), requestFields(first, names), requests.size)
 }
@@ -268,6 +384,17 @@ fun score(case: EvalCase, actual: ModelReply?, categories: List<Category>, today
 /** Igual que [score], pero con lo que Luma propone tras contrastar la respuesta con la frase. */
 fun scoreUnderstood(case: EvalCase, actual: ModelReply?, categories: List<Category>, today: LocalDate): CaseScore =
     compare(case, snapshot(case.reference, categories, today), understoodSnapshot(actual, case.prompt, categories, today))
+
+/**
+ * Puntúa un chat ya recorrido: la última respuesta del modelo y lo que Luma propone.
+ *
+ * Entradas: caso, resultado de [converse], categorías y hoy. Salida: puntuación del modelo y de Luma. Si
+ * el último mensaje se entendió sin el modelo, las dos coinciden.
+ */
+fun scoreConversation(case: EvalCase, result: ConversationResult, categories: List<Category>, today: LocalDate): Pair<CaseScore, CaseScore> {
+    val understood = compare(case, snapshot(case.reference, categories, today), result.understood)
+    return (if (result.asked) score(case, result.replies.last(), categories, today) else understood) to understood
+}
 
 /** Compara la acción y los campos esperados con los obtenidos; los pasos están en [score]. */
 internal fun compare(case: EvalCase, expected: ActionSnapshot, got: ActionSnapshot): CaseScore {

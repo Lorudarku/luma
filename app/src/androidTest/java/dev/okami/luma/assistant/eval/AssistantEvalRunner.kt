@@ -9,6 +9,7 @@ import dev.okami.luma.assistant.EngineBackend
 import dev.okami.luma.assistant.LiteRtAssistantEngine
 import dev.okami.luma.assistant.ModelFileStore
 import dev.okami.luma.assistant.ModelReply
+import dev.okami.luma.assistant.ReplyStats
 import dev.okami.luma.assistant.SamplerMode
 import dev.okami.luma.assistant.assistantToolSchemas
 import dev.okami.luma.assistant.buildAssistantInstructions
@@ -33,7 +34,8 @@ import org.junit.runner.RunWith
  * - `modelName`: nombre para el informe; por defecto, el del archivo.
  * - `backend`: `auto`, `gpu` o `cpu`.
  * - `cases`: identificadores o prefijos separados por comas (p. ej. `gasto,borrar-varios-01`).
- * - `set`: `tuning` (la batería, por defecto), `holdout` (frases reservadas) o `all`.
+ * - `set`: `tuning` (la batería, por defecto), `variety` (solo sus frases variadas), `holdout` (frases
+ *   reservadas), `new` (variadas y reservadas) o `all`.
  * - `thinking`: `true` o `false` para pedir o quitar el razonamiento previo; sin él, lo que diga el modelo.
  * - `maxTokens`: tamaño del contexto del motor; sin él, el del archivo del modelo.
  * - `constrained`: `true` activa la decodificación restringida del runtime.
@@ -132,28 +134,42 @@ class AssistantEvalRunner {
             if (!freshEngine) runCatching { engine.send(WARMUP_PROMPT, evalContext) }
             // 4. Cada caso empieza un tema nuevo (o un motor nuevo): ninguno ve los anteriores.
             val runs = mutableListOf<EvalRun>()
-            cases.forEachIndexed { index, case ->
-                if (freshEngine && index > 0) {
+
+            /** Deja al modelo sin memoria de lo anterior, con un motor nuevo si hace falta. */
+            suspend fun newTopic() {
+                if (freshEngine) {
                     engine.close()
                     check(engine.awaitClosed(CLOSE_TIMEOUT_MS)) { "El motor anterior no se liberó" }
                     engine = newEngine()
                     engine.prepare()
                 }
                 engine.startNewTopic()
-                var reply: Result<ModelReply>? = null
-                val totalMs = measureMs { reply = runCatching { engine.send(case.prompt, evalContext) } }
-                val result = requireNotNull(reply)
+            }
+            cases.forEachIndexed { index, case ->
+                if (index > 0) newTopic() else engine.startNewTopic()
+                var last: Result<ModelReply>? = null
+                var totalMs = 0L
+                var stats: ReplyStats? = null
+                // Solo se mide el último mensaje; sin consultar al modelo, tarda cero.
+                val chat = converse(case, EVAL_CATEGORIES, EVAL_TODAY, newTopic = { newTopic() }) { _, text ->
+                    val spent = measureMs { last = runCatching { engine.send(text, evalContext) } }
+                    totalMs = spent
+                    stats = engine.lastReplyStats().takeIf { last?.isSuccess == true }
+                    last?.getOrNull()
+                }
+                val (modelScore, understood) = scoreConversation(case, chat, EVAL_CATEGORIES, EVAL_TODAY)
                 val run = EvalRun(
                     case = case,
-                    score = score(case, result.getOrNull(), EVAL_CATEGORIES, EVAL_TODAY),
-                    understood = scoreUnderstood(case, result.getOrNull(), EVAL_CATEGORIES, EVAL_TODAY),
-                    totalMs = totalMs,
-                    stats = engine.lastReplyStats().takeIf { result.isSuccess },
-                    rawReply = result.getOrNull()?.let(::rawReplyText).orEmpty(),
-                    error = result.exceptionOrNull()?.let { it.javaClass.simpleName + ": " + it.message?.take(200) },
+                    score = modelScore,
+                    understood = understood,
+                    totalMs = if (chat.asked) totalMs else 0,
+                    stats = stats.takeIf { chat.asked },
+                    rawReply = chat.replies.last()?.let(::rawReplyText).orEmpty(),
+                    error = last?.exceptionOrNull()?.let { it.javaClass.simpleName + ": " + it.message?.take(200) },
+                    turnReplies = chat.replies.map { it?.let(::rawReplyText).orEmpty() },
                 )
                 runs += run
-                reportStatus("${index + 1}/${cases.size} ${case.id}: Luma ${outcomeLabel(run.understood.outcome)}, modelo ${outcomeLabel(run.score.outcome)} (${run.totalMs} ms)")
+                reportStatus("${index + 1}/${cases.size} ${case.id}: Luma ${scoreLabel(run.understood)}, modelo ${outcomeLabel(run.score.outcome)} (${run.totalMs} ms)")
                 // Si la ejecución se corta, lo hecho hasta ahora no se pierde.
                 File(outDir, "results.json").writeText(resultsJson(info, summarize(runs), runs).toString(2))
             }
@@ -175,7 +191,9 @@ class AssistantEvalRunner {
      */
     private fun selectCases(args: Bundle): List<EvalCase> {
         val pool = when (args.getString(ARG_SET)) {
+            "variety" -> ASSISTANT_VARIETY_CASES
             "holdout" -> ASSISTANT_HOLDOUT_CASES
+            "new" -> ASSISTANT_VARIETY_CASES + ASSISTANT_HOLDOUT_CASES
             "all" -> ASSISTANT_EVAL_CASES + ASSISTANT_HOLDOUT_CASES
             else -> ASSISTANT_EVAL_CASES
         }
@@ -252,22 +270,26 @@ private fun resultsJson(info: EvalRunInfo, summary: EvalSummary, runs: List<Eval
         .put("batteryDate", EVAL_TODAY.toString())
         .put("summary", JSONObject()
             .put("total", summary.total).put("exact", summary.exact).put("partial", summary.partial).put("fail", summary.fail)
+            .put("serious", summary.serious).put("minor", summary.minor)
             .put("fieldAccuracy", summary.fieldAccuracy)
-            .put("understood", summary.understood.let { JSONObject().put("exact", it.exact).put("partial", it.partial).put("fail", it.fail) })
+            .put("understood", summary.understood.let { JSONObject().put("exact", it.exact).put("partial", it.partial).put("fail", it.fail).put("serious", it.serious).put("minor", it.minor) })
             .put("latencyMs", latency(summary.latency) ?: JSONObject.NULL)
             .put("timeToFirstTokenMs", latency(summary.timeToFirstToken) ?: JSONObject.NULL)
             .put("decodeTokensPerSecond", summary.decodeTokensPerSecond ?: JSONObject.NULL)
             .put("byFeature", JSONArray(summary.byFeature.map {
                 JSONObject().put("feature", it.feature.name).put("label", it.feature.label)
-                    .put("exact", it.exact).put("partial", it.partial).put("fail", it.fail).put("understoodExact", it.understoodExact)
+                    .put("exact", it.exact).put("partial", it.partial).put("fail", it.fail).put("understoodExact", it.understoodExact).put("understoodSerious", it.understoodSerious)
             })))
         .put("cases", JSONArray(runs.map { run ->
             JSONObject()
                 .put("id", run.case.id)
                 .put("feature", run.case.feature.name)
                 .put("prompt", run.case.prompt)
+                .put("previous", JSONArray(run.case.previous))
                 .put("outcome", run.score.outcome.name)
                 .put("understoodOutcome", run.understood.outcome.name)
+                .put("understoodSeverity", run.understood.severity.name)
+                .put("severity", run.score.severity.name)
                 .put("understoodAction", run.understood.actual.action)
                 .put("understoodFields", JSONObject(run.understood.actual.fields))
                 .put("matchedFields", run.score.matchedFields)
@@ -287,6 +309,7 @@ private fun resultsJson(info: EvalRunInfo, summary: EvalSummary, runs: List<Eval
                 .put("prefillTokensPerSecond", run.stats?.prefillTokensPerSecond ?: JSONObject.NULL)
                 .put("decodeTokensPerSecond", run.stats?.decodeTokensPerSecond ?: JSONObject.NULL)
                 .put("rawReply", run.rawReply)
+                .put("turnReplies", JSONArray(run.turnReplies))
                 .put("error", run.error ?: JSONObject.NULL)
         }))
 }
@@ -299,10 +322,10 @@ private fun resultsJson(info: EvalRunInfo, summary: EvalSummary, runs: List<Eval
 private fun resultsCsv(info: EvalRunInfo, runs: List<EvalRun>): String = buildString {
     /** Entrecomilla un valor CSV. */
     fun q(value: Any?) = "\"" + (value?.toString() ?: "").replace("\"", "\"\"") + "\""
-    append("model,backend,case,feature,outcome,understood_outcome,matched_fields,total_fields,total_ms,ttft_ms,prefill_tokens,decode_tokens,decode_tps\n")
+    append("model,backend,case,feature,outcome,understood_outcome,understood_severity,matched_fields,total_fields,total_ms,ttft_ms,prefill_tokens,decode_tokens,decode_tps\n")
     runs.forEach { run ->
         append(listOf(
-            q(info.modelName), q(info.backend), q(run.case.id), q(run.case.feature.name), q(run.score.outcome.name), q(run.understood.outcome.name),
+            q(info.modelName), q(info.backend), q(run.case.id), q(run.case.feature.name), q(run.score.outcome.name), q(run.understood.outcome.name), q(run.understood.severity.name),
             run.score.matchedFields, run.score.totalFields, run.totalMs,
             run.stats?.timeToFirstTokenMs ?: "", run.stats?.prefillTokens ?: "", run.stats?.decodeTokens ?: "",
             run.stats?.decodeTokensPerSecond?.let { String.format(java.util.Locale.ROOT, "%.1f", it) } ?: "",
