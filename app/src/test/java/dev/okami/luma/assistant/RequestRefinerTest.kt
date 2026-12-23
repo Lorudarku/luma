@@ -70,6 +70,22 @@ class RequestRefinerTest {
             .forEach { assertEquals(it, listOf("80"), drafts(refine(it, create)).map { draft -> draft.amountText }) }
     }
 
+    /** Una cifra sola no basta: si el verbo no cuenta un pago o un cobro del usuario, no se propone nada, diga lo que diga el modelo. */
+    @Test fun `an amount alone is not a movement`() {
+        val replies = listOf(
+            call("crear_movimientos", "movimientos" to listOf(mapOf("tipo" to "gasto", "importe" to "80", "categoria" to "Ocio"))),
+            call("limite_categoria", "categoria" to "Ocio", "importe" to "80"), call("ajustar_saldo", "saldo_real" to "80"),
+        )
+        listOf(
+            "Me han ofrecido un curso por 80 euros", "El mecánico me pide 80 por la rueda", "Mi cuñada gana 80 al mes", "Mis primos tienen 80 euros", "Han subido el pan a 80", "El aceite está a 80",
+            "Tendría que ahorrar 80 euros", "Quiero ahorrar 80 euros", "He visto un abrigo por 80", "Luis me debe 80",
+        ).forEach { text -> replies.forEach { assertTrue(text, refine(text, it).requests.isEmpty()) } }
+        listOf(
+            "Quiero apuntar 80 de cine", "Me pidió 80 y se los pagué", "Me han dado 80", "He subido al teleférico, 80", "La cena ha salido por 80", "Me han cobrado 80 por subir la maleta", "Si no recuerdo mal, 80 de cine",
+            "Tuve que pagar 80 de multa", "Panadería 80", "80 de la secretaría",
+        ).forEach { assertEquals(it, listOf("80"), drafts(refine(it, replies.first())).map { draft -> draft.amountText }) }
+    }
+
     /** Las cuentas las hace Luma con decimales exactos, acierte o no el modelo. */
     @Test fun `unit prices and halves are computed exactly`() {
         val wrong = call("crear_movimientos", "movimientos" to listOf(mapOf("tipo" to "gasto", "importe" to "9", "categoria" to "Ocio")))
