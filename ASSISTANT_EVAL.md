@@ -11,13 +11,14 @@ comparar modelos (Gemma 4 E2B, LFM y otros) con las mismas frases y en el mismo 
     Cubre gastos, ingresos, varios movimientos, fechas relativas, mensuales, borrar mensuales,
     editar, borrar uno, borrar varios, crear y borrar categorías, ajustar saldo, preguntar por lo guardado, límites por
     categoría y pedir datos que faltan. La fecha es fija (lunes 14/12/2026) y el catálogo es el predeterminado.
-  - `EvalVarietyCases.kt`: 74 frases variadas, como las diría cualquiera: cosas que no hay que apuntar
+  - `EvalVarietyCases.kt`: 112 frases variadas, como las diría cualquiera: cosas que no hay que apuntar
     («casi me compro…»), datos que faltan o son ambiguos, habla real y dictado, categorías dudosas,
     fechas e importes que hay que calcular, y conversación seguida («no, eran 15»).
   - `EvalRetiredHoldoutCases.kt`: 50 frases que estuvieron reservadas y ya se han mirado. Con las dos
-    anteriores forman la batería que se puede usar para afinar (186).
-  - `EvalHoldoutCases.kt`: 38 frases reservadas de los mismos grupos, más algunas que se parecen a las de
-    «no apuntar» pero sí son gastos. Se escribieron antes de la segunda ronda de reglas. No se usan para afinar: miden si una mejora vale también para frases que nadie ha
+    anteriores forman la batería que se puede usar para afinar (224).
+  - `EvalHoldoutCases.kt`: 24 frases reservadas de los mismos grupos, más algunas que se parecen a las de
+    «no apuntar» pero sí son gastos. Se escribieron después de cerrar las reglas de la tercera ronda y sus
+    fallos ya se han mirado: antes de afinar otra vez hay que pasarlas a las variadas y escribir otras. No se usan para afinar: miden si una mejora vale también para frases que nadie ha
     mirado. Si una falla, no se añade una regla para ella; cuando se miren sus fallos, se pasan a las
     variadas y se escriben otras.
   - `EvalScoring.kt`: puntuación. Respuesta y referencia pasan por el mismo `ToolCallParser` que
@@ -68,7 +69,7 @@ y las categorías nombradas, y eso manda sobre el modelo, que decide lo demás. 
 ha pedido borrar, no cambia un valor por otro que el usuario no ha dicho y no inventa importes: si
 falta, pregunta. `CategoryHints` es una lista corta de palabras corrientes («luz», «farmacia») con su
 categoría de serie. También junta los céntimos dichos en voz alta («doce con cincuenta»), calcula precios
-por unidad y repartos («tres entradas a 9», «60 entre tres»), pregunta si se duda entre dos importes y no
+por unidad, repartos y descuentos («tres entradas a 9», «60 entre tres», «de 40 con un 25 % de descuento»), pregunta si se duda entre dos importes y no
 apunta intenciones, condiciones ni gastos ajenos («casi me compro…», «mi vecino paga…»).
 `ConversationMemory` recuerda solo la última tarjeta: «no, eran 15», «fue ayer», «ponlo en ocio» o «y otro
 igual» la corrigen, o proponen editar el movimiento si ya se guardó. Las reglas deben valer para cualquier frase: no se añaden palabras solo para que
@@ -92,8 +93,25 @@ frases nuevas. Las dos rondas se calculan con las mismas respuestas grabadas (`E
 
 El dato más parecido al uso real es el de las reservadas en la primera ronda. Las 112 frases anteriores no
 empeoran: Gemma 110 exactas y ninguna grave; LFM3, 106 y una grave (un borrado buscado entre los mensuales).
-Con Gemma solo quedan categorías discutibles. **Pendiente:** medir en el teléfono las 38 reservadas nuevas
-(`--set holdout`), que son las que dirán cuánto valen las reglas de la segunda ronda.
+
+Después se midieron en el teléfono frases nuevas, sin haber mirado sus fallos al escribir las reglas. «`main`»
+son las mismas respuestas puntuadas con las reglas anteriores a esta rama:
+
+| Modelo | Frases sin ver | Solo el modelo | `main` | Luma |
+|---|---|---|---|---|
+| Gemma 4 E2B | 38, segunda ronda | 18 / 13 | 17 / 14 | 25 / 9 |
+| LFM3 1.7B | 38, segunda ronda | 8 / 17 | 16 / 13 | 23 / 8 |
+| Gemma 4 E2B | 24, tercera ronda | 10 / 11 | 13 / 7 | 16 / 4 |
+
+La tercera ronda corrigió los fallos graves de esas 38 (deseos, «40 y pico», descuentos, «ayr»…): con las mismas
+respuestas, Gemma queda en 33 / 0 y LFM3 en 31 / 0, pero ya no son frases sin ver. LFM3 no se ha medido con
+las 24 últimas.
+
+**Límite conocido:** los 4 errores graves de las 24 son frases con una cifra que no cuentan ningún gasto («Mi jefe
+gana 4.000 al mes», «Me han ofrecido un curso por 150 euros», «Tendría que ahorrar 200 euros», «Han subido la
+gasolina a 1,70»). Luma propone una tarjeta que no toca, aunque no guarda nada sin confirmar. En las otras 20
+no hubo ninguno. No se han añadido reglas para estas frases. Las muestras son pequeñas y las escribió la misma
+persona que las reglas.
 
 ### Resultado del 22 de diciembre de 2026
 

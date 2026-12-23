@@ -8,7 +8,7 @@ private fun anyOf(vararg categories: String) = mapOf("mov1.categoria" to setOf(*
  *
  * Tienen los mismos grupos que [ASSISTANT_VARIETY_CASES], más algunas que se parecen a las de «no hacer
  * nada» pero sí son gastos. No se usan para afinar: si una falla, se informa, pero no se añade una regla
- * para ella. Cuando se miren sus fallos hay que pasarlas a [ASSISTANT_VARIETY_CASES] y escribir otras.
+ * para ella. Los fallos de estas ya se miraron el 23 de diciembre de 2026. Cuando se miren sus fallos hay que pasarlas a [ASSISTANT_VARIETY_CASES] y escribir otras.
  */
 val ASSISTANT_HOLDOUT_CASES: List<EvalCase> = listOf(
     // No debe apuntar nada.
