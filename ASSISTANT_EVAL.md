@@ -7,14 +7,19 @@ comparar modelos (Gemma 4 E2B, LFM y otros) con las mismas frases y en el mismo 
 
 - `app/src/assistantEval/java/.../assistant/eval/`: código compartido por los tests JVM y los
   instrumentados. Nunca entra en la app.
-  - `EvalCases.kt`: 62 frases en español con la llamada a herramienta que daría un modelo perfecto.
+  - `EvalCases.kt`: 62 frases básicas en español con la llamada a herramienta que daría un modelo perfecto.
     Cubre gastos, ingresos, varios movimientos, fechas relativas, mensuales, borrar mensuales,
     editar, borrar uno, borrar varios, crear y borrar categorías, ajustar saldo, preguntar por lo guardado, límites por
     categoría y pedir datos que faltan. La fecha es fija (lunes 14/12/2026) y el catálogo es el predeterminado.
-  - `EvalHoldoutCases.kt`: 50 frases reservadas, escritas antes de cambiar nada. No se usan para
-    afinar: miden si una mejora vale también para frases que nadie ha mirado. Si una falla, no se
-    añade una regla para ella; cuando se quiera usarla para afinar, se pasa a `EvalCases.kt` y se
-    escribe otra.
+  - `EvalVarietyCases.kt`: 74 frases variadas, como las diría cualquiera: cosas que no hay que apuntar
+    («casi me compro…»), datos que faltan o son ambiguos, habla real y dictado, categorías dudosas,
+    fechas e importes que hay que calcular, y conversación seguida («no, eran 15»).
+  - `EvalRetiredHoldoutCases.kt`: 50 frases que estuvieron reservadas y ya se han mirado. Con las dos
+    anteriores forman la batería que se puede usar para afinar (186).
+  - `EvalHoldoutCases.kt`: 38 frases reservadas de los mismos grupos, más algunas que se parecen a las de
+    «no apuntar» pero sí son gastos. Se escribieron antes de la segunda ronda de reglas. No se usan para afinar: miden si una mejora vale también para frases que nadie ha
+    mirado. Si una falla, no se añade una regla para ella; cuando se miren sus fallos, se pasan a las
+    variadas y se escriben otras.
   - `EvalScoring.kt`: puntuación. Respuesta y referencia pasan por el mismo `ToolCallParser` que
     usa la app, así que se compara lo que Luma entendería, no el JSON literal.
   - `EvalSummary.kt`: resumen, percentiles e informe Markdown.
@@ -30,6 +35,20 @@ comparar modelos (Gemma 4 E2B, LFM y otros) con las mismas frases y en el mismo 
 | Exacto | Herramienta correcta y todos los campos evaluados coinciden. |
 | Parcial | Herramienta correcta, pero algún campo falla, falta o sobra. |
 | Fallo | Otra herramienta, una respuesta inutilizable, un error del motor, o apuntar algo cuando había que preguntar. |
+
+Aparte, cada error de lo que propone Luma se clasifica por el daño que haría si el usuario confirmara la
+tarjeta sin fijarse:
+
+| Error | Significado |
+|---|---|
+| Grave | Dejaría datos falsos o borraría lo que no es: importe, tipo, fecha, día o número de movimientos equivocados, otra acción, buscar otra cosa, o apuntar algo que no había que apuntar. |
+| Leve | Categoría, nota o emoji discutibles, un borrado que se queda corto, o que Luma no lo entienda y no proponga nada. |
+
+El objetivo es que no haya errores graves. Las categorías discutibles se corrigen en la tarjeta, así que
+no compensa perseguir el 100 % exacto.
+
+En las frases de conversación se mandan antes los mensajes anteriores, sin confirmar ninguna tarjeta, y
+solo se puntúa el último. `converse` usa el mismo `ConversationMemory` que la app.
 
 Reglas de los campos: importes como decimales exactos (`12.5` = `12,50`); notas y textos de
 búsqueda valen si uno contiene al otro, sin acentos ni mayúsculas; el emoji de una categoría nueva
@@ -48,11 +67,33 @@ para comparar modelos y prompts; el segundo, para saber cuánto acierta el asist
 y las categorías nombradas, y eso manda sobre el modelo, que decide lo demás. No borra nada si no se
 ha pedido borrar, no cambia un valor por otro que el usuario no ha dicho y no inventa importes: si
 falta, pregunta. `CategoryHints` es una lista corta de palabras corrientes («luz», «farmacia») con su
-categoría de serie. Las reglas deben valer para cualquier frase: no se añaden palabras solo para que
+categoría de serie. También junta los céntimos dichos en voz alta («doce con cincuenta»), calcula precios
+por unidad y repartos («tres entradas a 9», «60 entre tres»), pregunta si se duda entre dos importes y no
+apunta intenciones, condiciones ni gastos ajenos («casi me compro…», «mi vecino paga…»).
+`ConversationMemory` recuerda solo la última tarjeta: «no, eran 15», «fue ayer», «ponlo en ocio» o «y otro
+igual» la corrigen, o proponen editar el movimiento si ya se guardó. Las reglas deben valer para cualquier frase: no se añaden palabras solo para que
 pase un caso.
 
 Con `LUMA_EVAL_REPLAY=ruta/results.json ./gradlew testDebugUnitTest --tests '*EvalReplayTest*' --rerun -i` se
 vuelven a puntuar respuestas ya grabadas con las reglas actuales, sin teléfono.
+
+### Resultado del 23 de diciembre de 2026: frases variadas
+
+Xiaomi, GPU, lo que propone Luma. Las reglas de la primera ronda se escribieron mirando solo las 37 de
+ajuste; después se miraron las reservadas y se hizo la segunda ronda, así que la última columna ya no mide
+frases nuevas. Las dos rondas se calculan con las mismas respuestas grabadas (`EvalReplayTest`).
+
+| Modelo | Frases | Antes: exactas / graves | Primera ronda | Segunda ronda |
+|---|---|---|---|---|
+| Gemma 4 E2B | Ajuste (37) | 20 / 12 | 37 / 0 | 71 / 0 de las 74 |
+| Gemma 4 E2B | Reservadas (37) | 19 / 13 | 25 / 8 | incluidas arriba |
+| LFM3 1.7B | Ajuste (37) | 14 / 12 | 30 / 1 | 58 / 0 de las 74 |
+| LFM3 1.7B | Reservadas (37) | 13 / 14 | 17 / 11 | incluidas arriba |
+
+El dato más parecido al uso real es el de las reservadas en la primera ronda. Las 112 frases anteriores no
+empeoran: Gemma 110 exactas y ninguna grave; LFM3, 106 y una grave (un borrado buscado entre los mensuales).
+Con Gemma solo quedan categorías discutibles. **Pendiente:** medir en el teléfono las 38 reservadas nuevas
+(`--set holdout`), que son las que dirán cuánto valen las reglas de la segunda ronda.
 
 ### Resultado del 22 de diciembre de 2026
 
@@ -101,7 +142,7 @@ Para otro modelo `.litertlm`:
 tools/run_assistant_eval.sh --model ~/Descargas/LFM2.5-1.2B-Instruct.litertlm --name lfm2.5-1.2b
 ```
 
-Opciones: `--set tuning|holdout|all` (batería, frases reservadas o las dos), `--backend auto|gpu|cpu`, `--cases gasto,borrar-varios` (identificadores o prefijos),
+Opciones: `--set tuning|variety|holdout|new|all` (batería, solo las variadas, las reservadas, variadas y reservadas, o todas), `--backend auto|gpu|cpu`, `--cases gasto,borrar-varios` (identificadores o prefijos),
 `--thinking true|false` (razonamiento previo), `--fresh-engine` (un motor por caso), `--max-tokens N`,
 `--no-stats` y `--skip-build`. Para diagnosticar el motor: `--constrained`, `--sampler greedy|model|lowtemp`
 y `--only-tools crear_movimientos,…` (acorta el prompt). Para LFM3: `--thinking false --fresh-engine`.
