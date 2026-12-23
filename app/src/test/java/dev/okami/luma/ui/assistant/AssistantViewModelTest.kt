@@ -164,6 +164,26 @@ class AssistantViewModelTest {
         assertEquals("9" to "leisure", draft.amountText to draft.categoryId)
     }
 
+    /** «No, eran 15» corrige la tarjeta abierta con lo que ya había en ella; una vez guardada, propone editar el movimiento. */
+    @Test fun `a correction changes the card or the saved movement`() = runTest {
+        engine.reply = calls("crear_movimientos", mapOf("movimientos" to listOf(mapOf("importe" to "12", "nota" to "Cine", "categoria" to "Ocio"))))
+        val model = ready()
+        model.sendText("12 de cine")
+        model.sendText("no, eran 15")
+        val draft = (model.uiState.value.proposal as AssistantProposal.CreateMovements).drafts.single()
+        assertEquals(listOf("15", "leisure", "Cine", "false"), listOf(draft.amountText, draft.categoryId, draft.description, draft.amountNeedsReview.toString()))
+        model.confirm()
+        model.sendText("no, eran 18")
+        val edit = model.uiState.value.proposal as AssistantProposal.EditMovement
+        assertEquals("18", edit.changes.amountText)
+        assertEquals(1, transactions.items.size)
+        // Descartar la tarjeta también la olvida: el siguiente mensaje empieza de cero.
+        model.discard()
+        engine.reply = ModelReply.Text("¿Qué quieres apuntar?")
+        model.sendText("no, eran 20")
+        assertNull(model.uiState.value.proposal as? AssistantProposal.EditMovement)
+    }
+
     /** Deshacer elimina lo que se acaba de crear. */
     @Test fun `undo removes created movements`() = runTest {
         engine.reply = calls("crear_movimientos", mapOf("movimientos" to listOf(mapOf("importe" to "5"))))

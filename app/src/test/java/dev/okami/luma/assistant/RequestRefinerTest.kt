@@ -55,6 +55,38 @@ class RequestRefinerTest {
         assertEquals(false, (refine("Borra el taxi y apunta 5 de café", mixed).requests.first() as ParsedRequest.Delete).all)
     }
 
+    /** Lo que no ha pasado, no es del usuario o es una pregunta no se apunta aunque el modelo lo proponga. */
+    @Test fun `what did not happen is never recorded`() {
+        val create = call("crear_movimientos", "movimientos" to listOf(mapOf("tipo" to "gasto", "importe" to "80", "categoria" to "Ocio")))
+        listOf(
+            "Casi me compro unas zapatillas de 80", "Al final no compré las entradas de 80", "El móvil que quiero cuesta 80", "Si me toca la lotería gasto 80",
+            "Mi hermana se ha gastado 80 en un bolso", "¿Cuánto es 80 por 4?", "Voy a comprar un libro de 80",
+        ).forEach { assertTrue(it, refine(it, create).requests.isEmpty()) }
+        listOf("Me he comprado unas zapatillas de 80", "Casi 80 euros en el cine", "Sí, 80 de cine", "Apunta 80 que se ha gastado Ana", "¿Me apuntas 80 de cine?", "Lo que quería me costó 80")
+            .forEach { assertEquals(it, listOf("80"), drafts(refine(it, create)).map { draft -> draft.amountText }) }
+    }
+
+    /** Las cuentas las hace Luma con decimales exactos, acierte o no el modelo. */
+    @Test fun `unit prices and halves are computed exactly`() {
+        val wrong = call("crear_movimientos", "movimientos" to listOf(mapOf("tipo" to "gasto", "importe" to "9", "categoria" to "Ocio")))
+        mapOf(
+            "Tres entradas a 9 euros cada una" to "27", "2 cervezas a 1,35" to "2,70", "A medias con Ana, 40 en total" to "20",
+            "A medias con Ana, 25,25 en total" to "12,63", "A medias con Ana, puse 20" to "20", "El día 3 fruta a 9 euros" to "9",
+        ).forEach { (text, expected) -> assertEquals(text, listOf(expected), drafts(refine(text, wrong)).map { it.amountText }) }
+    }
+
+    /** Si solo se dice el periodo, la fecha cae dentro de él; la del modelo vale si ya lo hace. */
+    @Test fun `a period keeps the date inside it`() {
+        /** Fecha propuesta para un mensaje cuando el modelo responde con otra. */
+        fun dateOf(text: String, model: String) =
+            drafts(refine(text, call("crear_movimientos", "fecha" to model, "movimientos" to listOf(mapOf("importe" to "60"))))).single().dateText
+        assertEquals("13/12/2026", dateOf("El finde gasté 60 en copas", "2026-12-14"))
+        assertEquals("12/12/2026", dateOf("El finde gasté 60 en copas", "2026-12-12"))
+        assertEquals("13/12/2026", dateOf("La semana pasada gasté 60 en pan", "2026-12-14"))
+        assertEquals("30/11/2026", dateOf("En noviembre gasté 60 en ropa", "2026-12-14"))
+        assertEquals("14/12/2026", dateOf("Este mes he gastado 60 en ropa", "2026-12-14"))
+    }
+
     /** Contar algo que ya pasó no es pedir una corrección ni un borrado. */
     @Test fun `past events are new movements`() {
         val create = call("crear_movimientos", "movimientos" to listOf(mapOf("importe" to "30")))

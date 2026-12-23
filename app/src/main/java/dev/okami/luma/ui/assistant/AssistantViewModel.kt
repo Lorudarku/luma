@@ -27,8 +27,8 @@ import dev.okami.luma.assistant.QuestionAnswer
 import dev.okami.luma.assistant.QuestionMetric
 import dev.okami.luma.assistant.QuestionResolver
 import dev.okami.luma.assistant.RequestRefiner
-import dev.okami.luma.assistant.LimitFollowUp
-import dev.okami.luma.assistant.UserMessage
+import dev.okami.luma.assistant.ConversationMemory
+import dev.okami.luma.assistant.NextStep
 import dev.okami.luma.assistant.buildAssistantInstructions
 import dev.okami.luma.domain.model.Category
 import dev.okami.luma.domain.model.MAX_CATEGORY_EMOJI_CODE_POINTS
@@ -133,9 +133,6 @@ private sealed interface UndoAction {
     data class RestoreLimit(val categoryId: String, val limit: Money?) : UndoAction
 }
 
-/** Grupos de cifras de un texto, para comparar lo que dice el modelo con lo que dijo el usuario. */
-private val FIGURES = Regex("\\d+")
-
 /**
  * Lleva la conversación con el asistente y convierte sus propuestas en escrituras confirmadas.
  *
@@ -160,11 +157,8 @@ class AssistantViewModel(
     private var nextEntryId = 0L
     private val undoActions = mutableMapOf<Long, UndoAction>()
 
-    /** Mensaje al que le faltaba el importe; se completa si el usuario contesta solo con él. */
-    private var waitingForAmount: String? = null
-
-    /** Categoría del límite del que se acaba de hablar, para entender «súbelo a 300». */
-    private var recentLimitCategory: String? = null
+    /** Lo que hace falta del mensaje anterior para entender el siguiente. */
+    private val memory = ConversationMemory()
 
     init {
         viewModelScope.launch {
@@ -266,7 +260,10 @@ class AssistantViewModel(
     private fun run(entry: ChatEntry, work: suspend (AssistantEngine) -> Unit) {
         val current = engine ?: return
         if (_uiState.value.thinking) return
-        // 1. Lo nuevo sustituye a lo que no se confirmó.
+        // 1. Lo nuevo sustituye a lo que no se confirmó, pero «no, eran 15» aún puede corregirlo.
+        (_uiState.value.proposal as? AssistantProposal.CreateMovements)?.let { card ->
+            memory.talkedAboutCard(card.drafts.takeIf { card.adjustment == null }.orEmpty(), saved = false)
+        }
         _uiState.update { it.copy(entries = it.entries + entry, thinking = true, proposal = null, draftErrors = emptyMap()) }
         request = viewModelScope.launch {
             try {
@@ -287,21 +284,20 @@ class AssistantViewModel(
     /**
      * Pide al modelo que interprete un texto y lo convierte en tarjeta o frase.
      *
-     * Pasos: 0) lo que solo se entiende con el mensaje anterior («¿y en octubre?», «súbelo a 300», «20
-     * euros») se resuelve sin el modelo; 1) el contexto se reconstruye cada vez (día y categorías
+     * Pasos: 0) lo que solo se entiende con el mensaje anterior («¿y en octubre?», «súbelo a 300», «no, eran
+     * 15», «20 euros») se resuelve sin el modelo; 1) el contexto se reconstruye cada vez (día y categorías
      * actuales); 2) [RequestRefiner] contrasta la respuesta con lo que dijo el usuario; 3) una propuesta
      * cierra el tema; una pregunta del modelo lo mantiene abierto para la respuesta del usuario.
      */
     private suspend fun interpret(current: AssistantEngine, text: String) {
         val state = _uiState.value
-        val limitCategory = recentLimitCategory.also { recentLimitCategory = null }
-        val incomplete = waitingForAmount.also { waitingForAmount = null }
-        // 0. Solo si lo último que dijo el asistente fue eso mismo.
-        state.entries.lastOrNull { it.role == ChatRole.ASSISTANT }?.answer
-            ?.let { QuestionResolver.followUp(text, it.question, state.categories, today()) }
-            ?.let { return addAnswer(it) }
-        limitCategory?.let { LimitFollowUp.find(text, it) }?.let { return propose(listOf(it), text) }
-        val request = if (incomplete != null && isOnlyAmount(text)) "$incomplete, $text" else text
+        // 0. Solo cuenta una pregunta si fue lo último que respondió el asistente.
+        val answered = state.entries.lastOrNull { it.role == ChatRole.ASSISTANT }?.answer?.question
+        val request = when (val next = memory.next(text, answered, state.categories, today())) {
+            is NextStep.Answer -> return addAnswer(next.question)
+            is NextStep.Propose -> return propose(listOf(next.request), next.context)
+            is NextStep.AskModel -> next.text
+        }
         // 1. Si cambia el día o las categorías, el modelo lo sabe.
         val context = AssistantContext(
             buildAssistantInstructions(today(), state.categories),
@@ -310,31 +306,16 @@ class AssistantViewModel(
         val reply = current.send(request, context)
         // 2. El texto del usuario manda sobre lo que proponga el modelo.
         val understood = RequestRefiner.refine(reply, request, state.categories, today())
-        val answer = (reply as? ModelReply.Text)?.text
         // 3. Tarjeta, respuesta o frase.
+        val keepsTopic = memory.remember(request, understood, reply, today())
+        if (!keepsTopic) current.startNewTopic()
         when {
-            understood.requests.isNotEmpty() -> {
-                current.startNewTopic()
-                propose(understood.requests, request)
-            }
-            understood.missingAmount -> {
-                current.startNewTopic()
-                waitingForAmount = request
-                addNote(AssistantNote.MISSING_AMOUNT)
-            }
-            answer.isNullOrBlank() || inventsFigures(answer, request) -> {
-                current.startNewTopic()
-                addNote(AssistantNote.NOT_UNDERSTOOD)
-            }
-            else -> {
-                waitingForAmount = request.takeIf { UserMessage(it, today(), emptyList()).amounts.isEmpty() }
-                addAssistant(ChatEntry(newId(), ChatRole.ASSISTANT, text = answer))
-            }
+            understood.requests.isNotEmpty() -> propose(understood.requests, request)
+            understood.missingAmount -> addNote(AssistantNote.MISSING_AMOUNT)
+            keepsTopic -> addAssistant(ChatEntry(newId(), ChatRole.ASSISTANT, text = (reply as? ModelReply.Text)?.text))
+            else -> addNote(AssistantNote.NOT_UNDERSTOOD)
         }
     }
-
-    /** Indica si el mensaje es solo un importe («20», «fueron 12,50 euros»), sin nada más que apuntar. */
-    private fun isOnlyAmount(text: String): Boolean = UserMessage(text, today(), emptyList()).let { it.amounts.size == 1 && it.nameIn() == null }
 
     /**
      * Convierte las peticiones ya contrastadas en una respuesta o en una tarjeta.
@@ -368,7 +349,7 @@ class AssistantViewModel(
         // 5. Un importe que el usuario no escribió se resalta; una categoría repetida se avisa antes de confirmar.
         val checked = AmountCrossCheck.mark(proposal, userText)
         addNote(AssistantNote.PROPOSAL)
-        recentLimitCategory = (checked as? AssistantProposal.SetLimit)?.categoryId
+        memory.talkedAboutLimit((checked as? AssistantProposal.SetLimit)?.categoryId)
         _uiState.update { it.copy(proposal = checked, draftErrors = categoryErrors(checked, categories)) }
     }
 
@@ -430,18 +411,8 @@ class AssistantViewModel(
         val movements = transactions.findBetween(from, to, Int.MAX_VALUE)
         val categories = _uiState.value.categories
         val answer = withContext(computeDispatcher) { QuestionResolver.answer(question, movements, categories, clock.zone) }
-        if (question.metric == QuestionMetric.LIMIT) recentLimitCategory = question.categoryId
+        if (question.metric == QuestionMetric.LIMIT) memory.talkedAboutLimit(question.categoryId)
         addAssistant(ChatEntry(newId(), ChatRole.ASSISTANT, answer = answer))
-    }
-
-    /**
-     * Detecta una frase del modelo con cifras que el usuario no ha escrito.
-     *
-     * El modelo no ve los movimientos: un importe suyo en una respuesta libre siempre es inventado.
-     */
-    private fun inventsFigures(reply: String, userText: String): Boolean {
-        val said = FIGURES.findAll(userText).map { it.value }.toSet()
-        return FIGURES.findAll(reply).any { it.value !in said }
     }
 
     /**
@@ -602,7 +573,7 @@ class AssistantViewModel(
                 amountNeedsReview = proposal.amountNeedsReview && amountText == proposal.amountText,
             )
         }
-        recentLimitCategory = categoryId
+        memory.talkedAboutLimit(categoryId)
     }
 
     /** Elige si al borrar un mensual se borran también los movimientos que ya creó. */
@@ -676,6 +647,7 @@ class AssistantViewModel(
         transactions.addAll(created)
         // 4. El resultado queda en el chat con opción de deshacer.
         finish(AssistantNote.SAVED, created.size, UndoAction.RemoveCreated(created.map { it.id }))
+        memory.talkedAboutCard(proposal.drafts.takeIf { proposal.adjustment == null }.orEmpty(), saved = true)
     }
 
     /**
@@ -828,7 +800,7 @@ class AssistantViewModel(
         // 3. Los movimientos no cambian.
         categoryRepository.update(category.copy(monthlyLimit = limit))
         finish(AssistantNote.LIMIT_SAVED, 1, UndoAction.RestoreLimit(category.id, category.monthlyLimit))
-        recentLimitCategory = category.id
+        memory.talkedAboutLimit(category.id)
     }
 
     /** Quita el límite de la categoría elegida, sin tocar sus movimientos, y permite deshacerlo. */
@@ -854,6 +826,7 @@ class AssistantViewModel(
      */
     fun undo(entryId: Long) {
         val action = undoActions.remove(entryId) ?: return
+        memory.talkedAboutCard(emptyList(), saved = false)
         _uiState.update { state -> state.copy(entries = state.entries.map { if (it.id == entryId) it.copy(canUndo = false) else it }) }
         viewModelScope.launch {
             try {
