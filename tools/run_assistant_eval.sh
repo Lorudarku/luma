@@ -7,7 +7,8 @@
 #   tools/run_assistant_eval.sh --model ~/modelos/LFM2.5-1.2B-Instruct.litertlm --name lfm2.5-1.2b
 #   tools/run_assistant_eval.sh --backend cpu --cases gasto,borrar-varios
 #   tools/run_assistant_eval.sh --skip-build          # no recompila ni reinstala
-#   --set tuning|holdout|all  batería (por defecto), frases reservadas o las dos
+#   --set tuning|variety|holdout|new|all  batería (por defecto), solo sus frases variadas, las
+#                           reservadas, variadas y reservadas, o todas
 #   --thinking true|false   pide o quita el razonamiento previo del modelo
 #   --fresh-engine          un motor nuevo por caso (modelos LFM en LiteRT-LM < 0.20)
 #   --no-stats              no pide medidas al runtime

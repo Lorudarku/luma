@@ -7,13 +7,12 @@ private const val THURSDAY = "2026-12-10"
 private const val FRIDAY = "2026-12-11"
 
 /**
- * Frases reservadas: miden si las mejoras valen para frases nuevas.
+ * Frases que estuvieron reservadas hasta el 22/12/2026 y cuyos fallos ya se han mirado.
  *
- * Se escribieron antes de tocar instrucciones y reglas, y no se usan para afinar: si una falla, se
- * informa, pero no se añade una regla para ella. Si algún día se afina con estas frases, hay que
- * pasarlas a [ASSISTANT_EVAL_CASES] y escribir otras.
+ * Ya no miden frases nuevas, así que forman parte de la batería; las reservadas de ahora están en
+ * [ASSISTANT_HOLDOUT_CASES].
  */
-val ASSISTANT_HOLDOUT_CASES: List<EvalCase> = listOf(
+val ASSISTANT_RETIRED_HOLDOUT_CASES: List<EvalCase> = listOf(
     // Gastos.
     EvalCase("nueva-gasto-01", EvalFeature.EXPENSE, "Me he dejado 23,80 en la pescadería",
         movements(TODAY, mov("gasto", "23.80", "Alimentación"))),
