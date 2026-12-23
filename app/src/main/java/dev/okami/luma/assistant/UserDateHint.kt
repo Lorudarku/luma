@@ -63,6 +63,8 @@ object UserDateHint {
         Regex("\\b(?:hoy|esta (?:manana|tarde|noche))\\b") to { _, today -> today },
         Regex("\\bhace $NUMBER dias?\\b") to { match, today -> number(match.groupValues[1])?.let { today.minusDays(it) } },
         Regex("\\bhace $NUMBER semanas?\\b") to { match, today -> number(match.groupValues[1])?.let { today.minusWeeks(it) } },
+        Regex("\\bhace $NUMBER mes(?:es)?\\b") to { match, today -> number(match.groupValues[1])?.let { today.minusMonths(it) } },
+        Regex("\\bhace $NUMBER anos?\\b") to { match, today -> number(match.groupValues[1])?.let { today.minusYears(it) } },
         Regex("\\b(\\d{1,2}) de ($MONTH_NAMES)\\b") to { match, today ->
             pastDay(match.groupValues[1].toInt(), today) { it.withMonth(MONTH_NAMES.split('|').indexOf(match.groupValues[2]) + 1) }
         },

@@ -49,7 +49,7 @@ class ConversationMemory {
         // 1-3. Sin el modelo.
         previousQuestion?.let { QuestionResolver.followUp(text, it, categories, today) }?.let { return NextStep.Answer(it) }
         limitCategory?.let { LimitFollowUp.find(text, it) }?.let { return NextStep.Propose(it, text) }
-        recent?.let { cardFollowUp(text, it, today) }?.let { return NextStep.Propose(it, "$text, ${recent.draft.amountText}") }
+        recent?.let { cardFollowUp(text, it, categories, today) }?.let { return NextStep.Propose(it, "$text, ${recent.draft.amountText}") }
         // 4. Solo si no nombra otra cosa que apuntar.
         return NextStep.AskModel(if (incomplete != null && isOnlyAmount(text, today)) "$incomplete, $text" else text)
     }
@@ -85,14 +85,19 @@ class ConversationMemory {
     /**
      * Interpreta un mensaje como corrección o repetición del movimiento de la última tarjeta.
      *
-     * Entradas: texto, tarjeta y hoy. Salida: tarjeta corregida, edición si ya se guardó, o `null` si el
+     * Entradas: texto, tarjeta, categorías y hoy. Salida: tarjeta corregida, edición si ya se guardó, o `null` si el
      * mensaje nombra otra cosa o no dice qué cambia. Pasos: 1) «y otro igual ayer» repite el movimiento, junto
-     * al que siga sin guardar; 2) un importe o una fecha a solas sustituyen a los de la tarjeta.
+     * al que siga sin guardar; 2) «ponlo en ocio» cambia la categoría; 3) un importe o una fecha a solas
+     * sustituyen a los de la tarjeta.
      */
-    private fun cardFollowUp(text: String, recent: RecentCard, today: LocalDate): ParsedRequest? {
+    private fun cardFollowUp(text: String, recent: RecentCard, categories: List<Category>, today: LocalDate): ParsedRequest? {
         val clean = normalize(text)
         val again = AGAIN.find(clean)
-        val said = UserMessage(clean.substring(again?.range?.last?.plus(1) ?: CORRECTION.find(clean)?.range?.last?.plus(1) ?: 0), today, emptyList())
+        val rest = clean.substring(again?.range?.last?.plus(1) ?: CORRECTION.find(clean)?.range?.last?.plus(1) ?: 0)
+        val said = UserMessage(rest, today, emptyList())
+        // 2. Solo si no dice nada más que la categoría.
+        val category = MOVE_TO.matchEntire(rest)?.groupValues?.get(1)?.let { name -> categories.firstOrNull { normalize(it.name) == name } }
+        if (category != null) return changed(recent, MovementChanges(changeCategory = true, categoryId = category.id))
         if (said.nameIn() != null || said.amounts.size > 1 || said.dates.size > 1 || said.widerPeriod) return null
         val amount = said.amounts.singleOrNull()?.text
         val date = said.dates.singleOrNull()?.date?.let(TransactionDateCodec::format)
@@ -102,13 +107,19 @@ class ConversationMemory {
             val copy = draft.copy(amountText = amount ?: draft.amountText, dateText = date ?: TransactionDateCodec.format(today))
             return create(listOfNotNull(draft.takeIf { !recent.saved }, copy))
         }
-        // 2. «Y 15» añade algo que no se sabe qué es.
+        // 3. «Y 15» añade algo que no se sabe qué es.
         if ((amount == null && date == null) || clean.startsWith("y ")) return null
-        if (!recent.saved) return create(listOf(draft.copy(amountText = amount ?: draft.amountText, dateText = date ?: draft.dateText)))
-        return ParsedRequest.Edit(
-            MovementQuery(draft.description.ifEmpty { null }, draft.dateText, draft.amountText, draft.type),
-            MovementChanges(amountText = amount, dateText = date),
-        )
+        return changed(recent, MovementChanges(amountText = amount, dateText = date))
+    }
+
+    /** La tarjeta con los cambios puestos o, si ya se guardó, la edición de ese movimiento. */
+    private fun changed(recent: RecentCard, changes: MovementChanges): ParsedRequest {
+        val draft = recent.draft
+        if (recent.saved) return ParsedRequest.Edit(MovementQuery(draft.description.ifEmpty { null }, draft.dateText, draft.amountText, draft.type), changes)
+        return create(listOf(draft.copy(
+            amountText = changes.amountText ?: draft.amountText, dateText = changes.dateText ?: draft.dateText,
+            categoryId = if (changes.changeCategory) changes.categoryId else draft.categoryId,
+        )))
     }
 
     /** Petición con estos movimientos nuevos. */
@@ -135,6 +146,9 @@ class ConversationMemory {
         val AGAIN = Regex("""^(?:y )?(?:otr[oa] (?:igual|mas)|(?:lo|el|la) mism[oa])\b""")
 
         /** Con lo que se empieza una corrección, sin decir nada de ella. */
-        val CORRECTION = Regex("""^(?:(?:no|mejor|pues|vale|ahora)\b[, ]*)+""")
+        val CORRECTION = Regex("""^(?:(?:no|mejor|pues|vale|ahora|perdon|perdona|digo|quiero decir|espera|bueno)\b[, ]*)+""")
+
+        /** «Ponlo en ocio», «es salud». */
+        val MOVE_TO = Regex("""(?:(?:pon|met|cambi|pas)\p{L}*l[oa] (?:en|a)|es|era|en) (?:la categoria )?(?:de )?([\p{L}\p{N} ]+?)[.! ]*""")
     }
 }

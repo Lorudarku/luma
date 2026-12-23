@@ -40,14 +40,14 @@ class UserMessageTest {
 
     /** Si el usuario duda entre dos importes, no se elige ninguno. */
     @Test fun `a choice between two amounts is no amount`() {
-        listOf("unos 20 o 30 euros en la cena", "12,50 o 13 de pan", "veinte o treinta euros").forEach { assertEquals(it, emptyList<String>(), message(it).amounts.map { it.text }) }
+        listOf("unos 20 o 30 euros en la cena", "12,50 o 13 de pan", "veinte o treinta euros", "entre 10 y 15 euros en el bar").forEach { assertEquals(it, emptyList<String>(), message(it).amounts.map { it.text }) }
         assertEquals(listOf("25"), message("unos 20 o 30 euros en la cena, 25").amounts.map { it.text })
     }
 
     /** Cada expresión da un solo día, nunca futuro. */
     @Test fun `dates are read from the sentence`() {
         mapOf(
-            "ayer" to "2026-12-13", "antes de ayer" to "2026-12-12", "hace dos días" to "2026-12-12", "hace una semana" to "2026-12-07",
+            "ayer" to "2026-12-13", "antes de ayer" to "2026-12-12", "hace dos días" to "2026-12-12", "hace una semana" to "2026-12-07", "hace un mes" to "2026-11-14", "hace dos años" to "2024-12-14",
             "el sábado" to "2026-12-12", "el lunes" to "2026-12-07", "el día 20" to "2026-11-20", "el 3 de marzo" to "2026-03-03",
             "el 25 de diciembre" to "2025-12-25",
         ).forEach { (text, expected) -> assertEquals(text, listOf(LocalDate.parse(expected)), message(text).dates.map { it.date }) }

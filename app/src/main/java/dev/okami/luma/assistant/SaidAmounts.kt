@@ -75,8 +75,10 @@ object SaidAmounts {
     /** Con letras y sin moneda, un número menor suele contar cosas o personas («fuimos los dos al cine»). */
     private const val MIN_BARE_WORDS = 10
 
-    /** «Unos 20 o 30 euros»: no se sabe cuál de los dos fue. */
-    private val EITHER = Regex("""(?<![\d.,])(?:\d+(?:[.,]\d+)?|$WHOLE)(?:$CURRENCY)? o (?:\d+(?:[.,]\d+)?|$WHOLE)\b(?![.,]\d)(?:$CURRENCY)?""")
+    private val ANY_AMOUNT = "(?:\\d+(?:[.,]\\d+)?|$WHOLE)\\b(?![.,]\\d)(?:$CURRENCY)?"
+
+    /** «Unos 20 o 30 euros», «entre 10 y 15»: no se sabe cuál de los dos fue. */
+    private val EITHER = Regex("""(?<![\d.,])$ANY_AMOUNT o $ANY_AMOUNT|\bentre $ANY_AMOUNT y $ANY_AMOUNT""")
 
     /** «Tres entradas a 9 euros»: cuántas y a cuánto cada una. */
     private val EACH = Regex("""(?<!\bdia )(?<!\bel )\b(\d{1,2}|${WORDS_TO_99.keys.joinToString("|")}) \p{L}{2,}s(?: \p{L}+){0,3}? a $""")

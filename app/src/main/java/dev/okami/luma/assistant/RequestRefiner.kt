@@ -34,6 +34,7 @@ data class Interpretation(val requests: List<ParsedRequest>, val missingAmount: 
 object RequestRefiner {
     private const val NUM = """(\d+(?:[.,]\d+)*)"""
     private const val CUR = """\s*(?:€|euros?|eur|pavos?)?"""
+    private val SHARES = mapOf("dos" to 2, "tres" to 3, "cuatro" to 4, "cinco" to 5, "seis" to 6, "siete" to 7, "ocho" to 8, "nueve" to 9, "diez" to 10)
     private const val WAS = "(?:fue|fueron|era|eran|es|son|costo|costaron)"
 
     /** «Cancelé el viaje» cuenta algo que ya pasó: sin acentos se confunde con «cancele», así que no se admite. */
@@ -58,6 +59,8 @@ object RequestRefiner {
         """\b(?:cambia(?:me|lo|la)?|cambiar(?:lo|la)|(?:quiero|puedes) cambiar|corrige\w*|corregir|modifica\w*|rectifica\w*|en realidad|pasa(?:lo|la)?|mueve\w*)\b|\bpon(?:me|lo|la)? (?:lo |la |el )?(?:de |en )\b""" +
             """|\bno $WAS\b|,\s*(?:y )?no (?:\d|un[ao]?\b)|\b$WAS un (?:gasto|ingreso)\b""",
     )
+
+    private val WAS_WORD = Regex("""\b$WAS\b""")
 
     /** «El taxi fue ayer» corrige la fecha, pero «la cena fue ayer, 30 euros» es un gasto nuevo. */
     private val EDIT_DATE = Regex("""\b$WAS (?:el |ayer\b|hoy\b|anteayer\b)""")
@@ -89,13 +92,21 @@ object RequestRefiner {
 
     /**
      * Gastos que no han ocurrido o que no son del usuario: «casi me compro…», «no compré…», «quiero comprar…»,
-     * «mi hermana se ha gastado…».
+     * «… pero no me lo he llevado», «mi hermana se ha gastado…», «mi vecino paga…».
      */
     private val NOT_MINE_OR_NOT_YET = Regex(
-        """\bcasi (?:me |nos |lo |la )*(?:compr|gast|pag|cog|pid)""" +
+        """\ba punto de\b|\bcasi (?:me |nos |lo |la )*(?:compr|gast|pag|cog|pid)""" +
             """|\bno (?:me |nos |lo |la |los |las |he |hemos )*(?:compr|gast|pag)\w*""" +
             """|\bque quiero\b|\bquiero comprar|\bquisiera\b|\bme gustaria\b|\bvoy a (?:comprar|gastar|pagar)""" +
-            """|\b(?:se|le|les) (?:ha|han) (?:gastado|comprado)\b|\bse (?:gasto|gastaron|compro|compraron)\b""",
+            """|\b(?:se|le|les) (?:ha|han) (?:gastado|comprado)\b|\bse (?:gasto|gastaron|compro|compraron)\b""" +
+            """|\bpero (?:al final )?no (?:me |nos |lo |la |los |las )*(?:he|hemos|compr|cog|llev)""" +
+            """|\b(?:mi|mis|su|sus) \p{L}+ (?:pagan?|gastan|cobran?|(?:ha|han) (?:pagado|gastado|comprado|cobrado))\b""",
+    )
+
+    /** Gasto que está por venir. «Esta mañana» y «por la mañana» ya han pasado. */
+    private val NOT_YET = Regex(
+        """\b(?:que viene|proxim[oa]s?)\b|(?<!esta )(?<!la )(?<!de )\bmanana\b|\b(?:tengo|tenemos|hay) que (?:comprar|pagar)""" +
+            """|\b(?:sera|seran|costara|costaran|pagare|pagaremos|comprare|compraremos|gastare|gastaremos)\b""",
     )
 
     /** «Si me toca la lotería…» es una condición; «sí, 20 de pan» lleva acento o coma. */
@@ -106,7 +117,15 @@ object RequestRefiner {
 
     /** «A medias con Ana, 40 en total»: al usuario le toca la mitad. */
     private val HALF = Regex("""\ba medias\b""")
+
+    /** «60 entre tres» o «entre 4 amigos»: cuántos pagan. «Entre dos tiendas» no reparte nada. */
+    private val SHARED = Regex("""\bentre (?:los |las )?(\d{1,2}|${SHARES.keys.joinToString("|")})(?: (?:personas|amig[oa]s|colegas))?(?=\s*(?:$|[,.;!]|(?:y|en|de|del|el|la|hoy|ayer)\b))""")
     private val IN_TOTAL = Regex("""\b(?:en|de) total\b""")
+
+    /** Palabras de un dinero que puede entrar aunque no haya verbo («propinas 12», «bizum de Ana 20»). */
+    private val MAYBE_INCOME = Regex(
+        """\b(?:ingresos?|bizum|transferencia|propinas?|beca|premio|loteria|paga|herencia|pension|paro|subsidio|ayuda|intereses|dividendos?|extra|clases?|trabajos?|encargos?|factura)\b""",
+    )
 
     /** Acción que pide el mensaje. */
     private enum class Intent { ASK, SET_LIMIT, REMOVE_LIMIT, BALANCE, CREATE_CATEGORY, DELETE_CATEGORY, EDIT, DELETE_MONTHLY, DELETE, CREATE_MONTHLY, CREATE }
@@ -145,8 +164,11 @@ object RequestRefiner {
             Intent.DELETE_MONTHLY -> deleteMonthly(first, said)
             Intent.DELETE -> delete(parsed, said)
             Intent.CREATE_MONTHLY -> if (happened(said)) createMonthly(proposal, said) else NOTHING
-            Intent.CREATE -> if (happened(said)) create(parsed, said) else NOTHING
-            null -> NOTHING
+            Intent.CREATE -> if (happened(said) && !comesLater(said)) create(parsed, said) else NOTHING
+            // «Me han pagado la clase» cuenta un movimiento: si el modelo no lo ve, se pregunta cuánto fue.
+            null -> if (called && said.amounts.isEmpty() && said.has(FLOW) && said.nameIn() != null && !question && happened(said) && !comesLater(said)) {
+                Interpretation(emptyList(), missingAmount = true)
+            } else NOTHING
         }
     }
 
@@ -160,6 +182,9 @@ object RequestRefiner {
      */
     private fun happened(said: UserMessage): Boolean =
         said.has(RECORD) || !(said.has(NOT_MINE_OR_NOT_YET) || CONDITION.containsMatchIn(said.raw.trim()) || said.has(OPEN_QUESTION))
+
+    /** Indica si el gasto está por venir; «pagué la cuota del mes que viene» ya ha pasado. */
+    private fun comesLater(said: UserMessage): Boolean = said.has(NOT_YET) && !said.has(RECORD) && !said.has(ALREADY_SPENT)
 
     /** Interpretación con una sola petición. */
     private fun one(request: ParsedRequest) = Interpretation(listOf(request))
@@ -199,7 +224,8 @@ object RequestRefiner {
     private fun modelIntent(said: UserMessage, model: ParsedRequest?, called: Boolean): Intent? {
         val create = Intent.CREATE.takeIf { said.amounts.isNotEmpty() }
         return when (model) {
-            is ParsedRequest.Edit -> if (!said.has(FLOW) && edit(model, said).requests.isNotEmpty()) Intent.EDIT else create
+            // «El cine nueve euros» no corrige nada: con importe hace falta un «fue» o un «eran».
+            is ParsedRequest.Edit -> if (!said.has(FLOW) && (create == null || said.has(WAS_WORD)) && edit(model, said).requests.isNotEmpty()) Intent.EDIT else create
             is ParsedRequest.AdjustBalance -> if (said.has(HAVE_MONEY) && create != null) Intent.BALANCE else create
             is ParsedRequest.SetLimit -> if (said.has(FLOW)) create else create?.let { Intent.SET_LIMIT }
             // «Taxi 8 pavos» no pregunta nada.
@@ -430,13 +456,17 @@ object RequestRefiner {
      *
      * Entradas: mensaje, importe y si es el único. Salida: importe con coma decimal, que la tarjeta marca
      * para revisar si no está escrito tal cual. Pasos: 1) «tres entradas a 9» son 27; 2) «a medias, 40 en
-     * total» son 20, con el céntimo impar redondeado hacia arriba.
+     * total» son 20 y «60 entre tres», también, redondeado al céntimo.
      */
     private fun payable(said: UserMessage, amount: SaidAmount, single: Boolean): String {
         val total = SaidAmounts.total(said.clean, amount)
-        if (!single || !said.has(HALF) || !said.has(IN_TOTAL)) return total
-        val half = decimal(total)?.divide(BigDecimal(2), 2, RoundingMode.HALF_UP) ?: return total
-        return half.stripTrailingZeros().toPlainString().replace('.', ',')
+        val shares = when {
+            !single -> null
+            said.has(HALF) && said.has(IN_TOTAL) -> 2
+            else -> SHARED.find(said.clean)?.groupValues?.get(1)?.let { SHARES[it] ?: it.toIntOrNull() }?.takeIf { it > 0 }
+        } ?: return total
+        val part = decimal(total)?.divide(BigDecimal(shares), 2, RoundingMode.HALF_UP) ?: return total
+        return part.stripTrailingZeros().toPlainString().replace('.', ',')
     }
 
     /**
@@ -447,7 +477,8 @@ object RequestRefiner {
      */
     private fun draftFor(said: UserMessage, amount: SaidAmount, segment: IntRange, model: MovementDraft?, flow: TransactionType?, dateText: String): MovementDraft {
         val hint = said.hintIn(segment)
-        val type = flow ?: if (hint != null) TransactionType.EXPENSE else model?.type ?: TransactionType.EXPENSE
+        // Sin nada que hable de cobrar, «flores 15 euros» es un gasto aunque el modelo diga otra cosa.
+        val type = flow ?: model?.type?.takeIf { hint == null && said.has(MAYBE_INCOME) } ?: TransactionType.EXPENSE
         val own = model?.categoryId?.takeIf { id -> said.categories.any { it.id == id && !it.isDefault } }
         val named = QuestionResolver.categoryNamedIn(said.clean.substring(segment), said.categories)
         // Con varios importes el modelo copia a veces el mensaje entero en cada nota.
