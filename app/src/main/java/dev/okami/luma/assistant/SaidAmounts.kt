@@ -1,6 +1,7 @@
 package dev.okami.luma.assistant
 
 import java.math.BigDecimal
+import java.math.RoundingMode
 
 /** Importe dicho por el usuario: [text] editable con coma decimal y [range] dentro del texto normalizado. */
 data class SaidAmount(val text: String, val range: IntRange, val negative: Boolean = false)
@@ -27,7 +28,7 @@ object SaidAmounts {
         Regex("""\b(?:hace|ultim[oa]s)\s+\d{1,3}\s+(?:dias?|semanas?|mes(?:es)?|anos?)\b"""),
         Regex("""\bel\s+\d{1,2}\b(?![.,]\d)(?!$CURRENCY)"""),
         Regex("""\b(?:a las\s+)?\d{1,2}:\d{2}\b"""),
-        Regex("""\d+(?:[.,]\d+)?\s*%"""),
+        Regex("""\d+(?:[.,]\d+)?\s*%|(?:\d+|\p{L}+) por ciento\b"""),
     )
 
     /** Palabras que pueden seguir a un importe sin moneda; cualquier otra lo convierte en cantidad («2 entradas»). */
@@ -77,8 +78,12 @@ object SaidAmounts {
 
     private val ANY_AMOUNT = "(?:\\d+(?:[.,]\\d+)?|$WHOLE)\\b(?![.,]\\d)(?:$CURRENCY)?"
 
-    /** «Unos 20 o 30 euros», «entre 10 y 15»: no se sabe cuál de los dos fue. */
-    private val EITHER = Regex("""(?<![\d.,])$ANY_AMOUNT o $ANY_AMOUNT|\bentre $ANY_AMOUNT y $ANY_AMOUNT""")
+    /** «Unos 20 o 30 euros», «entre 10 y 15», «40 y pico»: no se sabe cuánto fue. */
+    private val EITHER = Regex("""(?<![\d.,])$ANY_AMOUNT o $ANY_AMOUNT|\bentre $ANY_AMOUNT y $ANY_AMOUNT|(?<![\d.,])$ANY_AMOUNT y (?:pico|algo)\b""")
+
+    /** «Con un 25 % de descuento», detrás de un precio «de 40 euros» o que «costaba 40». */
+    private val DISCOUNT = Regex("""\b(\d{1,2}|$UP_TO_99)\s*(?:%|por ciento) (?:de )?(?:descuento|dto|rebaja|menos)\b""")
+    private val LIST_PRICE_BEFORE = Regex("""\b(?:de|costaba|costaban|valia|valian) $""")
 
     /** «Tres entradas a 9 euros»: cuántas y a cuánto cada una. */
     private val EACH = Regex("""(?<!\bdia )(?<!\bel )\b(\d{1,2}|${WORDS_TO_99.keys.joinToString("|")}) \p{L}{2,}s(?: \p{L}+){0,3}? a $""")
@@ -101,6 +106,19 @@ object SaidAmounts {
         // 4. De «20 o 30» no se elige ninguno.
         val unsure = EITHER.findAll(clean).map { it.range }.toList()
         return found.filter { amount -> unsure.none { overlaps(it, amount.range) } }.sortedBy { it.range.first }
+    }
+
+    /**
+     * Precio rebajado de algo «de 40 euros con un 25 % de descuento» → 30.
+     *
+     * Entradas: texto normalizado e importe ya leído. Salida: lo pagado, redondeado al céntimo, o `null` si no
+     * hay descuento o el importe no es el precio de antes: en «pagué 30 con un 25 % de descuento» ya son 30.
+     */
+    fun discounted(clean: String, amount: SaidAmount): String? {
+        if (!LIST_PRICE_BEFORE.containsMatchIn(clean.substring(0, amount.range.first))) return null
+        val percent = DISCOUNT.find(clean, amount.range.last + 1)?.groupValues?.get(1)?.let { it.toIntOrNull() ?: spelledValue(it) } ?: return null
+        val price = UserMessage.decimal(amount.text)?.takeIf { percent in 1..99 } ?: return null
+        return price.multiply(BigDecimal(100 - percent)).divide(BigDecimal(100), 2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString().replace('.', ',')
     }
 
     /**

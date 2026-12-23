@@ -146,7 +146,7 @@ class ConversationMemory {
         val AGAIN = Regex("""^(?:y )?(?:otr[oa] (?:igual|mas)|(?:lo|el|la) mism[oa])\b""")
 
         /** Con lo que se empieza una corrección, sin decir nada de ella. */
-        val CORRECTION = Regex("""^(?:(?:no|mejor|pues|vale|ahora|perdon|perdona|digo|quiero decir|espera|bueno)\b[, ]*)+""")
+        val CORRECTION = Regex("""^(?:(?:no|mejor|pues|vale|ahora|perdon|perdona|digo|quiero decir|espera|bueno|eso)\b[, ]*)+""")
 
         /** «Ponlo en ocio», «es salud». */
         val MOVE_TO = Regex("""(?:(?:pon|met|cambi|pas)\p{L}*l[oa] (?:en|a)|es|era|en) (?:la categoria )?(?:de )?([\p{L}\p{N} ]+?)[.! ]*""")

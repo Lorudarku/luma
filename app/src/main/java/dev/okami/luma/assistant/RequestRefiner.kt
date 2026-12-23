@@ -95,7 +95,7 @@ object RequestRefiner {
      * «… pero no me lo he llevado», «mi hermana se ha gastado…», «mi vecino paga…».
      */
     private val NOT_MINE_OR_NOT_YET = Regex(
-        """\ba punto de\b|\bcasi (?:me |nos |lo |la )*(?:compr|gast|pag|cog|pid)""" +
+        """\bojala\b|\b(?:pensando|planteando\w*) (?:en )?\p{L}+r(?:me|nos|l[oa]s?)?\b|\bno cuentan?\b|\b(?:hubiera|hubiese|habria)(?:mos)?\b|\ba punto de\b|\bcasi (?:me |nos |lo |la )*(?:compr|gast|pag|cog|pid)""" +
             """|\bno (?:me |nos |lo |la |los |las |he |hemos )*(?:compr|gast|pag)\w*""" +
             """|\bque quiero\b|\bquiero comprar|\bquisiera\b|\bme gustaria\b|\bvoy a (?:comprar|gastar|pagar)""" +
             """|\b(?:se|le|les) (?:ha|han) (?:gastado|comprado)\b|\bse (?:gasto|gastaron|compro|compraron)\b""" +
@@ -113,7 +113,7 @@ object RequestRefiner {
     private val CONDITION = Regex("""^si\s+\p{L}""", RegexOption.IGNORE_CASE)
 
     /** Pregunta de cuentas o de otra cosa: nunca es un movimiento nuevo. */
-    private val OPEN_QUESTION = Regex("""^[¿\s]*(?:cuant[oa]s?|cual(?:es)?|cuando|quien(?:es)?|que|donde|como|por que)\b.*\?""")
+    private val OPEN_QUESTION = Regex("""^[¿\s]*(?:cuant[oa]s?|cual(?:es)?|cuando|quien(?:es)?|que|donde|como|por que|es|son|seria|crees|puedo|deberia)\b.*\?""")
 
     /** «A medias con Ana, 40 en total»: al usuario le toca la mitad. */
     private val HALF = Regex("""\ba medias\b""")
@@ -122,9 +122,13 @@ object RequestRefiner {
     private val SHARED = Regex("""\bentre (?:los |las )?(\d{1,2}|${SHARES.keys.joinToString("|")})(?: (?:personas|amig[oa]s|colegas))?(?=\s*(?:$|[,.;!]|(?:y|en|de|del|el|la|hoy|ayer)\b))""")
     private val IN_TOTAL = Regex("""\b(?:en|de) total\b""")
 
-    /** Palabras de un dinero que puede entrar aunque no haya verbo («propinas 12», «bizum de Ana 20»). */
+    /**
+     * Dinero que puede entrar aunque el verbo no lo aclare: «propinas 12», «bizum de Ana 20» o lo que alguien
+     * le da al usuario («me han soltado cien euros»). Entonces decide el modelo.
+     */
     private val MAYBE_INCOME = Regex(
-        """\b(?:ingresos?|bizum|transferencia|propinas?|beca|premio|loteria|paga|herencia|pension|paro|subsidio|ayuda|intereses|dividendos?|extra|clases?|trabajos?|encargos?|factura)\b""",
+        """\b(?:ingresos?|bizum|transferencia|propinas?|beca|premio|loteria|paga|herencia|pension|paro|subsidio|ayuda|intereses|dividendos?|extra|clases?|trabajos?|encargos?|factura)\b""" +
+            """|\b(?:me|nos) (?:ha|han|da|dan|dio|dieron)\b""",
     )
 
     /** Acción que pide el mensaje. */
@@ -455,11 +459,12 @@ object RequestRefiner {
      * Lo que paga el usuario por un importe que ha dicho.
      *
      * Entradas: mensaje, importe y si es el único. Salida: importe con coma decimal, que la tarjeta marca
-     * para revisar si no está escrito tal cual. Pasos: 1) «tres entradas a 9» son 27; 2) «a medias, 40 en
+     * para revisar si no está escrito tal cual. Pasos: 1) «tres entradas a 9» son 27 y «de 40 con un 25 % de
+     * descuento», 30; 2) «a medias, 40 en
      * total» son 20 y «60 entre tres», también, redondeado al céntimo.
      */
     private fun payable(said: UserMessage, amount: SaidAmount, single: Boolean): String {
-        val total = SaidAmounts.total(said.clean, amount)
+        val total = SaidAmounts.discounted(said.clean, amount) ?: SaidAmounts.total(said.clean, amount)
         val shares = when {
             !single -> null
             said.has(HALF) && said.has(IN_TOTAL) -> 2

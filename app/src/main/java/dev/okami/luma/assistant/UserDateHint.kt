@@ -16,6 +16,8 @@ data class DateMention(val date: LocalDate, val range: IntRange)
  * solo usa lo que el usuario dijo de forma inequívoca («hoy», «ayer», «anteayer», «el día 14»).
  */
 object UserDateHint {
+    /** «Ayer» y sus erratas al teclear deprisa. */
+    private val YESTERDAY = Regex("ayer|ayr|aier|hayer|ayet")
     private val dayOfMonth = Regex("""\bdia\s+(\d{1,2})\b""")
 
     /**
@@ -34,7 +36,7 @@ object UserDateHint {
         return when {
             // 1. Palabras sueltas, no partes de otras.
             "anteayer" in words -> today.minusDays(2)
-            "ayer" in words -> today.minusDays(1)
+            words.any(YESTERDAY::matches) -> today.minusDays(1)
             // 2. Un día que no existe en el mes («día 31» en noviembre) no se ajusta: se descarta.
             dayOfMonth.containsMatchIn(clean) -> dayOfMonth.find(clean)?.groupValues?.get(1)?.toIntOrNull()?.let { day ->
                 val thisMonth = runCatching { today.withDayOfMonth(day) }.getOrNull()
@@ -59,7 +61,7 @@ object UserDateHint {
     /** Expresiones de un día concreto, de la más específica a la más general, y cómo se calculan. */
     private val EXPRESSIONS: List<Pair<Regex, (MatchResult, LocalDate) -> LocalDate?>> = listOf(
         Regex("\\b(?:anteayer|antes de ayer)\\b") to { _, today -> today.minusDays(2) },
-        Regex("\\b(?:ayer|anoche)\\b") to { _, today -> today.minusDays(1) },
+        Regex("\\b(?:$YESTERDAY|anoche)\\b") to { _, today -> today.minusDays(1) },
         Regex("\\b(?:hoy|esta (?:manana|tarde|noche))\\b") to { _, today -> today },
         Regex("\\bhace $NUMBER dias?\\b") to { match, today -> number(match.groupValues[1])?.let { today.minusDays(it) } },
         Regex("\\bhace $NUMBER semanas?\\b") to { match, today -> number(match.groupValues[1])?.let { today.minusWeeks(it) } },

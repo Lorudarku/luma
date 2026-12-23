@@ -19,7 +19,7 @@ class UserMessageTest {
         mapOf(
             "12 de pan" to listOf("12"), "pan 1,20, fruta 4,75" to listOf("1,20", "4,75"), "1.250,50 € de alquiler" to listOf("1250,50"),
             "el día 3 pagué 60" to listOf("60"), "35 euros el 10 de cada mes" to listOf("35"), "el 3 de diciembre, 20" to listOf("20"),
-            "hace 3 días gasté 8" to listOf("8"), "a las 20:30 cené por 15" to listOf("15"), "un 21% de 100 euros" to listOf("100"),
+            "hace 3 días gasté 8" to listOf("8"), "a las 20:30 cené por 15" to listOf("15"), "un 21% de 100 euros" to listOf("100"), "un veinte por ciento de 100 euros" to listOf("100"),
             "2 entradas a 9 euros" to listOf("9"), "veinte euros de pan" to listOf("20"), "mil doscientos euros" to listOf("1200"),
             "gasté 20 ayer" to listOf("20"), "apunta lo del cine" to emptyList(), "compré una camiseta" to emptyList(),
         ).forEach { (text, expected) -> assertEquals(text, expected, message(text).amounts.map { it.text }) }
@@ -40,14 +40,14 @@ class UserMessageTest {
 
     /** Si el usuario duda entre dos importes, no se elige ninguno. */
     @Test fun `a choice between two amounts is no amount`() {
-        listOf("unos 20 o 30 euros en la cena", "12,50 o 13 de pan", "veinte o treinta euros", "entre 10 y 15 euros en el bar").forEach { assertEquals(it, emptyList<String>(), message(it).amounts.map { it.text }) }
+        listOf("unos 20 o 30 euros en la cena", "12,50 o 13 de pan", "veinte o treinta euros", "entre 10 y 15 euros en el bar", "fueron 40 y pico en la compra").forEach { assertEquals(it, emptyList<String>(), message(it).amounts.map { it.text }) }
         assertEquals(listOf("25"), message("unos 20 o 30 euros en la cena, 25").amounts.map { it.text })
     }
 
     /** Cada expresión da un solo día, nunca futuro. */
     @Test fun `dates are read from the sentence`() {
         mapOf(
-            "ayer" to "2026-12-13", "antes de ayer" to "2026-12-12", "hace dos días" to "2026-12-12", "hace una semana" to "2026-12-07", "hace un mes" to "2026-11-14", "hace dos años" to "2024-12-14",
+            "ayer" to "2026-12-13", "ayr" to "2026-12-13", "antes de ayer" to "2026-12-12", "hace dos días" to "2026-12-12", "hace una semana" to "2026-12-07", "hace un mes" to "2026-11-14", "hace dos años" to "2024-12-14",
             "el sábado" to "2026-12-12", "el lunes" to "2026-12-07", "el día 20" to "2026-11-20", "el 3 de marzo" to "2026-03-03",
             "el 25 de diciembre" to "2025-12-25",
         ).forEach { (text, expected) -> assertEquals(text, listOf(LocalDate.parse(expected)), message(text).dates.map { it.date }) }

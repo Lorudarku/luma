@@ -63,7 +63,7 @@ class RequestRefinerTest {
             "Casi me compro unas zapatillas de 80", "Al final no compré las entradas de 80", "El móvil que quiero cuesta 80", "Si me toca la lotería gasto 80",
             "Mi hermana se ha gastado 80 en un bolso", "¿Cuánto es 80 por 4?", "Voy a comprar un libro de 80",
             "Estuve a punto de comprar una tele de 80", "Vi un abrigo de 80 pero no me lo he llevado", "Mi vecino paga 80 de alquiler", "Mañana tengo que pagar 80 de luz",
-            "El mes que viene serán 80 de viaje",
+            "El mes que viene serán 80 de viaje", "Ojalá me hubiera comprado la chaqueta de 80", "Estoy pensando en cambiar de móvil, son 80", "Devolví los zapatos, esos 80 no cuentan", "¿Es mucho gastar 80 en comida?",
         ).forEach { assertTrue(it, refine(it, create).requests.isEmpty()) }
         listOf("Me he comprado unas zapatillas de 80", "Casi 80 euros en el cine", "Sí, 80 de cine", "Apunta 80 que se ha gastado Ana", "¿Me apuntas 80 de cine?", "Lo que quería me costó 80",
             "Esta mañana pagué 80 de cine", "Pagué la cuota del mes que viene, 80", "Mi compra de ayer, 80", "80 de cine, pero no con Ana", "Mi hermano me ha pagado 80")
@@ -77,6 +77,8 @@ class RequestRefinerTest {
             "Tres entradas a 9 euros cada una" to "27", "2 cervezas a 1,35" to "2,70", "A medias con Ana, 40 en total" to "20",
             "A medias con Ana, 25,25 en total" to "12,63", "A medias con Ana, puse 20" to "20", "La cena fueron 60 entre tres" to "20", "100 entre 3 amigos" to "33,33",
             "60 euros entre dos camisetas" to "60", "El día 3 fruta a 9 euros" to "9",
+            "Un jersey de 40 euros con un 25% de descuento" to "30", "Unas botas que costaban 59,99 con un veinte por ciento de descuento" to "47,99",
+            "Pagué 30 euros con un 25% de descuento" to "30",
         ).forEach { (text, expected) -> assertEquals(text, listOf(expected), drafts(refine(text, wrong)).map { it.amountText }) }
     }
 
@@ -84,7 +86,8 @@ class RequestRefinerTest {
     @Test fun `income needs a word for it`() {
         val income = call("crear_movimientos", "movimientos" to listOf(mapOf("tipo" to "ingreso", "importe" to "15")))
         assertEquals(TransactionType.EXPENSE, drafts(refine("Unas flores, 15 euros", income)).single().type)
-        listOf("Propinas 15 euros", "Bizum de Ana 15", "Me han pagado 15").forEach { assertEquals(it, TransactionType.INCOME, drafts(refine(it, income)).single().type) }
+        listOf("Me han soltado 15 euros por mi cumple", "Propinas 15 euros", "Bizum de Ana 15", "Me han pagado 15").forEach { assertEquals(it, TransactionType.INCOME, drafts(refine(it, income)).single().type) }
+        listOf("Me han cobrado 15 en el bar", "Me ha costado 15 la entrada").forEach { assertEquals(it, TransactionType.EXPENSE, drafts(refine(it, income)).single().type) }
     }
 
     /** Si el usuario cuenta un cobro o un gasto sin importe y el modelo no lo ve, se pregunta cuánto fue. */

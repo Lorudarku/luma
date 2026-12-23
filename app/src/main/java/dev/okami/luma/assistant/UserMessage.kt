@@ -117,7 +117,7 @@ class UserMessage(val raw: String, val today: LocalDate, val categories: List<Ca
                 "apunta apuntame apuntalo anade anademe anota anotame registra crea creame crear borra borrame borralo borrala borrar elimina eliminalo eliminala " +
                 "eliminar quita quitame quitalo quitala quitar anula anular cancela cancelar suprime cambia cambiame cambiar corrige corregir modifica modificar pasa " +
                 "pasan mueve realidad equivoque equivocado error mal importe precio cantidad fecha dia dias mes meses mensual mensuales mensualmente semana semanas ano " +
-                "ultimo ultima euros euro eur pavos pavo categoria categorias nota concepto limite limites tope presupuesto quiero quisiera necesito " +
+                "ultimo ultima apuntado apuntada anotado anotada registrado registrada euros euro eur pavos pavo categoria categorias nota concepto limite limites tope presupuesto quiero quisiera necesito " +
                 "favor porfa hola gracias hace otro otra desde hasta sobre total suscripcion cuota ahora antes despues algo dinero sino como cuando maximo " +
                 "dado dan dio devuelto recibido recibi ganado gane uso"
             ).split(' ').toSet()

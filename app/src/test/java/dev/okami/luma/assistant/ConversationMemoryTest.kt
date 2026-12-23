@@ -19,6 +19,7 @@ class ConversationMemoryTest {
         assertEquals(listOf(dinner.copy(amountText = "15")), created("no, eran 15"))
         assertEquals(listOf(dinner.copy(amountText = "15,50")), created("mejor quince con cincuenta"))
         assertEquals(listOf(dinner.copy(dateText = "13/12/2026")), created("no, fue ayer"))
+        assertEquals(listOf(dinner.copy(dateText = "12/12/2026")), created("eso fue el sábado"))
         assertEquals(listOf(dinner.copy(amountText = "45")), created("perdona, 45"))
         listOf("ponlo en ocio", "no, cámbialo a Ocio", "es ocio").forEach { assertEquals(it, listOf(dinner.copy(categoryId = "leisure")), created(it)) }
     }
