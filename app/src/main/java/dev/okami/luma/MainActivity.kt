@@ -79,6 +79,8 @@ class MainActivity : FragmentActivity() {
     }
     private val credential = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         authenticating = false
+        // La pantalla de credencial detuvo Luma; volver de ella no es una entrada nueva.
+        vault.automaticUnlock.consume()
         if (result.resultCode == RESULT_OK && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) vault.authenticated()
     }
 
@@ -201,6 +203,11 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    /** Pide la huella o la credencial sin esperar al botón, una vez por entrada; ver [AutomaticUnlock]. */
+    private fun authenticateIfDue() {
+        if (vault.automaticUnlock.isDue(vault.status.value, authenticating)) authenticate()
+    }
+
     /** Prepara Keystore en IO y pide autenticación; no exige hardware ni abre anticipadamente Room. */
     private fun authenticate() {
         if (authenticating) return
@@ -213,6 +220,7 @@ class MainActivity : FragmentActivity() {
                     authenticating = false
                     return@launch
                 }
+                vault.automaticUnlock.consume()
                 if (BuildConfig.DEMO_VAULT) {
                     // Demo de depuración: su clave no exige autenticación y solo contiene datos ficticios.
                     authenticating = false
@@ -231,8 +239,11 @@ class MainActivity : FragmentActivity() {
                             authenticating = false
                             if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) vault.authenticated()
                         }
-                        /** Una cancelación conserva el bloqueo y los archivos actuales. */
-                        override fun onAuthenticationError(errorCode: Int, errString: CharSequence) { authenticating = false }
+                        /** Una cancelación conserva el bloqueo y los archivos; si fue por salir de Luma, llega al volver. */
+                        override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                            authenticating = false
+                            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) authenticateIfDue()
+                        }
                     })
                     prompt.authenticate(BiometricPrompt.PromptInfo.Builder()
                         .setTitle(getString(R.string.vault_title))
@@ -250,20 +261,25 @@ class MainActivity : FragmentActivity() {
     }
 
     /**
-     * Al volver a primer plano: retoma la descarga del asistente si falta, renueva la alarma del
-     * recordatorio (Android la olvida si se fuerza el cierre) y, en la demo de depuración, abre la
-     * bóveda sin pasar por el bloqueo.
+     * Al volver a primer plano: retoma la descarga del asistente si falta y renueva la alarma del
+     * recordatorio (Android la olvida si se fuerza el cierre).
      */
     override fun onStart() {
         super.onStart()
         // Solo con Wi-Fi salvo que el usuario haya aceptado datos móviles; ver ModelDownloadController.
         (application as LumaApplication).modelDownloads.startIfWanted()
         DailyReminder(this).schedule()
-        if (BuildConfig.DEMO_VAULT && vault.status.value == VaultStatus.LOCKED && !vault.recovering) authenticate()
+    }
+
+    /** Pide el desbloqueo al entrar; aquí ya se conoce el resultado de los selectores de archivos y de la credencial. */
+    override fun onResume() {
+        super.onResume()
+        authenticateIfDue()
     }
 
     /** Bloquea al abandonar la aplicación; rotación no destruye la sesión vigente. */
     override fun onStop() {
+        vault.automaticUnlock.onStop(isChangingConfigurations, authenticating)
         if (!isChangingConfigurations) vault.lock()
         super.onStop()
     }

@@ -5,7 +5,7 @@
 ## Implementación presente
 
 - [x] Room v4, SQLCipher y migraciones explícitas 1→2→3→4, sin borrado destructivo.
-- [x] Sobre Keystore y autenticación del sistema; hardware preferente pero opcional por compatibilidad.
+- [x] Sobre Keystore y autenticación del sistema; hardware preferente pero opcional por compatibilidad. El aviso se abre solo una vez por entrada (24 de diciembre de 2026), sin comprobar aún en dispositivo.
 - [x] Conversión conservadora de SQLite heredado y recuperación en slot separado con nueva clave.
 - [x] Promoción reconciliada con el puntero: cancelar no destruye un slot activo o incierto; retirada posterior al commit.
 - [x] Bloqueo de sesión, limpieza de ViewModels, ocultación de overlays (capturas permitidas), exclusión de backups y borrado local confirmado.
