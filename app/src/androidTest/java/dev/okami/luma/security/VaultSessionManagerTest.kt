@@ -45,6 +45,40 @@ class VaultSessionManagerTest {
         }
     }
 
+    /** Con Luma bloqueada, la copia en espera se guarda entera; cerrar el selector la descarta sin crear nada. */
+    @Test fun pendingBackupIsDeliveredWhileLockedAndDiscardedWhenCancelled() = runBlocking {
+        val pending = PendingBackup(application)
+        val target = java.io.File.createTempFile("delivery-test-", ".lumabackup", application.cacheDir)
+        val owner = ViewModelStore()
+        val model = VaultSessionManager(application, { error("sin uso") }, { _, _, _ -> error("sin uso") })
+        try {
+            instrumentation.runOnMainSync { owner.put("vault", model) }
+            pending.file.writeText("bytes ficticios ya cifrados")
+            instrumentation.runOnMainSync { model.deliverBackup(android.net.Uri.fromFile(target)) }
+            withTimeout(5000) { while (model.backupDelivery == BackupDelivery.SAVING) delay(10) }
+            assertEquals(VaultStatus.LOCKED, model.status.value)
+            assertEquals(BackupDelivery.SAVED, model.backupDelivery)
+            assertEquals("bytes ficticios ya cifrados", target.readText())
+            assertFalse(pending.file.exists())
+
+            // Sin copia en espera, el destino elegido no se da por bueno.
+            instrumentation.runOnMainSync { model.deliverBackup(android.net.Uri.fromFile(target)) }
+            withTimeout(5000) { while (model.backupDelivery == BackupDelivery.SAVING) delay(10) }
+            assertEquals(BackupDelivery.FAILED, model.backupDelivery)
+
+            pending.file.writeText("bytes ficticios ya cifrados")
+            instrumentation.runOnMainSync { model.deliverBackup(null) }
+            withTimeout(5000) { while (model.backupDelivery == BackupDelivery.SAVING) delay(10) }
+            assertEquals(BackupDelivery.CANCELLED, model.backupDelivery)
+            assertFalse(pending.file.exists())
+            instrumentation.runOnMainSync { model.consumeDelivery() }
+            assertNull(model.backupDelivery)
+        } finally {
+            instrumentation.runOnMainSync { owner.clear() }
+            pending.discard(); target.delete()
+        }
+    }
+
     /** Destruir el propietario durante una apertura invalida su ticket y cierra su resultado tardío. */
     @Test fun clearingOwnerDuringOpeningNeverPublishesALateSession() = runBlocking {
         System.loadLibrary("sqlcipher")

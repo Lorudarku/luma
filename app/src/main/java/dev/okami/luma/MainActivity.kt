@@ -30,6 +30,7 @@ import dev.okami.luma.data.CsvExportRepository
 import dev.okami.luma.demo.DemoData
 import dev.okami.luma.reminder.DailyReminder
 import dev.okami.luma.security.EncryptedBackupRepository
+import dev.okami.luma.security.PendingBackup
 import dev.okami.luma.security.VaultSession
 import dev.okami.luma.security.VaultSessionManager
 import dev.okami.luma.security.VaultStatus
@@ -67,14 +68,15 @@ class MainActivity : FragmentActivity() {
     private var authenticating = false
     private val themePreference by lazy { ThemePreferenceStore(applicationContext) }
     private val exportDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        if (uri != null) vault.document = uri to true
+        // La copia ya está cifrada: se escribe ahora, con Luma bloqueada, y nunca queda un archivo vacío.
+        vault.deliverBackup(uri)
     }
     // El CSV lleva los datos sin cifrar: la pantalla avisa y pide confirmación antes de abrir el selector.
     private val exportCsv = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) vault.csvDocument = uri
     }
     private val importDocument = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) vault.document = uri to false
+        if (uri != null) vault.document = uri
         else if (vault.recovering) vault.cancelRecovery()
     }
     private val credential = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -91,6 +93,8 @@ class MainActivity : FragmentActivity() {
      */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Un arranque nuevo no espera ningún selector: una copia que quedó sin guardar ya no sirve.
+        if (savedInstanceState == null) PendingBackup(applicationContext).discard()
         // 1. Las capturas se permiten por decisión del usuario; las superposiciones siguen ocultas.
         if (Build.VERSION.SDK_INT >= 31) window.setHideOverlayWindows(true)
         enableEdgeToEdge()
@@ -175,7 +179,7 @@ class MainActivity : FragmentActivity() {
             BackHandler { vault.cancelRecovery() }
             SecurityScreen(
                 security,
-                vault.document, onConsumed = { vault.document = null }, onExport = {},
+                vault.document, onConsumed = { vault.document = null }, onChooseDestination = {},
                 onImport = { importDocument.launch(arrayOf("*/*")) }, onBack = vault::cancelRecovery,
                 onErase = {}, recoveryOnly = true, onRestored = vault::completeRecovery,
             )
@@ -193,11 +197,12 @@ class MainActivity : FragmentActivity() {
                     SecurityScreen(
                         security,
                         vault.document, onConsumed = { vault.document = null },
-                        onExport = { exportDocument.launch("luma.lumabackup") },
+                        onChooseDestination = { exportDocument.launch("luma-${LocalDate.now()}.lumabackup") },
                         onImport = { vault.beginRecovery(); importDocument.launch(arrayOf("application/octet-stream", "*/*")) },
                         onBack = onBack, onErase = vault::erase,
+                        delivery = vault.backupDelivery, onDeliveryShown = vault::consumeDelivery,
                     )
-                }, showSecurityInitially = vault.document != null)
+                }, showSecurityInitially = vault.document != null || vault.backupDelivery != null)
         }
     }
 
