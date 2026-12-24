@@ -20,8 +20,8 @@ data class BackupSummary(val transactions: Long, val categories: Long, val rules
 
 /** Contrato de copias elegido por el usuario; permite probar su coordinación sin Room ni Keystore. */
 interface BackupRepository {
-    /** Exporta a la URI indicada; entrada contraseña mutable; efecto: copia cifrada y limpieza del secreto. */
-    suspend fun export(uri: Uri, password: CharArray)
+    /** Deja una copia cifrada lista para guardar; entrada contraseña mutable, que limpia; ver [PendingBackup]. */
+    suspend fun prepare(password: CharArray)
     /** Copia una URI al staging privado acotado; salida: archivo cifrado cuya limpieza corresponde al consumidor. */
     suspend fun stage(uri: Uri): File
     /** Valida sin modificar el archivo; salida: alcance de la sustitución para la confirmación. */
@@ -34,15 +34,15 @@ interface BackupRepository {
 class EncryptedBackupRepository(private val context: Context, private val database: LumaDatabase,
     private val clock: java.time.Clock = java.time.Clock.systemDefaultZone()) : BackupRepository {
     /**
-     * Exporta una instantánea consistente y restaurable; entradas URI y contraseña de al menos 20 caracteres.
-     * Valida esquema, modelos y límites antes de enviar bytes cifrados; limpia claves/temporal ante cualquier fallo.
+     * Cifra una instantánea consistente y restaurable en [PendingBackup]; entrada: contraseña de al menos 20 caracteres.
+     * Valida esquema, modelos y límites antes de darla por lista; limpia claves/temporal ante cualquier fallo.
      */
-    override suspend fun export(uri: Uri, password: CharArray) {
+    override suspend fun prepare(password: CharArray) {
         var bytes: ByteArray? = null
         var target: LumaDatabase? = null
         val name = "luma-export-${java.util.UUID.randomUUID()}.db"
         try {
-            require(password.size >= 20)
+            require(password.size >= MIN_PASSWORD_CHARACTERS)
             cancellableQueries { signal ->
                 bytes = encodePassword(password)
                 val room = EncryptedDatabase.build(context, name, requireNotNull(bytes))
@@ -67,18 +67,9 @@ class EncryptedBackupRepository(private val context: Context, private val databa
                 room.close()
                 val file = context.getDatabasePath(name)
                 require(file.length() in 1..MAX_BACKUP_BYTES)
-                // 2. Aplicar también el límite de importación a los bytes finales de exportación.
-                requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { out ->
-                    file.inputStream().use { input ->
-                        val buffer = ByteArray(8192)
-                        while (true) {
-                            signal.throwIfCanceled()
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            out.write(buffer, 0, read)
-                        }
-                    }
-                }
+                // 2. Solo una copia terminada y dentro del límite de importación pasa a estar lista.
+                signal.throwIfCanceled()
+                check(file.renameTo(PendingBackup(context).file))
             }
         } finally {
             withContext(NonCancellable + Dispatchers.IO) {
@@ -364,6 +355,7 @@ class EncryptedBackupRepository(private val context: Context, private val databa
 
     companion object {
         const val MAX_BACKUP_BYTES = 256L * 1024 * 1024
+        const val MIN_PASSWORD_CHARACTERS = 20
         const val MAX_PASSWORD_CHARACTERS = 1024
     }
 }

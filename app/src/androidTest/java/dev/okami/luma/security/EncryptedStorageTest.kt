@@ -238,7 +238,12 @@ class EncryptedStorageTest {
             val upcoming = RecurringExpense("upcoming", Money(500, "EUR"), 1, java.time.LocalDate.of(2026, 10, 1), null, null, true)
             rules.saveAndGenerate(upcoming, date, ZoneOffset.UTC)
             val repository = EncryptedBackupRepository(base, room, clock)
-            repository.export(android.net.Uri.fromFile(file), password.toCharArray())
+            // La copia se cifra en privado y después se guarda entera, sin dejar nada en espera.
+            val pending = PendingBackup(base)
+            repository.prepare(password.toCharArray())
+            assertTrue(pending.file.length() > 0)
+            assertTrue(pending.deliver(android.net.Uri.fromFile(file)))
+            assertFalse(pending.file.exists())
             assertEquals(0L, repository.inspect(file, password.toCharArray()).transactions)
             categories.update(limited.copy(monthlyLimit = null))
             room.openHelper.writableDatabase.execSQL("DELETE FROM answered_suggestions")

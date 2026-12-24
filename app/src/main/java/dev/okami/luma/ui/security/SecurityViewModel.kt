@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-enum class SecurityCompletion { EXPORTED, RESTORED }
+enum class SecurityCompletion { BACKUP_READY, RESTORED }
 data class SecurityUiState(val busy: Boolean = false, val summary: BackupSummary? = null,
     val message: Int? = null, val completion: SecurityCompletion? = null)
 
@@ -27,28 +27,46 @@ class SecurityViewModel(private val repository: BackupRepository) : ViewModel() 
     private var password: CharArray? = null
 
     /**
-     * Inicia exportación o verificación; entradas documento y secreto mutable, nunca se conserva un String.
+     * Cifra una copia nueva y avisa cuando está lista para elegir dónde guardarla.
+     *
+     * Entrada: secreto mutable, que se limpia siempre. Efectos: ignora un segundo envío; ver [BackupRepository.prepare].
+     */
+    fun createBackup(secret: CharArray) {
+        if (state.value.busy) { secret.fill('\u0000'); return }
+        discardPreview()
+        mutableState.value = SecurityUiState(busy = true)
+        viewModelScope.launch {
+            try {
+                repository.prepare(secret)
+                mutableState.update { it.copy(completion = SecurityCompletion.BACKUP_READY) }
+            } catch (error: CancellationException) { throw error }
+            catch (_: Exception) {
+                mutableState.update { it.copy(message = R.string.security_failed) }
+            } finally {
+                secret.fill('\u0000')
+                mutableState.update { it.copy(busy = false) }
+            }
+        }
+    }
+
+    /**
+     * Verifica una copia elegida; entradas documento y secreto mutable, nunca se conserva un String.
      * Efectos: protege doble envío antes de lanzar IO; guarda contraseña solo mientras se espera confirmar importación.
      */
-    fun process(document: Pair<Uri, Boolean>, secret: CharArray) {
+    fun verify(document: Uri, secret: CharArray) {
         if (state.value.busy) { secret.fill('\u0000'); return }
         discardPreview()
         mutableState.value = SecurityUiState(busy = true)
         viewModelScope.launch {
             var retained = false
             try {
-                // 1. Exportar consume el secreto; verificar conserva solo el array para la confirmación.
-                if (document.second) {
-                    repository.export(document.first, secret)
-                    mutableState.update { it.copy(message = R.string.security_exported, completion = SecurityCompletion.EXPORTED) }
-                } else {
-                    val file = repository.stage(document.first)
-                    staged = file
-                    val summary = repository.inspect(file, secret)
-                    password = secret
-                    retained = true
-                    mutableState.update { it.copy(summary = summary) }
-                }
+                val file = repository.stage(document)
+                staged = file
+                val summary = repository.inspect(file, secret)
+                // Solo se conserva el array, para la confirmación.
+                password = secret
+                retained = true
+                mutableState.update { it.copy(summary = summary) }
             } catch (error: CancellationException) { throw error }
             catch (_: Exception) {
                 discardPreview()
@@ -101,8 +119,8 @@ class SecurityViewModel(private val repository: BackupRepository) : ViewModel() 
         return result
     }
 
-    /** Muestra un fallo de validación de contraseña; entrada recurso de texto; no registra contenido. */
-    fun showMessage(message: Int) { mutableState.update { it.copy(message = message) } }
+    /** Muestra un aviso (contraseña no válida, resultado del guardado) o lo quita con `null`; no registra contenido. */
+    fun showMessage(message: Int?) { mutableState.update { it.copy(message = message) } }
 
     /** Limpia referencias y staging cifrado; sin entradas; solo elimina el archivo propiedad de esta operación. */
     private fun discardPreview() {

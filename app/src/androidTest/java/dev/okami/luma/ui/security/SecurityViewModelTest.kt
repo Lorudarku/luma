@@ -21,8 +21,8 @@ class SecurityViewModelTest {
         val secret = "fictional password for test".toCharArray()
         val duplicate = "another fictional password".toCharArray()
         instrumentation.runOnMainSync {
-            model.process(Uri.EMPTY to false, secret)
-            model.process(Uri.EMPTY to false, duplicate)
+            model.verify(Uri.EMPTY, secret)
+            model.verify(Uri.EMPTY, duplicate)
         }
         assertTrue(duplicate.all { it == '\u0000' })
         repository.stageGate.complete(Unit)
@@ -46,7 +46,7 @@ class SecurityViewModelTest {
         val model = SecurityViewModel(repository)
         val store = ViewModelStore()
         val secret = "fictional password for test".toCharArray()
-        instrumentation.runOnMainSync { store.put("security", model); model.process(Uri.EMPTY to false, secret) }
+        instrumentation.runOnMainSync { store.put("security", model); model.verify(Uri.EMPTY, secret) }
         withTimeout(5000) { model.state.first { it.summary != null && !it.busy } }
         instrumentation.runOnMainSync { store.clear() }
         assertTrue(secret.all { it == '\u0000' })
@@ -59,7 +59,7 @@ class SecurityViewModelTest {
         val stageGate = CompletableDeferred<Unit>()
         var restores = 0
         /** No se utiliza en estos casos de importación. */
-        override suspend fun export(uri: Uri, password: CharArray) = Unit
+        override suspend fun prepare(password: CharArray) = Unit
         /** Espera una señal para probar el bloqueo de envíos repetidos; salida archivo cifrado ficticio. */
         override suspend fun stage(uri: Uri): File { stageGate.await(); return file }
         /** Devuelve un resumen ficticio sin cambiar datos. */

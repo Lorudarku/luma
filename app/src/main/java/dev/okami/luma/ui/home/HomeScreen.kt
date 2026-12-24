@@ -80,13 +80,13 @@ import java.util.Locale
 /** Número máximo de filas en las tarjetas de resumen de Inicio. */
 private const val HOME_PREVIEW_ROWS = 3
 
-/** Acciones de navegación que la app entrega a Inicio. */
+/** Acciones de navegación que la app entrega a Inicio; sin asistente en este móvil, la suya es `null`. */
 class HomeActions(
     val onOpenSettings: () -> Unit,
     val onOpenFilters: () -> Unit,
     val onOpenTransactions: () -> Unit,
     val onManageRecurring: () -> Unit,
-    val onOpenAssistant: () -> Unit,
+    val onOpenAssistant: (() -> Unit)?,
 )
 
 /**
@@ -183,14 +183,14 @@ fun HomeScreen(
  * Cabecera de Inicio: nombre de la app y accesos al asistente y a Ajustes.
  *
  * Entradas: acción que abre Ajustes (mensualidades, categorías, tema, seguridad y copias) y la que
- * abre el asistente.
+ * abre el asistente, o `null` para no mostrar su botón donde no puede funcionar.
  */
 @Composable
-private fun HomeTopBar(onOpenSettings: () -> Unit, onOpenAssistant: () -> Unit) {
+internal fun HomeTopBar(onOpenSettings: () -> Unit, onOpenAssistant: (() -> Unit)?) {
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f).semantics { heading() })
-        IconButton(onClick = onOpenAssistant) {
+        if (onOpenAssistant != null) IconButton(onClick = onOpenAssistant) {
             Icon(painterResource(R.drawable.ic_assistant), contentDescription = stringResource(R.string.assistant_open))
         }
         IconButton(onClick = onOpenSettings) {
