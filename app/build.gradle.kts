@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -25,6 +27,22 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Clave de subida a Google Play: vive fuera del repositorio y signing.properties (ignorado por git) dice
+    // dónde. Sin ese archivo, como en CI, el bundle de release sale sin firmar.
+    val signingFile = rootProject.layout.projectDirectory.file("signing.properties")
+    val uploadSigning = providers.fileContents(signingFile).asText.orNull?.let { text ->
+        val values = Properties().apply { load(text.reader()) }
+        // Falta de datos: se avisa por el nombre de la propiedad, nunca con su valor.
+        fun required(name: String) = requireNotNull(values.getProperty(name)?.takeIf(String::isNotBlank)) { "signing.properties: falta $name" }
+        signingConfigs.create("upload") {
+            storeFile = rootProject.file(required("storeFile"))
+            storePassword = required("storePassword")
+            keyAlias = required("keyAlias")
+            // Un almacén PKCS12 usa la misma contraseña para la clave.
+            keyPassword = storePassword
+        }
+    }
+
     buildTypes {
         debug {
             buildConfigField("boolean", "DEMO_VAULT", demoVault.toString())
@@ -33,6 +51,7 @@ android {
             // La versión para usuarios nunca omite la autenticación ni siembra datos.
             buildConfigField("boolean", "DEMO_VAULT", "false")
             isDebuggable = false
+            signingConfig = uploadSigning
             optimization {
                 enable = true
             }

@@ -28,7 +28,25 @@ python3 tools/check_public_files.py
 python3 -m unittest discover -s tools -p 'test_*.py'
 ```
 
-Los artefactos se generan en `app/build/outputs`. El bundle release no está firmado para producción. La firma de subida se gestiona fuera del repositorio.
+Los artefactos se generan en `app/build/outputs`. El bundle release sale sin firmar salvo que configures tu clave de subida.
+
+### Firmar para Google Play
+
+La clave de subida se crea una sola vez y se guarda fuera del repositorio, con una copia en otro sitio seguro. `keytool` pide la contraseña sin mostrarla:
+
+```bash
+keytool -genkeypair -storetype PKCS12 -keyalg RSA -keysize 4096 -validity 10000 -alias luma-upload -dname "CN=Luma" -keystore ~/luma-upload.p12
+```
+
+Después crea `signing.properties` en la raíz del proyecto. Git lo ignora: no lo subas ni lo compartas.
+
+```properties
+storeFile=/ruta/absoluta/a/luma-upload.p12
+storePassword=la contraseña que elegiste
+keyAlias=luma-upload
+```
+
+`./gradlew bundleRelease` genera entonces `app/build/outputs/bundle/release/app-release.aab` ya firmado. Cada versión que se suba a Play necesita un `versionCode` mayor que el anterior.
 
 En un teléfono personal, la instrumentación debe usar un identificador separado:
 
