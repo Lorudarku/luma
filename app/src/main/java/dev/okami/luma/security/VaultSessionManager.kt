@@ -46,6 +46,8 @@ class VaultSessionManager @JvmOverloads constructor(
         private set
     var recovering by androidx.compose.runtime.mutableStateOf(false)
         private set
+    /** Petición automática de huella pendiente; sobrevive a los giros con este ViewModel. */
+    val automaticUnlock = AutomaticUnlock()
     private val mutableStatus = MutableStateFlow(VaultStatus.LOCKED)
     val status = mutableStatus.asStateFlow()
     var session: VaultSession? = null
