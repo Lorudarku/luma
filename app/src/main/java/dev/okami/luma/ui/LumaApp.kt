@@ -185,7 +185,7 @@ fun LumaApp(
                             onOpenFilters = openFilters,
                             onOpenTransactions = { navigate(AppDestination.TRANSACTIONS) },
                             onManageRecurring = { settingsName = SettingsPage.RECURRING.name },
-                            onOpenAssistant = { showAssistant = true },
+                            onOpenAssistant = if (modelInstaller.supported) ({ showAssistant = true }) else null,
                         ),
                         Modifier.weight(1f).periodSwipe(explorer),
                     )
@@ -248,7 +248,7 @@ private fun SettingsHost(page: SettingsPage, onPage: (SettingsPage?) -> Unit, re
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding()) {
         when (page) {
             SettingsPage.MENU -> SettingsFrame(stringResource(R.string.settings_title), back) {
-                SettingsMenu(darkTheme, onToggleTheme, onPage, onOpenSecurity)
+                SettingsMenu(darkTheme, onToggleTheme, onPage, onOpenSecurity, showAssistant = assistant.installer.supported)
             }
             SettingsPage.RECURRING -> SettingsFrame(stringResource(R.string.recurring_title), back) {
                 RecurringExpensesRoute(recurring, Modifier.fillMaxSize())

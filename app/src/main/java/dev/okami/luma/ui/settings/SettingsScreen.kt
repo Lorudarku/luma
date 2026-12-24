@@ -53,12 +53,14 @@ fun SettingsFrame(title: String, onBack: () -> Unit, modifier: Modifier = Modifi
 /**
  * Menú de Ajustes: lo que se configura una vez y no se consulta a diario.
  *
- * Entradas: tema aplicado y su alternancia, apertura de cada página y de seguridad (opcional).
- * Salida: tarjeta con gastos mensuales, categorías, asistente, recordatorio, tema oscuro, seguridad y
+ * Entradas: tema aplicado y su alternancia, apertura de cada página y de seguridad (opcional), y si
+ * el asistente puede funcionar en este móvil.
+ * Salida: tarjeta con gastos mensuales, categorías, asistente (si puede funcionar), recordatorio, tema oscuro, seguridad y
  * copias (si existe), exportación a CSV y licencias.
  */
 @Composable
-fun SettingsMenu(darkTheme: Boolean, onToggleTheme: () -> Unit, onOpen: (SettingsPage) -> Unit, onOpenSecurity: (() -> Unit)?) {
+fun SettingsMenu(darkTheme: Boolean, onToggleTheme: () -> Unit, onOpen: (SettingsPage) -> Unit, onOpenSecurity: (() -> Unit)?,
+    showAssistant: Boolean = true) {
     val colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
     LumaCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.Top) {
         ListItem(headlineContent = { Text(stringResource(R.string.recurring_title)) },
@@ -69,7 +71,7 @@ fun SettingsMenu(darkTheme: Boolean, onToggleTheme: () -> Unit, onOpen: (Setting
             supportingContent = { Text(stringResource(R.string.settings_categories_hint)) },
             leadingContent = { Icon(painterResource(R.drawable.ic_nav_statistics), contentDescription = null) },
             colors = colors, modifier = Modifier.clickableRow { onOpen(SettingsPage.CATEGORIES) })
-        ListItem(headlineContent = { Text(stringResource(R.string.settings_assistant)) },
+        if (showAssistant) ListItem(headlineContent = { Text(stringResource(R.string.settings_assistant)) },
             supportingContent = { Text(stringResource(R.string.settings_assistant_hint)) },
             leadingContent = { Icon(painterResource(R.drawable.ic_assistant), contentDescription = null) },
             colors = colors, modifier = Modifier.clickableRow { onOpen(SettingsPage.ASSISTANT) })
