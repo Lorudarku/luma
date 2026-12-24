@@ -3,7 +3,6 @@ package dev.okami.luma.security
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
-import android.provider.OpenableColumns
 import java.io.File
 import java.io.OutputStream
 import kotlinx.coroutines.Dispatchers
@@ -41,11 +40,12 @@ class PendingBackup(private val context: Context) {
         } finally { discard() }
     }
 
-    /** Indica si el proveedor asegura que el documento ocupa 0 bytes; ante la duda, `false`. */
-    private fun isEmpty(uri: Uri): Boolean =
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-            cursor.moveToFirst() && !cursor.isNull(0) && cursor.getLong(0) == 0L
-        } ?: false
+    /**
+     * Indica si el documento no tiene ni un byte; si no se puede leer, el fallo llega a quien lo descarta.
+     *
+     * Se lee en lugar de preguntar el tamaño: Android puede dar 0 para un archivo que ya tiene contenido.
+     */
+    private fun isEmpty(uri: Uri): Boolean = context.contentResolver.openInputStream(uri)?.use { it.read() == -1 } ?: false
 
     companion object {
         /** Lo borra también [DatabaseKeyManager.eraseLocalVaults]. */
