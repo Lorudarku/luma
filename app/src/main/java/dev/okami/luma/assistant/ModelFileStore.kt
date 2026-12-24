@@ -63,6 +63,14 @@ class ModelFileStore(context: Context) : AssistantModel {
     private val directory = File(appContext.noBackupFilesDir, "assistant")
     private val preferences = appContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
 
+    /**
+     * Modelos con los que la GPU de este dispositivo carga pero no responde.
+     *
+     * Solo en memoria: evita repetir el intento fallido cada vez que se abre el asistente, y una
+     * actualización del sistema o de Luma vuelve a probar la GPU.
+     */
+    @Volatile private var gpuUnusableFor: Set<ModelChoice> = emptySet()
+
     /** Modelo elegido en Ajustes (no es un dato del usuario: vive fuera de la base cifrada). */
     override fun selected(): ModelChoice = ModelChoice.fromId(preferences.getString(KEY_MODEL, null))
 
@@ -166,13 +174,19 @@ class ModelFileStore(context: Context) : AssistantModel {
         }
     }
 
-    /** Crea el motor LiteRT-LM sobre el modelo instalado; la carga real ocurre al prepararlo. */
+    /**
+     * Crea el motor LiteRT-LM sobre el modelo instalado; la carga real ocurre al prepararlo.
+     *
+     * Salida: motor, o `null` sin modelo. Empieza en CPU si la GPU ya falló con este modelo.
+     */
     override fun createEngine(): AssistantEngine? {
         if (!isInstalled()) return null
         val choice = selected()
         return LiteRtAssistantEngine(
             modelFile.path, cacheDir.path, thinking = choice.thinking, withAudio = choice.supportsVoice,
             freshEngineEachTopic = choice.freshEngineEachTopic,
+            backend = if (choice in gpuUnusableFor) EngineBackend.CPU else EngineBackend.AUTO,
+            onGpuUnusable = { gpuUnusableFor = gpuUnusableFor + choice },
         )
     }
 

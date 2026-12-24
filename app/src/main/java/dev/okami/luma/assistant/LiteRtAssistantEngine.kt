@@ -42,7 +42,7 @@ private const val MAX_OUTPUT_TOKENS = 1024
 /** Muestreo del modelo: voraz (por defecto), el que trae el archivo del modelo o voraz con temperatura baja. */
 enum class SamplerMode { GREEDY, MODEL_DEFAULT, LOW_TEMPERATURE }
 
-/** Backend con el que se ejecuta el modelo de texto; [AUTO] prueba GPU y cae a CPU. */
+/** Backend con el que se ejecuta el modelo de texto; [AUTO] prueba GPU y cae a CPU si no carga o no responde. */
 enum class EngineBackend { AUTO, GPU, CPU }
 
 /**
@@ -55,8 +55,8 @@ enum class EngineBackend { AUTO, GPU, CPU }
  * Entradas: ruta del modelo, carpeta de caché privada de la app, backend preferido, si se recogen
  * medidas de rendimiento (solo la batería de evaluación lo activa) y si se pide razonar antes de
  * responder (`null` deja lo que diga el modelo), tamaño del contexto y si se carga el codificador
- * de audio para las notas de voz (los modelos solo de texto deben ir sin él) y si el motor se recrea en
- * cada tema nuevo. Sirve para cualquier modelo `.litertlm` con
+ * de audio para las notas de voz (los modelos solo de texto deben ir sin él), si el motor se recrea en
+ * cada tema nuevo y a quién avisar si la GPU carga el modelo pero no responde y la CPU sí. Sirve para cualquier modelo `.litertlm` con
  * plantilla de herramientas, no solo Gemma; si el runtime no reconoce las llamadas, se leen del
  * texto con [TextToolCallParser].
  */
@@ -71,11 +71,15 @@ class LiteRtAssistantEngine(
     private val freshEngineEachTopic: Boolean = false,
     private val constrainedDecoding: Boolean = false,
     private val samplerMode: SamplerMode = SamplerMode.GREEDY,
+    private val onGpuUnusable: () -> Unit = {},
 ) : AssistantEngine {
     private val executor = Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "luma-assistant") }
     private val dispatcher = executor.asCoroutineDispatcher()
     private var engine: Engine? = null
     private var conversation: Conversation? = null
+
+    /** Backend que pide la próxima carga: el recibido, o CPU si la GPU ha fallado al responder. */
+    @Volatile private var requestedBackend = backend
 
     @Volatile private var lastStats: ReplyStats? = null
 
@@ -98,7 +102,7 @@ class LiteRtAssistantEngine(
         ExperimentalFlags.enableConversationConstrainedDecoding = constrainedDecoding
         if (collectStats) ExperimentalFlags.enableBenchmark = true
         // 2-3. La GPU acelera mucho la lectura del prompt, pero no todos los fabricantes exponen OpenCL.
-        val (created, used) = when (backend) {
+        val (created, used) = when (requestedBackend) {
             EngineBackend.GPU -> createEngine(Backend.GPU()) to EngineBackend.GPU
             EngineBackend.CPU -> createEngine(Backend.CPU()) to EngineBackend.CPU
             EngineBackend.AUTO -> runCatching { createEngine(Backend.GPU()) to EngineBackend.GPU }
@@ -107,6 +111,28 @@ class LiteRtAssistantEngine(
         engine = created
         activeBackend = used
     }
+
+    /**
+     * Ejecuta una petición y, en [EngineBackend.AUTO], la repite en CPU si la GPU falla al responder.
+     *
+     * Entrada: petición completa, que carga el motor si hace falta. Salida: su resultado.
+     * Efectos: tras un fallo, el motor sigue en CPU; se pierde el tema en curso, que vivía en la GPU.
+     */
+    private suspend fun <T> withCpuFallback(attempt: suspend () -> T): T = retryOnCpu(
+        canSwitch = { requestedBackend == EngineBackend.AUTO && activeBackend == EngineBackend.GPU },
+        switchToCpu = {
+            withContext(dispatcher) {
+                // Se libera antes de cargar de nuevo: dos modelos a la vez no caben en memoria.
+                conversation?.close()
+                conversation = null
+                engine?.close()
+                engine = null
+                requestedBackend = EngineBackend.CPU
+            }
+        },
+        onGpuUnusable = onGpuUnusable,
+        attempt = attempt,
+    )
 
     /**
      * Crea e inicializa un motor con el backend indicado; el audio, si se pide, va en CPU.
@@ -127,14 +153,19 @@ class LiteRtAssistantEngine(
     /**
      * Envía un mensaje escrito y recoge la respuesta completa.
      *
-     * Pasos: 0) si el tema en curso se acerca a [GPU_SAFE_CONTEXT_TOKENS], empieza uno nuevo;
-     * 1) abre una conversación nueva si no hay tema en curso; 2) envía el mensaje, cancelando
+     * Pasos: 0) si el tema en curso se acerca a [GPU_SAFE_CONTEXT_TOKENS], empieza uno nuevo; si la GPU
+     * falla en lo que sigue, se repite en CPU; 1) abre una conversación nueva si no hay tema en curso; 2) envía el mensaje, cancelando
      * el cálculo si la corrutina se cancela; una llamada ilegible cuenta como respuesta sin llamadas; 3) guarda las medidas si se piden; 4) convierte
      * llamadas o texto en [ModelReply].
      */
     override suspend fun send(text: String, context: AssistantContext): ModelReply {
         // 0. Pasado ese tamaño la GPU corrompe las respuestas: mejor perder el contexto que inventar cifras.
         if (usedContextTokens() > CONTEXT_RESET_TOKENS) startNewTopic()
+        return withCpuFallback { sendInTopic(text, context) }
+    }
+
+    /** Pasos 1 a 4 de [send] en el backend actual. */
+    private suspend fun sendInTopic(text: String, context: AssistantContext): ModelReply {
         prepare()
         return withContext(dispatcher) {
             // 1. Las instrucciones (fecha y categorías) se fijan al empezar cada tema.
@@ -179,11 +210,11 @@ class LiteRtAssistantEngine(
      * Transcribe en una conversación propia y sin herramientas, que se cierra al terminar.
      *
      * Pasos: 1) conversación con instrucciones de transcripción literal; 2) envía el audio;
-     * 3) devuelve el texto o vacío si el modelo indica que no se oye nada.
+     * 3) devuelve el texto o vacío si el modelo indica que no se oye nada. Si la GPU falla, se repite en CPU.
      */
-    override suspend fun transcribe(wav: ByteArray): String {
+    override suspend fun transcribe(wav: ByteArray): String = withCpuFallback {
         prepare()
-        return withContext(dispatcher) {
+        withContext(dispatcher) {
             // 1. Separada del tema actual: transcribir no debe mezclarse con las peticiones.
             requireNotNull(engine).createConversation(
                 ConversationConfig(
