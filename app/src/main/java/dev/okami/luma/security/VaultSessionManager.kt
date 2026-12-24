@@ -55,7 +55,12 @@ class VaultSessionManager @JvmOverloads constructor(
     // Recursos de disco: el propietario espera su cierre antes de cancelar este scope acotado.
     private val resourceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var maintenance = false
-    var document by androidx.compose.runtime.mutableStateOf<Pair<android.net.Uri, Boolean>?>(null)
+    /** Copia elegida para restaurar, a la espera de su contraseña. */
+    var document by androidx.compose.runtime.mutableStateOf<android.net.Uri?>(null)
+
+    /** Guardado de la última copia creada, hasta que se muestra; elegir destino bloquea la sesión. */
+    var backupDelivery by androidx.compose.runtime.mutableStateOf<BackupDelivery?>(null)
+        private set
 
     /** Destino CSV ya elegido y confirmado, a la espera de desbloquear para escribirlo. */
     var csvDocument by androidx.compose.runtime.mutableStateOf<android.net.Uri?>(null)
@@ -184,6 +189,28 @@ class VaultSessionManager @JvmOverloads constructor(
         }
     }
 
+    /**
+     * Guarda la copia ya cifrada donde eligió el usuario, también con Luma bloqueada.
+     *
+     * Entrada: documento del selector, o `null` si se cerró sin elegir. Efectos: publica el resultado en
+     * [backupDelivery]; en todos los casos borra la copia privada.
+     */
+    fun deliverBackup(uri: android.net.Uri?) {
+        val pending = PendingBackup(getApplication())
+        backupDelivery = BackupDelivery.SAVING
+        // Este scope termina la escritura aunque se cierre la Activity.
+        resourceScope.launch {
+            backupDelivery = when {
+                uri == null -> { withContext(Dispatchers.IO) { pending.discard() }; BackupDelivery.CANCELLED }
+                pending.deliver(uri) -> BackupDelivery.SAVED
+                else -> BackupDelivery.FAILED
+            }
+        }
+    }
+
+    /** Olvida un resultado de guardado ya mostrado. */
+    fun consumeDelivery() { if (backupDelivery != BackupDelivery.SAVING) backupDelivery = null }
+
     /** Destruye claves y archivos locales tras confirmación; serializa con aperturas y cierres. */
     fun erase() {
         if (maintenance) return
@@ -204,6 +231,7 @@ class VaultSessionManager @JvmOverloads constructor(
                 recovering = false
                 document = null
                 csvDocument = null
+                consumeDelivery()
                 mutableStatus.value = VaultStatus.LOCKED
             } catch (error: CancellationException) { throw error }
             catch (_: Exception) { mutableStatus.value = VaultStatus.ERROR }

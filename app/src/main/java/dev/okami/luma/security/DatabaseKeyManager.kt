@@ -152,7 +152,7 @@ class DatabaseKeyManager(private val context: Context, val slot: String = active
             context.databaseList().filter { databasePattern.matches(it) }.forEach { name ->
                 check(context.deleteDatabase(name) || !context.getDatabasePath(name).exists())
             }
-            val privatePattern = Regex("(?:vault-key-v1(?:-$slots)?(?:\\.bak|\\.new)?|restore-.*\\.lumabackup)")
+            val privatePattern = Regex("(?:vault-key-v1(?:-$slots)?(?:\\.bak|\\.new)?|restore-.*\\.lumabackup|${Regex.escape(PendingBackup.FILE_NAME)})")
             context.noBackupFilesDir.listFiles().orEmpty().filter { privatePattern.matches(it.name) }.forEach { check(it.delete() || !it.exists()) }
             AtomicFile(File(context.noBackupFilesDir, "vault-active-v1")).delete()
         }
