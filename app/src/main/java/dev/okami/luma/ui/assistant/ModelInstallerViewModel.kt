@@ -15,6 +15,7 @@ import dev.okami.luma.assistant.ModelFileStore
 import dev.okami.luma.assistant.ModelDownloadController
 import dev.okami.luma.assistant.ModelDownloadState
 import dev.okami.luma.assistant.ModelImportResult
+import dev.okami.luma.assistant.isAssistantSupported
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,11 +44,13 @@ data class ModelInstallState(
  * segundo plano y la bóveda se bloquea, pero la copia del modelo (que no contiene datos del
  * usuario) debe poder terminar.
  *
- * Entradas: acceso al almacenamiento del modelo y controlador de la descarga.
+ * Entradas: acceso al almacenamiento del modelo, controlador de la descarga y si el asistente puede
+ * funcionar en este móvil; si no puede, ni la guía ni sus accesos se ofrecen.
  */
 class ModelInstallerViewModel(
     private val model: ModelFileStore,
     private val downloads: ModelDownloadController,
+    val supported: Boolean = isAssistantSupported(),
 ) : ViewModel() {
     private val _state = MutableStateFlow(snapshot(ModelInstallState()))
     val state: StateFlow<ModelInstallState> = _state.asStateFlow()
@@ -57,7 +60,7 @@ class ModelInstallerViewModel(
      * la guía manda a Ajustes de Android para activar internet y al volver la bóveda se bloquea y
      * recompone la app: sin esto, el usuario volvería a Inicio a mitad de la guía.
      */
-    var guideOpen by mutableStateOf(!downloads.tutorialSeen && model.installedModels().isEmpty())
+    var guideOpen by mutableStateOf(supported && !downloads.tutorialSeen && model.installedModels().isEmpty())
         private set
     var guideStep by mutableStateOf("INTRO")
 
