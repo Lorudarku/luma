@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -87,6 +88,7 @@ class HomeActions(
     val onOpenTransactions: () -> Unit,
     val onManageRecurring: () -> Unit,
     val onOpenAssistant: (() -> Unit)?,
+    val onAdd: () -> Unit,
 )
 
 /**
@@ -139,7 +141,7 @@ fun HomeScreen(
         }
         if (summary.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         if (summary.error) item { Text(stringResource(R.string.explore_error), color = MaterialTheme.colorScheme.error) }
-        if (!summary.loading && dashboard == null) item { EmptyHome() }
+        if (!summary.loading && dashboard == null) item { EmptyHome(actions.onAdd) }
         // 3. De lo general (cuánto tienes) a lo concreto (en qué se ha ido).
         if (dashboard != null) {
             item { NowCard(dashboard) }
@@ -523,11 +525,16 @@ private fun UpcomingCard(upcoming: List<Pair<RecurringExpense, LocalDate>>, cate
     }
 }
 
-/** Estado vacío de Inicio: invita a registrar el primer movimiento con el botón Añadir. */
+/**
+ * Estado vacío de Inicio: propone empezar por el dinero que ya se tiene, para que el saldo sea real.
+ *
+ * Entrada: acción que abre el formulario de un movimiento nuevo.
+ */
 @Composable
-private fun EmptyHome() {
+private fun EmptyHome(onAdd: () -> Unit) {
     LumaCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(24.dp)) {
         Text(stringResource(R.string.empty_transactions_title), style = MaterialTheme.typography.titleMedium)
         Text(stringResource(R.string.empty_transactions_message), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Button(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.empty_transactions_add)) }
     }
 }

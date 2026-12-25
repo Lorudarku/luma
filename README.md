@@ -6,6 +6,7 @@ Aplicación Android de finanzas personales: ingresos, gastos, categorías, mensu
 
 ## Funciones
 
+- Guía de inicio breve la primera vez, que se puede volver a ver en Ajustes.
 - Registro, edición y eliminación confirmada de movimientos, con importes exactos por moneda.
 - Reglas mensuales que preservan el histórico y las cuotas omitidas, con propuestas para los gastos que ya se repiten.
 - Límite mensual opcional por categoría, con lo que queda en dinero.

@@ -1,9 +1,13 @@
 package dev.okami.luma
 
 import android.app.KeyguardManager
+import android.app.admin.DevicePolicyManager
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -13,6 +17,7 @@ import androidx.activity.viewModels
 import androidx.biometric.BiometricManager.Authenticators
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -21,6 +26,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
@@ -29,6 +36,7 @@ import androidx.lifecycle.lifecycleScope
 import dev.okami.luma.data.CsvExportRepository
 import dev.okami.luma.demo.DemoData
 import dev.okami.luma.reminder.DailyReminder
+import dev.okami.luma.security.DatabaseKeyManager
 import dev.okami.luma.security.EncryptedBackupRepository
 import dev.okami.luma.security.PendingBackup
 import dev.okami.luma.security.VaultSession
@@ -49,6 +57,8 @@ import dev.okami.luma.ui.security.SecurityViewModel
 import dev.okami.luma.ui.theme.LumaTheme
 import dev.okami.luma.ui.theme.ThemePreferenceStore
 import dev.okami.luma.ui.transactions.TransactionsViewModel
+import dev.okami.luma.ui.welcome.WelcomeGuide
+import dev.okami.luma.ui.welcome.WelcomeStore
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -66,6 +76,10 @@ class MainActivity : FragmentActivity() {
     }
     private var authenticating = false
     private val themePreference by lazy { ThemePreferenceStore(applicationContext) }
+    private val welcomeStore by lazy { WelcomeStore(applicationContext) }
+    // La guía de inicio va antes que la huella: mientras está abierta no se pide ni se crea nada.
+    private var welcomeOpen by mutableStateOf(false)
+    private var deviceSecure by mutableStateOf(true)
     private val exportDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         // La copia ya está cifrada: se escribe ahora, con Luma bloqueada, y nunca queda un archivo vacío.
         vault.deliverBackup(uri)
@@ -89,13 +103,15 @@ class MainActivity : FragmentActivity() {
      * Prepara la ventana antes de montar Compose; crea los ViewModels solo tras desbloquear.
      *
      * Pasos: 1) oculta superposiciones de otras apps; 2) resuelve el tema elegido (o el del sistema) y ajusta el
-     * contraste de las barras del sistema; 3) compone la confirmación de salida y después el bloqueo o la
-     * sesión abierta.
+     * contraste de las barras del sistema; 3) compone la confirmación de salida y después la guía de inicio
+     * (solo la primera vez), el bloqueo o la sesión abierta.
      */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Un arranque nuevo no espera ningún selector: una copia que quedó sin guardar ya no sirve.
         if (savedInstanceState == null) PendingBackup(applicationContext).discard()
+        // Quien ya tiene datos conoce Luma: al actualizar no se le muestra la guía.
+        welcomeOpen = !welcomeStore.seen && !DatabaseKeyManager.hasLocalVault(applicationContext)
         // 1. Las capturas se permiten por decisión del usuario; las superposiciones siguen ocultas.
         if (Build.VERSION.SDK_INT >= 31) window.setHideOverlayWindows(true)
         enableEdgeToEdge()
@@ -122,7 +138,11 @@ class MainActivity : FragmentActivity() {
                 // Antes que el resto: solo atiende «atrás» cuando ninguna pantalla puede retroceder.
                 ExitConfirmation(onExit = ::finish)
                 val session = vault.session
-                if (status == VaultStatus.OPEN && session != null) {
+                if (welcomeOpen) WelcomeGuide(
+                    modelInstaller.welcomeAssistant, deviceSecure, stringResource(R.string.welcome_enter),
+                    onSetUpLock = ::openLockSettings, onFinish = ::finishWelcome,
+                    modifier = Modifier.systemBarsPadding(),
+                ) else if (status == VaultStatus.OPEN && session != null) {
                     key(session) {
                         SessionContent(session, darkTheme, toggleTheme)
                     }
@@ -207,9 +227,31 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    /**
+     * Cierra la guía de inicio y entra en Luma por primera vez.
+     *
+     * Entrada: si el usuario pidió el asistente. Efectos: no se vuelve a abrir sola; la descarga del
+     * asistente se ofrece al entrar solo si la pidió; se pide la huella o el PIN.
+     */
+    private fun finishWelcome(installAssistant: Boolean) {
+        welcomeStore.markSeen()
+        welcomeOpen = false
+        if (installAssistant) modelInstaller.openGuide(explained = true) else modelInstaller.closeGuide()
+        authenticate()
+    }
+
+    /** Abre el ajuste de Android para poner PIN, patrón o contraseña; si el móvil no lo tiene, los de seguridad. */
+    private fun openLockSettings() {
+        try {
+            startActivity(Intent(DevicePolicyManager.ACTION_SET_NEW_PASSWORD))
+        } catch (_: ActivityNotFoundException) {
+            startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
+        }
+    }
+
     /** Pide la huella o la credencial sin esperar al botón, una vez por entrada; ver [AutomaticUnlock]. */
     private fun authenticateIfDue() {
-        if (vault.automaticUnlock.isDue(vault.status.value, authenticating)) authenticate()
+        if (!welcomeOpen && vault.automaticUnlock.isDue(vault.status.value, authenticating)) authenticate()
     }
 
     /** Prepara Keystore en IO y pide autenticación; no exige hardware ni abre anticipadamente Room. */
@@ -275,9 +317,13 @@ class MainActivity : FragmentActivity() {
         DailyReminder(this).schedule()
     }
 
-    /** Pide el desbloqueo al entrar; aquí ya se conoce el resultado de los selectores de archivos y de la credencial. */
+    /**
+     * Pide el desbloqueo al entrar; aquí ya se conoce el resultado de los selectores de archivos y de la
+     * credencial. Relee si el móvil tiene bloqueo: el usuario puede volver de ponerlo desde la guía de inicio.
+     */
     override fun onResume() {
         super.onResume()
+        deviceSecure = getSystemService(KeyguardManager::class.java).isDeviceSecure
         authenticateIfDue()
     }
 

@@ -16,6 +16,7 @@ import dev.okami.luma.assistant.ModelDownloadController
 import dev.okami.luma.assistant.ModelDownloadState
 import dev.okami.luma.assistant.ModelImportResult
 import dev.okami.luma.assistant.isAssistantSupported
+import dev.okami.luma.ui.welcome.WelcomeAssistant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -64,9 +65,20 @@ class ModelInstallerViewModel(
         private set
     var guideStep by mutableStateOf("INTRO")
 
-    /** Abre la guía desde el principio. */
-    fun openGuide() {
-        guideStep = "INTRO"
+    /** Lo que la guía de inicio puede contar del asistente; con un modelo descargado o en cola ya no lo ofrece. */
+    val welcomeAssistant: WelcomeAssistant get() = when {
+        !supported -> WelcomeAssistant.UNSUPPORTED
+        _state.value.installed.isNotEmpty() || _state.value.download.queued.isNotEmpty() -> WelcomeAssistant.INSTALLED
+        else -> WelcomeAssistant.AVAILABLE
+    }
+
+    /**
+     * Abre la guía desde el principio.
+     *
+     * Entrada: [explained] salta la presentación si el usuario acaba de leerla en la guía de inicio.
+     */
+    fun openGuide(explained: Boolean = false) {
+        guideStep = if (explained) "INTERNET" else "INTRO"
         guideOpen = true
     }
 
