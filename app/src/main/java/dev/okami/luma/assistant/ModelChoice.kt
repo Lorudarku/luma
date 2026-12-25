@@ -47,7 +47,10 @@ enum class ModelChoice(
     );
 
     companion object {
-        /** Modelo que se usa si el usuario no ha elegido otro. */
+        /**
+         * Modelo que se usa si el usuario no ha elegido otro y el que se le recomienda: con las 278 frases de la
+         * batería (25 de diciembre de 2026) acierta 265 y LFM3 251, y además entiende la voz.
+         */
         val DEFAULT = GEMMA_4_E2B
 
         /**
