@@ -59,6 +59,7 @@ import dev.okami.luma.ui.settings.SettingsMenu
 import dev.okami.luma.ui.settings.SettingsPage
 import dev.okami.luma.ui.transactions.TransactionsRoute
 import dev.okami.luma.ui.transactions.TransactionsViewModel
+import dev.okami.luma.ui.welcome.WelcomeGuide
 
 private enum class AppDestination(
     @param:StringRes val labelRes: Int,
@@ -113,7 +114,8 @@ fun LumaApp(
         return
     }
     var showAssistant by rememberSaveable { mutableStateOf(false) }
-    // La guía de descarga se abre sola la primera vez, mientras no haya ningún modelo.
+    // La guía de descarga se abre sola si se pidió el asistente en la guía de inicio, o una vez a quien ya
+    // usaba Luma y no la ha visto, mientras no haya ningún modelo.
     val install by modelInstaller.state.collectAsStateWithLifecycle()
     val guideActions = { onClose: () -> Unit ->
         GuideActions(modelInstaller::download, modelInstaller::cancelDownloads, onPickModel, onClose = {
@@ -186,6 +188,7 @@ fun LumaApp(
                             onOpenTransactions = { navigate(AppDestination.TRANSACTIONS) },
                             onManageRecurring = { settingsName = SettingsPage.RECURRING.name },
                             onOpenAssistant = if (modelInstaller.supported) ({ showAssistant = true }) else null,
+                            onAdd = transactionsViewModel::showAddForm,
                         ),
                         Modifier.weight(1f).periodSwipe(explorer),
                     )
@@ -261,6 +264,14 @@ private fun SettingsHost(page: SettingsPage, onPage: (SettingsPage?) -> Unit, re
             }
             SettingsPage.REMINDER -> SettingsFrame(stringResource(R.string.reminder_title), back) { ReminderScreen() }
             SettingsPage.EXPORT -> SettingsFrame(stringResource(R.string.export_title), back) { exportContent() }
+            // Aquí Luma ya está abierta: el móvil tiene bloqueo y al terminar se vuelve al menú.
+            SettingsPage.WELCOME -> SettingsFrame(stringResource(R.string.settings_welcome), back) {
+                WelcomeGuide(assistant.installer.welcomeAssistant, deviceSecure = true, stringResource(R.string.guide_finish),
+                    onSetUpLock = {}, onFinish = { installAssistant ->
+                        back()
+                        if (installAssistant) assistant.installer.openGuide(explained = true)
+                    })
+            }
             SettingsPage.LICENSES -> SettingsFrame(stringResource(R.string.settings_licenses), back) {
                 LicensesContent()
             }

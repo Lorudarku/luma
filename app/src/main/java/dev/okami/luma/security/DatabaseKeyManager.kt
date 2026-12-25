@@ -140,6 +140,10 @@ class DatabaseKeyManager(private val context: Context, val slot: String = active
             } catch (_: Exception) { "unavailable" }
         }
 
+        /** Indica si este móvil ya guarda datos de Luma, también de versiones antiguas, sin abrirlos ni validarlos. */
+        fun hasLocalVault(context: Context): Boolean =
+            context.databaseList().any { it.startsWith("luma") && it.endsWith(".db") }
+
         /** Borra solo artefactos privados propios tras confirmación; incluye restos de exportación/recuperación. */
         fun eraseLocalVaults(context: Context) {
             val slots = "[a-f0-9-]{36}"

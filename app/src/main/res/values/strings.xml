@@ -85,7 +85,8 @@
     <string name="delete">Eliminar</string>
     <string name="dismiss">Cerrar</string>
     <string name="empty_transactions_title">Aún no hay movimientos</string>
-    <string name="empty_transactions_message">Añade tu primer ingreso o gasto.</string>
+    <string name="empty_transactions_message">Un buen comienzo: apunta como ingreso el dinero que tienes hoy. Así Luma sabrá siempre cuánto te queda.</string>
+    <string name="empty_transactions_add">Añadir el primero</string>
     <string name="confirm_transaction_title">Confirma el movimiento</string>
     <string name="confirm_amount">Cantidad: %1$s</string>
     <string name="confirm_category">Categoría: %1$s</string>
@@ -269,6 +270,35 @@
     <string name="filters_period">Periodo</string>
     <string name="filters_more">Más filtros</string>
     <string name="filters_dates">Fechas concretas</string>
+
+    <!-- Guía de inicio -->
+    <string name="welcome_skip">Saltar</string>
+    <string name="welcome_next">Siguiente</string>
+    <string name="welcome_enter">Entrar en Luma</string>
+    <string name="welcome_page">Página %1$d de %2$d</string>
+    <string name="welcome_money_title">Te damos la bienvenida a Luma</string>
+    <string name="welcome_money_body">Apunta lo que gastas y lo que te entra. Luma te dice cuánto tienes y en qué se va tu dinero.</string>
+    <string name="welcome_add_title">Apuntar lleva unos segundos</string>
+    <string name="welcome_add_body">Toca «Añadir», escribe la cantidad y guarda. Si algo se repite, como el alquiler, márcalo y Luma lo apuntará cada mes por ti.</string>
+    <string name="welcome_assistant_title">O dilo con tus palabras</string>
+    <string name="welcome_assistant_body">El asistente prepara los movimientos y tú los revisas antes de guardar. Funciona dentro del móvil: lo que le cuentas no sale de él.</string>
+    <string name="welcome_assistant_download">Es opcional. Se descarga una sola vez (%1$s), mejor con Wi-Fi.</string>
+    <string name="welcome_assistant_installed">Ábrelo cuando quieras con el botón de las estrellas, arriba en Inicio.</string>
+    <string name="welcome_assistant_yes">Activar el asistente</string>
+    <string name="welcome_privacy_title">Tu dinero, solo para ti</string>
+    <string name="welcome_privacy_body">Luma se abre con tu huella o con el bloqueo de tu móvil. No hay cuentas ni anuncios, y tus datos se guardan cifrados solo aquí.</string>
+    <string name="welcome_privacy_backup">Si vas a cambiar de móvil, crea antes una copia en Ajustes.</string>
+    <string name="welcome_privacy_then_assistant">Al entrar te ayudaremos a descargar el asistente.</string>
+    <string name="welcome_privacy_no_lock">Tu móvil no tiene PIN, patrón ni contraseña, y Luma lo necesita para proteger tus datos. Ponlo ahora y vuelve aquí.</string>
+    <string name="welcome_set_lock">Poner un bloqueo</string>
+    <string name="welcome_sample_food">Alimentación</string>
+    <string name="welcome_sample_leisure">Ocio</string>
+    <string name="welcome_sample_coffee">Café</string>
+    <string name="welcome_sample_rent">Alquiler</string>
+    <string name="welcome_sample_fuel">Gasolina</string>
+    <string name="welcome_sample_phrase">5 de café y 20 de gasolina</string>
+    <string name="settings_welcome">Cómo funciona Luma</string>
+    <string name="settings_welcome_hint">Volver a ver la guía de inicio</string>
 
     <!-- Asistente local -->
     <string name="assistant_title">Asistente</string>
