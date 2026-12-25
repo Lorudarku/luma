@@ -398,6 +398,7 @@
     <string name="settings_model_title">Modelo del asistente</string>
     <string name="model_gemma_name">Gemma 4 E2B</string>
     <string name="model_lfm3_name">LFM3 1.7B</string>
+    <string name="model_recommended">Recomendado</string>
     <string name="model_with_voice">Texto y voz · %1$s</string>
     <string name="model_text_only">Más ligero, solo texto · %1$s</string>
     <string name="settings_model_hint">Puedes tener los dos descargados y elegir cuál usa el asistente.</string>
@@ -424,8 +425,8 @@
     <string name="guide_continue_anyway">Continuar sin internet</string>
     <string name="guide_choose_title">Elige el modelo</string>
     <string name="guide_choose_body">Puedes descargar uno o los dos y cambiar después en Ajustes.</string>
-    <string name="guide_model_gemma">Recomendado. Entiende mejor las frases y también notas de voz.</string>
-    <string name="guide_model_lfm3">Más ligero. Solo texto, sin notas de voz.</string>
+    <string name="guide_model_gemma">Acierta más y también entiende notas de voz.</string>
+    <string name="guide_model_lfm3">Ocupa menos, pero acierta algo menos y no entiende notas de voz.</string>
     <string name="guide_already_installed">Ya descargado</string>
     <string name="guide_use_mobile_data">Descargar con datos móviles</string>
     <string name="guide_all_installed">Ya tienes los dos: terminar</string>

@@ -8,6 +8,7 @@ import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -23,6 +24,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -83,6 +85,24 @@ internal fun ModelChoice.label(): Int = when (this) {
 private fun ModelChoice.summary(): Int = when (this) {
     ModelChoice.GEMMA_4_E2B -> R.string.guide_model_gemma
     ModelChoice.LFM3_1_7B -> R.string.guide_model_lfm3
+}
+
+/**
+ * Nombre de un modelo con la etiqueta «Recomendado» si es el que Luma aconseja.
+ *
+ * Entradas: modelo y texto con su nombre. Salida: fila que pasa la etiqueta debajo si no cabe.
+ */
+@Composable
+private fun ModelName(choice: ModelChoice, text: String) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        Text(text, style = MaterialTheme.typography.bodyLarge)
+        if (choice == ModelChoice.DEFAULT) {
+            Surface(shape = MaterialTheme.shapes.extraSmall, color = MaterialTheme.colorScheme.primaryContainer) {
+                Text(stringResource(R.string.model_recommended), style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+            }
+        }
+    }
 }
 
 /** Tamaño legible de un número de bytes. */
@@ -234,7 +254,7 @@ private fun ChooseStep(state: ModelInstallState, actions: GuideActions, onBack: 
         ) {
             Checkbox(checked = checked, onCheckedChange = null, enabled = !installed)
             Column(Modifier.weight(1f)) {
-                Text(stringResource(choice.label()) + " · " + context.size(choice.sizeBytes), style = MaterialTheme.typography.bodyLarge)
+                ModelName(choice, stringResource(choice.label()) + " · " + context.size(choice.sizeBytes))
                 Text(stringResource(if (installed) R.string.guide_already_installed else choice.summary()),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -392,7 +412,7 @@ fun AssistantModelSettings(assistant: AssistantViewModel, installer: ModelInstal
                 ) {
                     RadioButton(selected = inUse, onClick = null, enabled = installed)
                     Column(Modifier.weight(1f)) {
-                        Text(stringResource(choice.label()), style = MaterialTheme.typography.bodyLarge)
+                        ModelName(choice, stringResource(choice.label()))
                         Text(
                             stringResource(if (choice.supportsVoice) R.string.model_with_voice else R.string.model_text_only, context.size(choice.sizeBytes)) +
                                 " · " + stringResource(when {
