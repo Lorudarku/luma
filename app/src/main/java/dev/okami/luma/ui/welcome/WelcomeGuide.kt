@@ -2,12 +2,15 @@ package dev.okami.luma.ui.welcome
 
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -60,13 +63,14 @@ import kotlinx.coroutines.launch
 private val FULL_PAGE_HEIGHT = 460.dp
 
 /** Páginas de la guía de inicio, en orden; cada una cuenta una sola idea. */
-private enum class WelcomePage { MONEY, ADD, ASSISTANT, PRIVACY }
+private enum class WelcomePage { MONEY, ADD, ASSISTANT, PRIVACY, SECURITY }
 
 /** Qué puede ofrecer la guía sobre el asistente: nada en móviles de 32 bits, activarlo o decir dónde está. */
 enum class WelcomeAssistant { UNSUPPORTED, AVAILABLE, INSTALLED }
 
 /**
- * Guía de inicio: qué hace Luma, cómo se apunta, el asistente opcional y cómo se protege.
+ * Guía de inicio: qué hace Luma, cómo se apunta, el asistente opcional, dónde están los datos y cómo se
+ * protegen.
  *
  * Entradas: situación del asistente en este móvil, si el móvil tiene bloqueo de pantalla (Luma no
  * puede abrirse sin él), texto del botón final, apertura de los ajustes de bloqueo y cierre, que
@@ -109,7 +113,9 @@ fun WelcomeGuide(
                     WelcomePage.MONEY -> PageContent(R.string.welcome_money_title, listOf(stringResource(R.string.welcome_money_body))) { MoneyPicture() }
                     WelcomePage.ADD -> PageContent(R.string.welcome_add_title, listOf(stringResource(R.string.welcome_add_body))) { AddPicture() }
                     WelcomePage.ASSISTANT -> PageContent(R.string.welcome_assistant_title, assistantTexts(assistant)) { AssistantPicture() }
-                    WelcomePage.PRIVACY -> PageContent(R.string.welcome_privacy_title, privacyTexts(deviceSecure, wantsAssistant)) { LockPicture() }
+                    WelcomePage.PRIVACY -> FactsPage(R.string.welcome_privacy_title, privacyFacts(assistant))
+                    WelcomePage.SECURITY -> FactsPage(R.string.welcome_security_title, securityFacts(deviceSecure),
+                        note = if (wantsAssistant && deviceSecure) stringResource(R.string.welcome_then_assistant) else null)
                 }
             }
             PageDots(pager.currentPage, pages.size)
@@ -139,12 +145,68 @@ private fun assistantTexts(assistant: WelcomeAssistant): List<String> = listOf(
         Formatter.formatShortFileSize(LocalContext.current, ModelChoice.DEFAULT.sizeBytes)),
 )
 
-/** Textos de la última página: cómo se abre Luma, o qué falta para poder abrirla, y qué pasa al entrar. */
+/** Un dato sobre la protección: icono, idea en pocas palabras y explicación; [warning] pide actuar. */
+private class Fact(@param:DrawableRes val icon: Int, @param:StringRes val title: Int, @param:StringRes val text: Int, val warning: Boolean = false)
+
+/**
+ * Privacidad: dónde están los datos, para qué se usa internet y cuándo salen del móvil.
+ *
+ * Entrada: situación del asistente, lo único que se descarga. Debe coincidir siempre con PRIVACY.md.
+ */
+private fun privacyFacts(assistant: WelcomeAssistant): List<Fact> = listOf(
+    Fact(R.drawable.ic_phone, R.string.welcome_privacy_local, R.string.welcome_privacy_local_text),
+    if (assistant == WelcomeAssistant.UNSUPPORTED) Fact(R.drawable.ic_download, R.string.welcome_privacy_offline, R.string.welcome_privacy_offline_text)
+    else Fact(R.drawable.ic_download, R.string.welcome_privacy_internet, R.string.welcome_privacy_internet_text),
+    Fact(R.drawable.ic_arrow_up, R.string.welcome_privacy_export, R.string.welcome_privacy_export_text),
+)
+
+/**
+ * Seguridad: cifrado, cómo se abre Luma y de quién dependen las copias.
+ *
+ * Entrada: si el móvil tiene bloqueo de pantalla; sin él, se avisa de lo que falta para poder entrar.
+ */
+private fun securityFacts(deviceSecure: Boolean): List<Fact> = listOf(
+    Fact(R.drawable.ic_key, R.string.welcome_security_encrypted, R.string.welcome_security_encrypted_text),
+    if (deviceSecure) Fact(R.drawable.ic_lock, R.string.welcome_security_unlock, R.string.welcome_security_unlock_text)
+    else Fact(R.drawable.ic_lock, R.string.welcome_security_no_lock, R.string.welcome_security_no_lock_text, warning = true),
+    Fact(R.drawable.ic_copy, R.string.welcome_security_backup, R.string.welcome_security_backup_text),
+)
+
+/**
+ * Página de datos: título y una tarjeta con cada idea en su fila.
+ *
+ * Entradas: título, datos y nota final opcional. Salida: columna centrada que se desplaza si no cabe.
+ */
 @Composable
-private fun privacyTexts(deviceSecure: Boolean, wantsAssistant: Boolean): List<String> {
-    if (!deviceSecure) return listOf(stringResource(R.string.welcome_privacy_no_lock))
-    val next = if (wantsAssistant) R.string.welcome_privacy_then_assistant else R.string.welcome_privacy_backup
-    return listOf(stringResource(R.string.welcome_privacy_body), stringResource(next))
+private fun FactsPage(title: Int, facts: List<Fact>, note: String? = null) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
+    ) {
+        Text(stringResource(title), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading() })
+        LumaCard(Modifier.widthIn(max = 480.dp).fillMaxWidth(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            facts.forEach { FactRow(it) }
+        }
+        if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Fila de un dato; el lector de pantalla lee juntos el título y la explicación. */
+@Composable
+private fun FactRow(fact: Fact) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Surface(shape = CircleShape, color = if (fact.warning) colors.errorContainer else colors.primaryContainer) {
+            Icon(painterResource(fact.icon), contentDescription = null, modifier = Modifier.padding(10.dp).size(24.dp))
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(fact.title), style = MaterialTheme.typography.titleMedium, color = if (fact.warning) colors.error else colors.onSurface)
+            Text(stringResource(fact.text), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+        }
+    }
 }
 
 /**
@@ -255,14 +317,6 @@ private fun ColumnScope.AssistantPicture() {
     LumaCard(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SampleRow("☕", stringResource(R.string.welcome_sample_coffee), null, -500)
         SampleRow("⛽", stringResource(R.string.welcome_sample_fuel), null, -2_000)
-    }
-}
-
-/** Dibujo de la última página: un candado. */
-@Composable
-private fun LockPicture() {
-    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
-        Icon(painterResource(R.drawable.ic_lock), contentDescription = null, modifier = Modifier.padding(32.dp).size(56.dp))
     }
 }
 

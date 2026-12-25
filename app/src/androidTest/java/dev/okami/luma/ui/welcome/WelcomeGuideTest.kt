@@ -39,15 +39,18 @@ class WelcomeGuideTest {
     }
 
     @Test
-    /** El recorrido completo pasa por las cuatro páginas y entrega que se pidió el asistente. */
+    /** El recorrido completo pasa por las cinco páginas y entrega que se pidió el asistente. */
     fun activatingTheAssistantIsReportedAtTheEnd() {
         show(WelcomeAssistant.AVAILABLE)
         composeRule.onNodeWithText("Te damos la bienvenida a Luma").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Página 1 de 4").assertExists()
+        composeRule.onNodeWithContentDescription("Página 1 de 5").assertExists()
         tap("Siguiente")
         composeRule.onNodeWithText("Apuntar lleva unos segundos").assertIsDisplayed()
         tap("Siguiente")
         tap("Activar el asistente")
+        composeRule.onNodeWithText("Tus datos se quedan contigo").assertIsDisplayed()
+        composeRule.onNodeWithText("Internet, solo para el asistente", substring = true).assertExists()
+        tap("Siguiente")
         composeRule.onNodeWithText("Al entrar te ayudaremos a descargar el asistente.").assertExists()
         tap("Entrar en Luma")
         assertEquals(listOf(true), finished)
@@ -63,6 +66,7 @@ class WelcomeGuideTest {
         composeRule.runOnUiThread { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
         composeRule.waitForIdle()
         tap("Ahora no")
+        tap("Siguiente")
         composeRule.onNodeWithText("Al entrar te ayudaremos a descargar el asistente.").assertDoesNotExist()
         tap("Entrar en Luma")
         assertEquals(listOf(false), finished)
@@ -73,7 +77,7 @@ class WelcomeGuideTest {
     fun skippingStillExplainsTheLock() {
         show(WelcomeAssistant.AVAILABLE)
         tap("Saltar")
-        composeRule.onNodeWithText("Tu dinero, solo para ti").assertIsDisplayed()
+        composeRule.onNodeWithText("Así protege Luma tus datos").assertIsDisplayed()
         composeRule.onNodeWithText("Saltar").assertDoesNotExist()
         assertEquals(emptyList<Boolean>(), finished)
         tap("Entrar en Luma")
@@ -84,13 +88,14 @@ class WelcomeGuideTest {
     /** Donde el asistente no puede funcionar, la guía ni lo menciona, tampoco al deslizar. */
     fun unsupportedDeviceSkipsTheAssistantPage() {
         show(WelcomeAssistant.UNSUPPORTED)
-        composeRule.onNodeWithContentDescription("Página 1 de 3").assertExists()
-        repeat(2) {
+        composeRule.onNodeWithContentDescription("Página 1 de 4").assertExists()
+        repeat(3) {
             composeRule.onRoot().performTouchInput { swipeLeft() }
             composeRule.waitForIdle()
             composeRule.onNodeWithText("O dilo con tus palabras").assertDoesNotExist()
+            composeRule.onNodeWithText("Internet, solo para el asistente", substring = true).assertDoesNotExist()
         }
-        composeRule.onNodeWithText("Tu dinero, solo para ti").assertIsDisplayed()
+        composeRule.onNodeWithText("Así protege Luma tus datos").assertIsDisplayed()
     }
 
     @Test
@@ -110,6 +115,7 @@ class WelcomeGuideTest {
         show(WelcomeAssistant.UNSUPPORTED)
         tap("Saltar")
         composeRule.onNodeWithText("Entrar en Luma").assertDoesNotExist()
+        composeRule.onNodeWithText("Falta el bloqueo de tu móvil", substring = true).assertExists()
         tap("Poner un bloqueo")
         assertEquals(1, lockRequests)
         composeRule.runOnIdle { secure = true }
