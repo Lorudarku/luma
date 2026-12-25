@@ -15,12 +15,15 @@ import dev.okami.luma.domain.repository.RecurringExpenseRepository
 import dev.okami.luma.domain.repository.TransactionRepository
 
 class LumaApplication : Application() {
+    /** Modelos del asistente; se comparte para recordar, al bloquear y volver, si la GPU no responde. */
+    val modelStore: ModelFileStore by lazy { ModelFileStore(this) }
+
     /**
      * Descarga del modelo del asistente, compartida por la Activity y el servicio de descarga.
      *
      * No toca datos del usuario, así que vive con la aplicación y no con la sesión cifrada.
      */
-    val modelDownloads: ModelDownloadController by lazy { ModelDownloadController(this, ModelFileStore(this)) }
+    val modelDownloads: ModelDownloadController by lazy { ModelDownloadController(this, modelStore) }
 
     /**
      * Conecta dependencias a una base previamente desbloqueada.

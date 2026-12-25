@@ -120,7 +120,7 @@ class AssistantEvalRunner {
             "solo herramientas ${onlyTools.joinToString()}".takeIf { onlyTools.isNotEmpty() },
             "muestreo ${samplerMode.name}".takeIf { samplerMode != SamplerMode.GREEDY },
         ).joinToString(", ").ifEmpty { "predeterminada" }
-        val info = EvalRunInfo(
+        val loaded = EvalRunInfo(
             modelName = modelName,
             modelBytes = modelFile.length(),
             backend = engine.activeBackend?.name ?: backend.name,
@@ -132,6 +132,8 @@ class AssistantEvalRunner {
         try {
             // 3. La primera respuesta compila kernels de GPU y sería injustamente lenta.
             if (!freshEngine) runCatching { engine.send(WARMUP_PROMPT, evalContext) }
+            // Esa primera respuesta puede haber pasado el motor de GPU a CPU: el informe dice el que se mide.
+            val info = loaded.copy(backend = engine.activeBackend?.name ?: loaded.backend)
             // 4. Cada caso empieza un tema nuevo (o un motor nuevo): ninguno ve los anteriores.
             val runs = mutableListOf<EvalRun>()
 

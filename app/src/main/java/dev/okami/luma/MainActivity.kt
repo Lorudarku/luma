@@ -42,7 +42,6 @@ import dev.okami.luma.security.PendingBackup
 import dev.okami.luma.security.VaultSession
 import dev.okami.luma.security.VaultSessionManager
 import dev.okami.luma.security.VaultStatus
-import dev.okami.luma.assistant.ModelFileStore
 import dev.okami.luma.ui.LumaApp
 import dev.okami.luma.ui.assistant.AssistantViewModel
 import dev.okami.luma.ui.assistant.ModelInstallerViewModel
@@ -70,7 +69,7 @@ class MainActivity : FragmentActivity() {
     private val vault: VaultSessionManager by viewModels()
     // El instalador del modelo sobrevive al bloqueo que provoca abrir el selector de archivos.
     private val modelInstaller: ModelInstallerViewModel by viewModels {
-        ModelInstallerViewModel.factory(ModelFileStore(applicationContext), (application as LumaApplication).modelDownloads)
+        (application as LumaApplication).let { ModelInstallerViewModel.factory(it.modelStore, it.modelDownloads) }
     }
     private val pickModel = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) modelInstaller.import(uri)
@@ -184,7 +183,7 @@ class MainActivity : FragmentActivity() {
         // El asistente vive con la sesión: al bloquear se libera el modelo y se olvida el chat.
         val assistant = ViewModelProvider(session, AssistantViewModel.factory(
             container.transactionRepository, container.recurringExpenseRepository,
-            container.categoryRepository, ModelFileStore(applicationContext),
+            container.categoryRepository, (application as LumaApplication).modelStore,
         ))[AssistantViewModel::class.java]
         val security = ViewModelProvider(session, SecurityViewModel.factory(
             EncryptedBackupRepository(applicationContext, session.database),
