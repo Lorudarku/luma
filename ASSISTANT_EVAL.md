@@ -94,9 +94,14 @@ español, Gemma entendió bien dos de siete frases en inglés.
 |---|---|---|---|
 | Gemma 4 E2B | Ajuste (176) | 114 / 43 | 174 / 0 |
 | Gemma 4 E2B | Reservadas (47) | 29 / 13 | 47 / 0 |
+| LFM3 1.7B | Ajuste (50) | 32 / 9 | 49 / 0 |
+| LFM3 1.7B | Reservadas (47) | – | 46 / 0 |
 
 La app instalada durante la medida acertó 46 de las 47 reservadas, con un error grave. La cifra de la tabla puntúa las
 mismas respuestas con las reglas finales, que incluyen arreglos generales hechos sin mirar qué frase había fallado.
+LFM3 tarda unos 22 segundos por frase y solo se midió con 50 de las de ajuste (preguntas, saldo, categorías, fechas,
+borrar y corregir). El teléfono se desconectó con 40 reservadas hechas: 39 exactas y un error grave, en la misma frase
+que Gemma. Esa y las 7 que faltaban se hicieron con las reglas finales en el emulador, con CPU: 7 exactas y una leve.
 Las reservadas las escribió la misma persona que las reglas, así que el resultado es algo optimista.
 
 La plantilla de Gemma no le enseña al modelo los argumentos que se llaman como una palabra de JSON Schema: con `type`
