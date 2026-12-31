@@ -47,6 +47,7 @@ import dev.okami.luma.ui.common.CategorySelector
 import dev.okami.luma.ui.common.PastDatePickerField
 import dev.okami.luma.ui.common.amountErrorText
 import dev.okami.luma.ui.common.formatMoneyDisplay
+import dev.okami.luma.ui.common.readableDate
 import java.time.LocalDate
 
 /**
@@ -394,7 +395,7 @@ private fun SaveConfirmationDialog(
                 Text(stringResource(R.string.confirm_amount, amount))
                 Text(stringResource(R.string.confirm_category,
                     category?.let { "${it.emoji} ${it.name}" } ?: stringResource(R.string.no_category)))
-                Text(stringResource(R.string.confirm_date, form.dateText))
+                Text(stringResource(R.string.confirm_date, readableDate(form.dateText)))
                 form.descriptionText.trim().takeIf { it.isNotEmpty() }?.let {
                     Text(stringResource(R.string.confirm_description, it))
                 }

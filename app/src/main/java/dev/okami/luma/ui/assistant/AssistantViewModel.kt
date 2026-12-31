@@ -77,9 +77,6 @@ private const val MAX_QUESTIONS = 3
 /** Categoría «Otros» sembrada por defecto; destino natural de un ajuste de saldo. */
 private const val OTHER_CATEGORY_ID = "default-other"
 
-/** Concepto del movimiento que cuadra el saldo; el usuario puede cambiarlo en la tarjeta. */
-private const val ADJUSTMENT_DESCRIPTION = "Ajuste de saldo"
-
 /** Estado del modelo local: sin instalar, instalado sin cargar, cargando, listo o con error. */
 enum class ModelStatus { MISSING, IDLE, LOADING, READY, ERROR }
 
@@ -146,6 +143,7 @@ class AssistantViewModel(
     private val recurring: RecurringExpenseRepository,
     private val categoryRepository: CategoryRepository,
     private val model: AssistantModel,
+    private val adjustmentNote: String,
     private val clock: Clock = Clock.systemDefaultZone(),
     private val idFactory: () -> String = { UUID.randomUUID().toString() },
     private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
@@ -485,7 +483,7 @@ class AssistantViewModel(
             amountText = formatMinorForInput(amount, ASSISTANT_CURRENCY),
             dateText = TransactionDateCodec.format(today()),
             categoryId = other?.id,
-            description = ADJUSTMENT_DESCRIPTION,
+            description = adjustmentNote,
         )
         return AssistantProposal.CreateMovements(listOf(draft), BalanceAdjustment(current, target, request.targetText))
     }
@@ -913,8 +911,9 @@ class AssistantViewModel(
             recurring: RecurringExpenseRepository,
             categories: CategoryRepository,
             model: AssistantModel,
+            adjustmentNote: String,
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { AssistantViewModel(transactions, recurring, categories, model) }
+            initializer { AssistantViewModel(transactions, recurring, categories, model, adjustmentNote) }
         }
     }
 }

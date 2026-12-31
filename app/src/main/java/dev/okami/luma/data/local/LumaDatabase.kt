@@ -1,9 +1,13 @@
 package dev.okami.luma.data.local
 
+import android.content.Context
+import androidx.annotation.StringRes
 import androidx.room.Database
 import androidx.room.migration.Migration
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
+import dev.okami.luma.R
+import dev.okami.luma.domain.model.normalizeCategoryName
 
 @Database(
     entities = [
@@ -135,59 +139,62 @@ abstract class LumaDatabase : RoomDatabase() {
                     "CREATE INDEX IF NOT EXISTS index_recurring_expenses_categoryId " +
                         "ON recurring_expenses(categoryId)"
                 )
-                insertDefaultCategories(db)
+                insertDefaultCategories(db) { it.originalName }
             }
         }
 
         /** Todas las migraciones del esquema, en orden; las usan la apertura y la conversión antigua. */
         val MIGRATIONS: Array<Migration> get() = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
 
-        val SEED_CALLBACK = object : Callback() {
-            /**
-             * Inserta categorías base al crear una base de datos nueva.
-             *
-             * Entrada: conexión recién creada.
-             * Efectos: añade presets con IDs estables mediante `INSERT OR IGNORE`.
-             */
+        /**
+         * Siembra las categorías base al crear una base de datos nueva, con sus nombres en el idioma de la app.
+         *
+         * Entrada: contexto del que se leen los nombres. Salida: callback para el constructor de Room.
+         * Después son datos del usuario, que puede renombrarlas: cambiar de idioma no las traduce.
+         */
+        fun seedCallback(context: Context) = object : Callback() {
+            /** Añade los presets con sus identificadores estables a la conexión recién creada. */
             override fun onCreate(db: SupportSQLiteDatabase) {
                 super.onCreate(db)
-                insertDefaultCategories(db)
+                insertDefaultCategories(db) { context.getString(it.nameRes) }
             }
         }
 
         /**
          * Inserta el catálogo inicial usando SQL constante y datos ficticios de producto.
          *
-         * Entrada: conexión SQLite en creación o migración.
+         * Entradas: conexión SQLite en creación o migración y nombre que recibe cada categoría.
          * Efectos: crea solo presets ausentes y nunca sobrescribe categorías del usuario.
          */
-        private fun insertDefaultCategories(database: SupportSQLiteDatabase) {
+        private fun insertDefaultCategories(database: SupportSQLiteDatabase, nameOf: (DefaultCategorySeed) -> String) {
             DEFAULT_CATEGORIES.forEach { category ->
+                val name = nameOf(category)
                 database.execSQL(
                     "INSERT OR IGNORE INTO categories " +
                         "(id, name, normalizedName, emoji, isDefault) VALUES (?, ?, ?, ?, 1)",
-                    arrayOf(category.id, category.name, category.normalizedName, category.emoji),
+                    arrayOf(category.id, name, normalizeCategoryName(name), category.emoji),
                 )
             }
         }
     }
 }
 
+/** Categoría de serie: [originalName] es el nombre fijo que usa la migración 1→2 y [nameRes], el traducido. */
 private data class DefaultCategorySeed(
     val id: String,
-    val name: String,
-    val normalizedName: String,
+    val originalName: String,
+    @param:StringRes val nameRes: Int,
     val emoji: String,
 )
 
 private val DEFAULT_CATEGORIES = listOf(
-    DefaultCategorySeed("default-food", "Alimentación", "alimentación", "🍎"),
-    DefaultCategorySeed("default-tech", "Tecnología", "tecnología", "💻"),
-    DefaultCategorySeed("default-eating-out", "Comer fuera", "comer fuera", "🍽️"),
-    DefaultCategorySeed("default-fuel", "Combustible", "combustible", "⛽"),
-    DefaultCategorySeed("default-home", "Vivienda", "vivienda", "🏠"),
-    DefaultCategorySeed("default-transport", "Transporte", "transporte", "🚗"),
-    DefaultCategorySeed("default-health", "Salud", "salud", "💊"),
-    DefaultCategorySeed("default-leisure", "Ocio", "ocio", "🎮"),
-    DefaultCategorySeed("default-other", "Otros", "otros", "📦"),
+    DefaultCategorySeed("default-food", "Alimentación", R.string.category_default_food, "🍎"),
+    DefaultCategorySeed("default-tech", "Tecnología", R.string.category_default_tech, "💻"),
+    DefaultCategorySeed("default-eating-out", "Comer fuera", R.string.category_default_eating_out, "🍽️"),
+    DefaultCategorySeed("default-fuel", "Combustible", R.string.category_default_fuel, "⛽"),
+    DefaultCategorySeed("default-home", "Vivienda", R.string.category_default_home, "🏠"),
+    DefaultCategorySeed("default-transport", "Transporte", R.string.category_default_transport, "🚗"),
+    DefaultCategorySeed("default-health", "Salud", R.string.category_default_health, "💊"),
+    DefaultCategorySeed("default-leisure", "Ocio", R.string.category_default_leisure, "🎮"),
+    DefaultCategorySeed("default-other", "Otros", R.string.category_default_other, "📦"),
 )

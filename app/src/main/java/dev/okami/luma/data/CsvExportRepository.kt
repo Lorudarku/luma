@@ -3,6 +3,7 @@ package dev.okami.luma.data
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import dev.okami.luma.R
 import dev.okami.luma.data.local.LumaDatabase
 import dev.okami.luma.domain.model.TransactionType
 import java.time.Instant
@@ -41,17 +42,18 @@ class CsvExportRepository(
     override suspend fun export(uri: Uri): Int = try {
         withContext(Dispatchers.IO) {
             var written = 0
+            val csv = localizedCsv()
             val source = database.openHelper.writableDatabase
             source.beginTransaction()
             try {
                 // 1. La categoría se une por nombre: los identificadores no significan nada fuera de Luma.
                 source.query(QUERY).use { cursor ->
                     requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use { out ->
-                        out.write(MovementCsv.BYTE_ORDER_MARK + MovementCsv.header)
+                        out.write(MovementCsv.BYTE_ORDER_MARK + csv.header)
                         // 2. Se comprueba en cada fila si la sesión se ha bloqueado.
                         while (cursor.moveToNext()) {
                             currentCoroutineContext().ensureActive()
-                            out.write(MovementCsv.row(CsvMovement(
+                            out.write(csv.row(CsvMovement(
                                 date = Instant.ofEpochMilli(cursor.getLong(0)).atZone(zone).toLocalDate(),
                                 type = TransactionType.valueOf(cursor.getString(1)),
                                 amountMinor = cursor.getLong(2),
@@ -74,6 +76,17 @@ class CsvExportRepository(
         }
         throw error
     }
+
+    /** Prepara el formato con las palabras del idioma de la app y los separadores de la región del móvil. */
+    private fun localizedCsv() = MovementCsv(
+        CsvLabels(
+            columns = listOf(R.string.csv_date, R.string.csv_type, R.string.csv_amount, R.string.csv_currency,
+                R.string.csv_category, R.string.csv_note, R.string.csv_monthly).map(context::getString),
+            expense = context.getString(R.string.expense), income = context.getString(R.string.income_singular),
+            yes = context.getString(R.string.csv_yes), no = context.getString(R.string.csv_no),
+        ),
+        context.resources.configuration.locales[0],
+    )
 
     private companion object {
         const val QUERY = "SELECT t.occurredAtEpochMillis, t.type, t.amountMinor, t.currencyCode, c.name, t.description, t.recurringExpenseId " +

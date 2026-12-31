@@ -30,7 +30,6 @@ import dev.okami.luma.R
 import dev.okami.luma.domain.validation.AmountInputError
 import dev.okami.luma.domain.validation.TransactionDateCodec
 import java.time.LocalDate
-import java.util.Locale
 
 /**
  * Muestra una fecha de solo lectura y abre un calendario limitado hasta hoy.
@@ -72,7 +71,7 @@ fun PastDatePickerField(
                 override fun isSelectableYear(year: Int): Boolean = year in TransactionDateCodec.MIN_DATE.year..today.year
             }
         }
-        val locale = Locale.getDefault()
+        val locale = textLocale()
         val pickerState = remember(value, today, locale) {
             androidx.compose.material3.DatePickerState(
                 locale = locale,
@@ -84,7 +83,7 @@ fun PastDatePickerField(
 
         // 1. El campo no admite texto ambiguo; toda entrada procede del calendario validado.
         OutlinedTextField(
-            value = value,
+            value = readableDate(value),
             onValueChange = {},
             readOnly = true,
             modifier = modifier,

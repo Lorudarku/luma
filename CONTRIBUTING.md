@@ -23,6 +23,27 @@ python3 -m unittest discover -s tools -p 'test_*.py'
 
 Si afecta a consultas, migraciones, cifrado o UI, ejecuta además instrumentación sobre un emulador o el identificador `dev.okami.luma.validation`, con autorización del dispositivo. Indica exactamente qué pruebas no se pudieron ejecutar.
 
+## Textos e idiomas
+
+Todo lo que se lee en Luma está en un archivo por idioma, con las mismas secciones y el mismo orden:
+
+- `app/src/main/res/values/strings.xml`: inglés. Es también lo que ve quien tiene el móvil en un idioma sin traducir.
+- `app/src/main/res/values-es/strings.xml`: español.
+
+**Cambiar un texto.** Busca la frase en el archivo de su idioma y cámbiala. Conserva los huecos (`%1$s`, `%2$d`…), que Luma rellena con importes, fechas o nombres; pueden ir en otro orden si la frase lo pide. Los apóstrofos rectos se escriben `\'`.
+
+**Añadir un texto.** Ponlo con el mismo nombre en todos los idiomas y úsalo con `stringResource`. No escribas frases en el código. Si no se traduce (un nombre propio), va solo en `values/`, con `translatable="false"`.
+
+**Añadir un idioma.** Por ejemplo, el francés:
+
+1. Copia `values/strings.xml` a una carpeta nueva `values-fr/` y borra de la copia las entradas con `translatable="false"`. Con región sería `values-pt-rBR/`.
+2. Pon `fr` en `language_tag` (`pt-BR` con región), elige en `date_pattern` cómo se escribe una fecha completa y traduce el resto.
+3. Ejecuta `./gradlew lint`: falla si queda algún texto sin traducir, si sobra alguno o si una frase pierde un hueco. También revisa que los plurales sean los de ese idioma. En español avisa, sin fallar, de que no está la forma `many`: solo se usa a partir de un millón y Android pone `other` en su lugar.
+
+No hay que registrar el idioma en ningún otro sitio: Gradle lo encuentra por la carpeta, y Android 13 o posterior lo ofrece en los ajustes del móvil, en el idioma de la aplicación. Los separadores de los importes y del CSV dependen del idioma y la región que Android da a Luma, no de la traducción.
+
+Hay dos cosas que no se traducen solas. Las categorías de serie se crean una vez, en el idioma que tenga Luma en ese momento, y desde entonces son datos del usuario. Y el asistente solo entiende español: sus instrucciones, las reglas que revisan cada respuesta y su batería de pruebas están escritas para ese idioma, así que sus frases de ejemplo se quedan en español.
+
 ## Seguridad
 
 No publiques detalles explotables ni datos reales en un issue. El titular no ha definido todavía contacto privado; cuando se cree el repositorio, debe habilitar **Private vulnerability reporting** en su pestaña Security antes de distribuir binarios públicamente. No se afirma que ese canal ya exista.

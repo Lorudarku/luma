@@ -45,18 +45,31 @@ class DisplayFormattersTest {
         assertEquals(TransactionDateCodec.MIN_DATE, TransactionDateCodec.parse("01/01/1900"))
     }
 
-    /** Las cabeceras de periodo nombran meses, años y semanas; los rangos libres usan dd/MM/aaaa. */
+    /** Las cabeceras de periodo nombran meses, años y semanas; los rangos libres, el formato de fechas del idioma. */
     @Test fun periodLabelsAreShortAndLocalized() {
         val es = Locale.forLanguageTag("es-ES")
+        val dates = java.time.format.DateTimeFormatter.ofPattern("dd/MM/uuuu", es)
         val dec1 = java.time.LocalDate.of(2026, 12, 1)
         val dec12 = java.time.LocalDate.of(2026, 12, 12)
-        assertEquals("Diciembre 2026", formatPeriodLabel(dec1, dec12, dev.okami.luma.domain.model.StatisticsPeriod.MONTH, "Todo", es))
-        assertEquals("2026", formatPeriodLabel(java.time.LocalDate.of(2026, 1, 1), dec12, dev.okami.luma.domain.model.StatisticsPeriod.YEAR, "Todo", es))
-        assertEquals("7–13 dic 2026", formatPeriodLabel(java.time.LocalDate.of(2026, 12, 7), java.time.LocalDate.of(2026, 12, 13), dev.okami.luma.domain.model.StatisticsPeriod.WEEK, "Todo", es))
-        assertEquals("30 nov–6 dic 2026", formatPeriodLabel(java.time.LocalDate.of(2026, 11, 30), java.time.LocalDate.of(2026, 12, 6), dev.okami.luma.domain.model.StatisticsPeriod.WEEK, "Todo", es))
-        assertEquals("01/12/2026 – 12/12/2026", formatPeriodLabel(dec1, dec12, null, "Todo", es))
-        assertEquals("12/12/2026", formatPeriodLabel(dec12, dec12, null, "Todo", es))
-        assertEquals("Todo", formatPeriodLabel(null, dec12, null, "Todo", es))
+        assertEquals("Diciembre 2026", formatPeriodLabel(dec1, dec12, dev.okami.luma.domain.model.StatisticsPeriod.MONTH, "Todo", dates, es))
+        assertEquals("2026", formatPeriodLabel(java.time.LocalDate.of(2026, 1, 1), dec12, dev.okami.luma.domain.model.StatisticsPeriod.YEAR, "Todo", dates, es))
+        assertEquals("7–13 dic 2026", formatPeriodLabel(java.time.LocalDate.of(2026, 12, 7), java.time.LocalDate.of(2026, 12, 13), dev.okami.luma.domain.model.StatisticsPeriod.WEEK, "Todo", dates, es))
+        assertEquals("30 nov–6 dic 2026", formatPeriodLabel(java.time.LocalDate.of(2026, 11, 30), java.time.LocalDate.of(2026, 12, 6), dev.okami.luma.domain.model.StatisticsPeriod.WEEK, "Todo", dates, es))
+        assertEquals("01/12/2026 – 12/12/2026", formatPeriodLabel(dec1, dec12, null, "Todo", dates, es))
+        assertEquals("12/12/2026", formatPeriodLabel(dec12, dec12, null, "Todo", dates, es))
+        assertEquals("Todo", formatPeriodLabel(null, dec12, null, "Todo", dates, es))
+    }
+
+    /** En inglés cambian los nombres y el orden de las fechas, no la estructura. */
+    @Test fun periodAndDayLabelsInEnglish() {
+        val en = Locale.UK
+        val dates = java.time.format.DateTimeFormatter.ofPattern("d MMM uuuu", en)
+        val dec1 = java.time.LocalDate.of(2026, 12, 1)
+        val dec12 = java.time.LocalDate.of(2026, 12, 12)
+        assertEquals("December 2026", formatPeriodLabel(dec1, dec12, dev.okami.luma.domain.model.StatisticsPeriod.MONTH, "All time", dates, en))
+        assertEquals("1 Dec 2026 – 12 Dec 2026", formatPeriodLabel(dec1, dec12, null, "All time", dates, en))
+        assertEquals("Today · Saturday 12", formatDayHeader(dec12, dec12, "Today", "Yesterday", en))
+        assertEquals("Tuesday 1 Dec", formatDayHeader(dec1, dec12, "Today", "Yesterday", en))
     }
 
     /** Hoy y ayer se nombran como tales; otros años muestran el año para no confundir días. */

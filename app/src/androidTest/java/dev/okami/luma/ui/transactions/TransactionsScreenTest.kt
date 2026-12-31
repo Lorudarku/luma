@@ -6,10 +6,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import dev.okami.luma.R
 import dev.okami.luma.domain.model.Money
 import dev.okami.luma.domain.model.Transaction
 import dev.okami.luma.domain.model.TransactionType
 import dev.okami.luma.domain.validation.AmountInputError
+import dev.okami.luma.ui.string
 import dev.okami.luma.ui.theme.LumaTheme
 import java.time.Instant
 import org.junit.Assert.assertEquals
@@ -44,11 +46,11 @@ class TransactionsScreenTest {
             callbacks,
         )
 
-        composeRule.onNodeWithText("Introduce una cantidad.").assertIsDisplayed()
-        composeRule.onNodeWithText("Selecciona una fecha válida.").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("La descripción puede tener como máximo 120 caracteres.")
+        composeRule.onNodeWithText(string(R.string.amount_empty)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.invalid_date)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.description_too_long))
             .performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Revisar").performClick()
+        composeRule.onNodeWithText(string(R.string.review)).performClick()
 
         assertTrue(callbacks.reviewClicked)
     }
@@ -66,8 +68,8 @@ class TransactionsScreenTest {
             callbacks,
         )
 
-        composeRule.onNodeWithText("Eliminar movimiento").assertIsDisplayed()
-        composeRule.onNodeWithText("Eliminar").performClick()
+        composeRule.onNodeWithText(string(R.string.delete_transaction_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.delete)).performClick()
 
         assertTrue(callbacks.deleteConfirmed)
     }
@@ -88,9 +90,9 @@ class TransactionsScreenTest {
             }
         }
 
-        composeRule.onNodeWithContentDescription("Se repite cada mes").performClick()
-        composeRule.onNodeWithText("Editar").performClick()
-        composeRule.onNodeWithText("Eliminar").performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.monthly_expense)).performClick()
+        composeRule.onNodeWithText(string(R.string.edit)).performClick()
+        composeRule.onNodeWithText(string(R.string.delete)).performClick()
 
         assertEquals(true, callbacks.recurrenceEnabled)
         assertEquals(income, callbacks.edited)

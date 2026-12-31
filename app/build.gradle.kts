@@ -66,6 +66,21 @@ android {
         compose = true
         buildConfig = true
     }
+    bundle {
+        // Con todos los idiomas dentro, cambiar el de Luma en los ajustes de Android no necesita internet.
+        language { enableSplit = false }
+    }
+    lint {
+        // Una traducción que pierde un hueco (%1$s) dejaría la frase sin su importe o su fecha.
+        error += "StringFormatCount"
+    }
+    androidResources {
+        // Android ofrece elegir el idioma de Luma en sus ajustes (desde Android 13) a partir de las carpetas values-xx.
+        generateLocaleConfig = true
+        // Solo los idiomas traducidos: los textos de las librerías no deben salir en otro.
+        localeFilters += "en"
+        localeFilters += file("src/main/res").list().orEmpty().mapNotNull { Regex("values-([a-z]{2}(?:-r[A-Z]{2})?)").matchEntire(it)?.groupValues?.get(1) }
+    }
     sourceSets {
         getByName("androidTest").assets.directories.add("$projectDir/schemas")
         // Batería del asistente: se puntúa con tests JVM y se ejecuta en el teléfono; nunca entra en la app.

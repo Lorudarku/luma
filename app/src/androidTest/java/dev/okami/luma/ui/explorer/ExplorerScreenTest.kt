@@ -1,16 +1,19 @@
 package dev.okami.luma.ui.explorer
 
 import android.content.Context
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import dev.okami.luma.R
 import dev.okami.luma.data.*
 import dev.okami.luma.data.local.LumaDatabase
 import dev.okami.luma.domain.model.*
 import dev.okami.luma.domain.repository.CategoryRepository
 import dev.okami.luma.security.EncryptedDatabase
+import dev.okami.luma.ui.common.formatMinorForInput
+import dev.okami.luma.ui.string
 import dev.okami.luma.ui.theme.LumaTheme
 import dev.okami.luma.ui.transactions.TransactionsRoute
 import dev.okami.luma.ui.transactions.TransactionsViewModel
@@ -48,10 +51,10 @@ class ExplorerScreenTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Compra ficticia").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Compra ficticia").assertIsDisplayed()
         compose.onNodeWithText("Compra ficticia").performClick()
-        compose.onNodeWithText("Editar").performClick()
+        compose.onNodeWithText(string(R.string.edit)).performClick()
         compose.runOnIdle {
             assertEquals("fictional", editor.uiState.value.form.editingId)
-            assertEquals("1,234", editor.uiState.value.form.amountText)
+            assertEquals(formatMinorForInput(1_234, "BHD"), editor.uiState.value.form.amountText)
             assertTrue(editor.uiState.value.isFormVisible)
             assertEquals(LocalDate.of(2026, 9, 1), explorer.filter.value.start)
         }

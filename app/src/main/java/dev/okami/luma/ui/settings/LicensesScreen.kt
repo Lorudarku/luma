@@ -31,12 +31,12 @@ import kotlinx.coroutines.withContext
 
 /** Textos de licencia incluidos en la app: título visible y archivo en `assets`. */
 private val LICENSE_FILES = listOf(
-    "Luma · GPL-3.0" to "LUMA-LICENSE.txt",
-    "Apache License 2.0 (Gemma 4, LiteRT-LM, AndroidX…)" to "APACHE-2.0-LICENSE.txt",
-    "Componentes de terceros" to "THIRD_PARTY_NOTICES.txt",
-    "LiteRT-LM · avisos de terceros" to "LITERTLM-THIRD-PARTY-NOTICES.txt",
-    "SQLCipher" to "SQLCIPHER-LICENSE.txt",
-    "LibTomCrypt" to "LIBTOMCRYPT-LICENSE.txt",
+    R.string.licenses_luma to "LUMA-LICENSE.txt",
+    R.string.licenses_apache to "APACHE-2.0-LICENSE.txt",
+    R.string.licenses_third_party to "THIRD_PARTY_NOTICES.txt",
+    R.string.licenses_litertlm_notices to "LITERTLM-THIRD-PARTY-NOTICES.txt",
+    R.string.licenses_sqlcipher to "SQLCIPHER-LICENSE.txt",
+    R.string.licenses_libtomcrypt to "LIBTOMCRYPT-LICENSE.txt",
 )
 
 /** Líneas por bloque al mostrar un aviso largo, para no componer un único texto de megas. */
@@ -70,7 +70,7 @@ fun LicensesContent(modifier: Modifier = Modifier) {
             LumaCard(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.Top) {
                 val colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
                 LICENSE_FILES.forEach { (title, name) ->
-                    ListItem(headlineContent = { Text(title) }, colors = colors,
+                    ListItem(headlineContent = { Text(stringResource(title)) }, colors = colors,
                         modifier = Modifier.fillMaxWidth().clickable { openFile = name })
                 }
             }

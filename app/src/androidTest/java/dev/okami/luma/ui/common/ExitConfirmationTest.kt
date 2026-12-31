@@ -8,6 +8,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import dev.okami.luma.R
+import dev.okami.luma.ui.string
 import dev.okami.luma.ui.theme.LumaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -30,13 +32,13 @@ class ExitConfirmationTest {
         composeRule.setContent { LumaTheme { ExitConfirmation(onExit = { exits++ }) } }
 
         pressBack()
-        composeRule.onNodeWithText("¿Salir de Luma?").assertExists()
-        composeRule.onNodeWithText("Cancelar").performClick()
-        composeRule.onNodeWithText("¿Salir de Luma?").assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.exit_title)).assertExists()
+        composeRule.onNodeWithText(string(R.string.cancel)).performClick()
+        composeRule.onNodeWithText(string(R.string.exit_title)).assertDoesNotExist()
         assertEquals(0, exits)
 
         pressBack()
-        composeRule.onNodeWithText("Salir").performClick()
+        composeRule.onNodeWithText(string(R.string.exit_confirm)).performClick()
         assertEquals(1, exits)
     }
 
@@ -53,9 +55,9 @@ class ExitConfirmationTest {
 
         pressBack()
         assertEquals(false, innerOpen)
-        composeRule.onNodeWithText("¿Salir de Luma?").assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.exit_title)).assertDoesNotExist()
 
         pressBack()
-        composeRule.onNodeWithText("¿Salir de Luma?").assertExists()
+        composeRule.onNodeWithText(string(R.string.exit_title)).assertExists()
     }
 }

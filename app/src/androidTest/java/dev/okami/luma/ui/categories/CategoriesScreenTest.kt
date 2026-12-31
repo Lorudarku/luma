@@ -4,7 +4,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import dev.okami.luma.R
 import dev.okami.luma.domain.model.Category
+import dev.okami.luma.ui.string
 import dev.okami.luma.ui.theme.LumaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -27,8 +29,8 @@ class CategoriesScreenTest {
             onEdit = { edited = it }, onDelete = { deleted = it })
 
         composeRule.onNodeWithText("Alimentación").assertIsDisplayed()
-        composeRule.onNodeWithText("Editar").performClick()
-        composeRule.onNodeWithText("Eliminar").performClick()
+        composeRule.onNodeWithText(string(R.string.edit)).performClick()
+        composeRule.onNodeWithText(string(R.string.delete)).performClick()
 
         assertEquals(category, edited)
         assertEquals(category, deleted)

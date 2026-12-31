@@ -7,6 +7,8 @@ import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import dev.okami.luma.R
+import dev.okami.luma.ui.string
 import java.time.LocalDate
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -25,7 +27,7 @@ class PrivateCalendarTest {
                 }
             }
         }
-        compose.onNodeWithContentDescription("Abrir calendario").performClick()
+        compose.onNodeWithContentDescription(string(R.string.open_calendar)).performClick()
         compose.waitForIdle()
         compose.runOnIdle { assertTrue(registry.performSave().isEmpty()) }
     }

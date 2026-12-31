@@ -25,7 +25,7 @@ import dev.okami.luma.R
 import dev.okami.luma.domain.model.*
 import dev.okami.luma.ui.common.PastDatePickerField
 import dev.okami.luma.ui.common.formatMinorForInput
-import dev.okami.luma.ui.common.formatPeriodLabel
+import dev.okami.luma.ui.common.periodLabel
 import dev.okami.luma.domain.validation.TransactionDateCodec
 
 /**
@@ -42,7 +42,7 @@ fun PeriodHeader(viewModel: ExplorerViewModel, onOpenFilters: () -> Unit, modifi
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val today = viewModel.today
     // 1. El mismo nombre que usan las tarjetas de Inicio.
-    val label = formatPeriodLabel(filter.start, filter.end ?: today, filter.period, stringResource(R.string.explore_all))
+    val label = periodLabel(filter.start, filter.end ?: today, filter.period)
     val canShift = filter.start != null
     val canGoNext = canShift && shiftedRange(filter, 1, today).first <= today
     val description = stringResource(R.string.period_change, label)
