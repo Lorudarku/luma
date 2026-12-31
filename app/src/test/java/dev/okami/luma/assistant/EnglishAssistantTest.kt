@@ -246,6 +246,8 @@ class EnglishAssistantTest {
         val names = schemas.map { JsonParser.parseString(it).asJsonObject["name"].asString }
         val spanish = assistantToolSchemas(today, emptyList()).map { JsonParser.parseString(it).asJsonObject["name"].asString }
         assertEquals(spanish.toSet(), names.map { canonicalCall(ToolCallRequest(it, emptyMap())).name }.toSet())
+        assertEquals(AssistantToolNames.CREATE_MOVEMENTS, canonicalCall(ToolCallRequest("add_transaction", emptyMap())).name)
+        assertEquals(AssistantToolNames.DELETE_MOVEMENT, canonicalCall(ToolCallRequest("delete_transactions", emptyMap())).name)
         assertTrue(englishToolSchemas(emptyList()).all { JsonParser.parseString(it).isJsonObject })
         // Gemma no ve los argumentos que se llaman como una palabra de JSON Schema.
         val reserved = setOf("type", "description", "properties", "required", "items", "enum", "nullable")

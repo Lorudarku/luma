@@ -53,8 +53,8 @@ private val METRICS = linkedMapOf(
  * que se consulta. Los tipos y las fechas los entiende [ToolCallParser] en los dos idiomas.
  */
 fun canonicalCall(call: ToolCallRequest): ToolCallRequest {
-    // 1. Las llamadas en español no se tocan.
-    val name = TOOLS[call.name] ?: return call
+    // 1. Las llamadas en español no se tocan; el modelo confunde a veces singular y plural («add_transaction»).
+    val name = TOOLS[call.name] ?: TOOLS[call.name + "s"] ?: TOOLS[call.name.removeSuffix("s")] ?: return call
     // 2-3. Los nombres desconocidos se conservan y el parser los ignora.
     val arguments = canonicalNames(call.arguments).toMutableMap()
     (arguments["dato"] as? String)?.let { wanted -> METRICS[normalize(wanted)]?.let { arguments["dato"] = it.wireName } }
