@@ -66,6 +66,7 @@ internal object EnglishWords : LanguageWords {
         "default-transport" to "taxi,cab,uber,lyft,bus,train,tram,metro,tube,subway,flight,plane,ferry,parking,parking meter,toll,garage,mechanic,scooter,car insurance,car park,car wash,car repair,parking fine,parking ticket",
         "default-health" to "pharmacy,chemist,chemists,doctor,dentist,medicine,medication,prescription,optician,opticians,glasses,contact lenses,physio,physiotherapist,psychologist,therapist,hospital,clinic,gym",
         "default-leisure" to "cinema,theatre,theater,concert,museum,netflix,spotify,hbo,disney,videogame,video game,game,steam,nightclub,drinks,party,book,festival,match,bowling,movie,gig",
+        "default-other" to "dog food,cat food,pet food",
     ).mapValues { (_, words) -> words.split(',').toSet() }
 
     /** Billetes británicos: «a tenner on beers» son 10. */

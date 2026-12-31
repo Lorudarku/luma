@@ -192,6 +192,7 @@ class EnglishAssistantTest {
     @Test fun `everyday expressions do not name a category`() {
         assertNull(drafts(refine("The other day I spent 30 on shoes")).single().categoryId)
         assertEquals("default-eating-out", drafts(refine("Fast food 9.50")).single().categoryId)
+        assertEquals("default-other", drafts(refine("Dog food 32")).single().categoryId)
         assertEquals("cats", drafts(refine("50 for the cats")).single().categoryId)
     }
 
