@@ -53,7 +53,7 @@ class EnglishAssistantTest {
     @Test fun `works out units shares and discounts`() {
         mapOf(
             "Three tickets at 9 euros" to "27", "Two books at 12 euros each" to "24", "Four tickets for the match, 25 each" to "100",
-            "Dinner, 60 euros between three of us" to "20", "Split the bill with Ana, 40 in total" to "20", "A 40 euro jumper with 25% off" to "30",
+            "Dinner, 60 euros between three of us" to "20", "Split the bill with Ana, 40 in total" to "20", "We split 60 three ways" to "20", "A 40 euro jumper with 25% off" to "30",
             "Six eggs 2.10" to "2,10", "Ten euros and nothing else" to "10",
         ).forEach { (text, expected) -> assertEquals(text, listOf(expected), drafts(refine(text)).map { it.amountText }) }
         assertEquals(listOf("2,10", "1,80"), drafts(refine("Eggs 2.10 and two loaves of bread at 0.90")).map { it.amountText })
@@ -92,7 +92,7 @@ class EnglishAssistantTest {
     @Test fun `tells income from expenses`() {
         val opposite = { type: String -> call("add_transactions", "transactions" to listOf(mapOf("type" to type, "amount" to "20", "category" to "Other"))) }
         listOf("I got paid 20", "My boss paid me 20", "Got 20 from my aunt", "Got 20 back from Zara", "Sold the bike for 20", "Tom paid me back the 20 I lent him", "Refund of 20 euros",
-            "Got my deposit back, 20", "The client paid the invoice, 20", "20 income from tutoring")
+            "Got my deposit back, 20", "The client paid the invoice, 20", "20 income from tutoring", "Jake venmoed me 20")
             .forEach { assertEquals(it, TransactionType.INCOME, drafts(refine(it, opposite("expense"))).single().type) }
         listOf("I paid 20 to the plumber", "I gave my mum 20", "I lent Tom 20", "The dentist charged me 20", "Lunch 20", "I paid my cleaner's wages, 20",
             "I just got back from the shop, 20", "Income tax 20", "Paid Marta the 20 I owed her")
@@ -124,7 +124,8 @@ class EnglishAssistantTest {
         val monthly = { text: String -> ((refine(text).requests.single() as ParsedRequest.Ready).proposal as AssistantProposal.CreateMonthly) }
         assertEquals(5 to "13,99", monthly("Netflix 13.99 every month on the 5th").let { it.dayOfMonth to it.draft.amountText })
         assertEquals(1, monthly("My rent is 700 a month, paid on the first").dayOfMonth)
-        assertEquals(TransactionType.INCOME, monthly("I get paid 1800 every month on the 28th").draft.type)
+        assertEquals(1, monthly("Rent 750 every 1st").dayOfMonth)
+        listOf("I get paid 1800 every month on the 28th", "Every month I get 1,800").forEach { assertEquals(it, TransactionType.INCOME, monthly(it).draft.type) }
     }
 
     /** Sin importe se pregunta; una duda entre dos, también. */
@@ -165,10 +166,10 @@ class EnglishAssistantTest {
 
     /** Límites: ponerlos, subirlos con la cuenta de Luma y quitarlos. */
     @Test fun `reads limits`() {
-        listOf("Set a limit of 150 on leisure", "I don't want to spend more than 150 a month on leisure", "Raise the leisure limit to 150", "Maximum 150 on leisure")
+        listOf("Set a limit of 150 on leisure", "I don't want to spend more than 150 a month on leisure", "Raise the leisure limit to 150", "Maximum 150 on leisure", "Cap leisure at 150")
             .forEach { assertEquals(it, ParsedRequest.SetLimit("default-leisure", "150"), refine(it).requests.single()) }
         assertEquals("250.00".replace('.', ','), (refine("Raise the leisure limit by 50").requests.single() as ParsedRequest.SetLimit).amountText)
-        assertEquals(ParsedRequest.RemoveLimit("default-leisure"), refine("Remove the leisure limit").requests.single())
+        listOf("Remove the leisure limit", "Drop the leisure limit").forEach { assertEquals(it, ParsedRequest.RemoveLimit("default-leisure"), refine(it).requests.single()) }
         assertTrue(drafts(refine("Budget hotel 60 euros")).single().amountText == "60")
     }
 

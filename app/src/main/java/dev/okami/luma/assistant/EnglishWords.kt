@@ -117,7 +117,7 @@ internal object EnglishMessages : MessageWords {
     private const val NOT_IN_PASSING = """(?<!\b(?:money|cash|what|that|which) )(?<!\bthe .{0,20}\d )(?<!\bthe .{0,20}(?:euros|€|quid|bucks) )"""
     override val flow = Regex(
         """(\bcharge[sd]? (?:me|us)\b|\bcost (?:me|us)\b|$NOT_IN_PASSING\b(?:i|we)(?:'ve| have)? (?:just |already |also |only |finally )?(?:gave|given|lent|sent|transferred|paid|repaid|loaned|tipped)\b)""" +
-            """|(\b(?:paid|pays?|gave|gives?|given|sent|sends?|returned|refunded|reimbursed|transferred|repaid|tipped|lent|loaned|handed|wired) (?:it |them )?(?:me|us)\b""" +
+            """|(\b(?:paid|pays?|gave|gives?|given|sent|sends?|returned|refunded|reimbursed|transferred|repaid|tipped|lent|loaned|handed|wired|venmoed|zelled|paypalled) (?:it |them )?(?:me|us)\b|\b(?:i|we) get (?=$SUM)""" +
             """|\b(?:got|gets?|getting|was|were|been|am|i'm|being) (?:just |finally )?(?:paid|reimbursed|refunded|given)\b|\bsold\b""" +
             """|\b(?:i|we)(?:'ve| have)? (?:just )?(?:earn(?:ed)?|won|receiv(?:e|ed)|inherited)\b|\b(?:earned|won|received|inherited)\b|\b(?:made|make) (?=$SUM)""" +
             """|(?<!\bpa(?:y|id) .{0,25})\b(?:salary|paycheck|paycheque|wages?|payslip|bonus|refund|reimbursement|rebate|cashback)\b""" +
@@ -172,7 +172,7 @@ internal object EnglishAmounts : AmountWords {
     /** Palabras que pueden seguir a un importe sin moneda; cualquier otra lo convierte en cantidad («2 tickets»). */
     override val afterAmount = setOf(
         "on", "for", "at", "in", "to", "from", "of", "and", "or", "the", "a", "an", "my", "our", "with", "by", "each", "apiece", "per", "today", "yesterday", "yday", "last", "this",
-        "every", "monthly", "total", "altogether", "back", "more", "less", "plus", "between", "among", "but", "so", "then", "i", "we", "it", "that", "which", "not", "was", "were", "is", "as",
+        "every", "monthly", "tip", "total", "altogether", "back", "more", "less", "plus", "between", "among", "but", "so", "then", "i", "we", "it", "that", "which", "not", "was", "were", "is", "as",
         "off", "out", "instead", "because", "when", "if", "please", "just", "now", "tonight", "went", "came", "cash", "he", "she", "they", "rather", "since", "until", "split", "around",
     )
 
@@ -432,21 +432,21 @@ internal object EnglishRequests : RequestWords {
     private const val NOT_BEEN = """(?:(?:wasn|weren|isn|aren)'?t|(?:was|were|is|are) not)"""
 
     /** «I've cancelled Netflix» cuenta algo que ya pasó; «cancel Netflix» lo pide. */
-    private const val DELETE_ORDER = """$ORDER_AT(?:(?:delete|remove|erase|scrap|clear|cancel|undo|get rid of)\b|stop (?:the|my|paying)\b)"""
+    private const val DELETE_ORDER = """$ORDER_AT(?:(?:delete|remove|erase|scrap|clear|cancel|undo|get rid of)\b|stop (?!(?:it|that|this|spending|at|in|by|for|on)\b)\p{L})"""
     override val deleteVerb = Regex(
         """$DELETE_ORDER|\b(?:i|we)(?: am|'m| are|'re)? no longer (?:pay|paying|want|need|have|use)\b|\b(?:(?:i|we) (?:don'?t|do not) (?:pay|want|need|have|use)|(?:don'?t|do not|stop) pay(?:ing)?)\b.{0,40}\b(?:any ?more|any longer)\b""",
     )
 
     /** «I no longer want to spend more than 100» pone un límite: solo una orden lo quita. */
-    override val removeLimit = Regex("""$DELETE_ORDER|\b(?:no longer|don'?t|do not) want (?:the |a |an |any |my )(?:\p{L}+ ){0,3}(?:limit|budget|cap)\b|\b(?:no|without an?) (?:\p{L}+ )?(?:limit|budget|cap)\b""")
+    override val removeLimit = Regex("""$DELETE_ORDER|\b(?:no longer|don'?t|do not) want (?:the |a |an |any |my )(?:\p{L}+ ){0,3}(?:limit|budget|cap)\b|\b(?:no|without an?) (?:\p{L}+ )?(?:limit|budget|cap)\b|\bdrop (?:the|my) (?:\p{L}+ ){0,2}(?:limit|budget|cap)\b(?!.*\d)""")
 
     /** «35 a month», pero no «a month ago». */
-    override val monthly = Regex("""\b(?:a|per|each|every) month\b(?! (?:ago|later|before|or|of)\b)|\bmonthly\b|/ ?month\b|\bpcm\b|\bof (?:each|every) month\b""")
+    override val monthly = Regex("""\b(?:a|per|each|every) month\b(?! (?:ago|later|before|or|of)\b)|\bmonthly\b|\bevery $DAY$ORDINAL\b(?! (?:day|week|month)s?\b)|/ ?month\b|\bpcm\b|\bof (?:each|every) month\b""")
     override val subscription = Regex("""\b(?:subscriptions?|membership|direct debit|standing order)\b""")
 
     /** «A budget hotel» no es un presupuesto. */
     override val limit = Regex(
-        """\blimits?\b|\bbudgets?\b(?! (?:hotel|airline|flight|shop|store|meal|brand)s?\b)|\bspending cap\b|\bcap (?:on|for|of|my|the)\b|\bspend\b.{0,25}\b(?:more than|less than|over|under|no more|at most|max(?:imum)?|up to)\b""" +
+        """\blimits?\b|\bbudgets?\b(?! (?:hotel|airline|flight|shop|store|meal|brand)s?\b)|\bspending cap\b|\bcap (?:on|for|of|my|the)\b|${ORDER_AT}cap [\p{L} ]+ at \d|\bspend\b.{0,25}\b(?:more than|less than|over|under|no more|at most|max(?:imum)?|up to)\b""" +
             """|\b(?:at most|max(?:imum)?|no more than|more than|less than|up to)\b.{0,25}\bspend\b|\b(?:set|put)\b.{0,20}\bmax(?:imum)?\b|^(?:no|not) (?:more|over) than \d|^(?:at most|up to|under) \d|\bmax(?:imum)?(?: of)? $ANY_AMOUNT|(?<=\d |\d|euros |€ )max(?:imum)?\b""",
     )
     override val alreadySpent = Regex("""\b(?:spent|paid|bought|purchased)\b""")
@@ -570,7 +570,7 @@ internal object EnglishRequests : RequestWords {
 
     /** «60 between three of us» o «split four ways»: cuántos pagan. «Between two shops» no reparte nada. */
     override val shared = Regex(
-        """\b(?:(?:between|among|amongst) (?:the |all )?|split (?=\p{L}+ ways|\d+ ways))(\d{1,2}|${shares.keys.joinToString("|")})(?: of us| people| friends| mates| ways)?""" +
+        """\b(?:(?:between|among|amongst) (?:the |all )?|split (?:(?:it|this|that|the (?:bill|cost)|$ANY_AMOUNT) )?(?=\p{L}+ ways|\d+ ways))(\d{1,2}|${shares.keys.joinToString("|")})(?: of us| people| friends| mates| ways)?""" +
             """(?=\s*(?:$|[,.;!]|(?:and|at|in|on|for|today|yesterday|last)\b))""",
     )
     override val inTotal = Regex("""\btotal\b|\baltogether\b|\bin all\b""")

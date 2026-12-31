@@ -21,6 +21,8 @@ comparar modelos (Gemma 4 E2B, LFM y otros) con las mismas frases y en el mismo 
     fallos ya se han mirado: antes de afinar otra vez hay que pasarlas a las variadas y escribir otras. No se usan para afinar: miden si una mejora vale también para frases que nadie ha
     mirado. Si una falla, no se añade una regla para ella; cuando se miren sus fallos, se pasan a las
     variadas y se escriben otras.
+  - `EvalEnglishCases.kt` y `EvalEnglishHoldoutCases.kt`: la batería en inglés, con 176 frases para afinar y 47
+    reservadas, escritas y guardadas en git antes que las reglas en inglés. Usa las categorías de serie en inglés.
   - `EvalScoring.kt`: puntuación. Respuesta y referencia pasan por el mismo `ToolCallParser` que
     usa la app, así que se compara lo que Luma entendería, no el JSON literal.
   - `EvalSummary.kt`: resumen, percentiles e informe Markdown.
@@ -75,6 +77,10 @@ si el verbo habla de otra cosa (ofertas, precios, sueldos ajenos, planes) y el u
 `ConversationMemory` recuerda solo la última tarjeta: «no, eran 15», «fue ayer», «ponlo en ocio» o «y otro
 igual» la corrigen, o proponen editar el movimiento si ya se guardó. Las reglas deben valer para cualquier frase: no se añaden palabras solo para que
 pase un caso.
+
+El algoritmo es el mismo en todos los idiomas; lo que cambia es el vocabulario (`SpanishWords.kt`, `EnglishWords.kt`)
+y las instrucciones y herramientas que recibe el modelo. `AssistantLanguage` lo reúne y lo elige según el idioma de
+los textos de Luma, no según el del mensaje.
 
 Con `LUMA_EVAL_REPLAY=ruta/results.json ./gradlew testDebugUnitTest --tests '*EvalReplayTest*' --rerun -i` se
 vuelven a puntuar respuestas ya grabadas con las reglas actuales, sin teléfono.
@@ -173,7 +179,7 @@ Para otro modelo `.litertlm`:
 tools/run_assistant_eval.sh --model ~/Descargas/LFM2.5-1.2B-Instruct.litertlm --name lfm2.5-1.2b
 ```
 
-Opciones: `--set tuning|variety|holdout|new|all` (batería, solo las variadas, las reservadas, variadas y reservadas, o todas), `--backend auto|gpu|cpu`, `--cases gasto,borrar-varios` (identificadores o prefijos),
+Opciones: `--language es|en` (español si no se dice; en inglés, `--set` admite `tuning`, `holdout` y `all`), `--set tuning|variety|holdout|new|all` (batería, solo las variadas, las reservadas, variadas y reservadas, o todas), `--backend auto|gpu|cpu`, `--cases gasto,borrar-varios` (identificadores o prefijos),
 `--thinking true|false` (razonamiento previo), `--fresh-engine` (un motor por caso), `--max-tokens N`,
 `--no-stats` y `--skip-build`. Para diagnosticar el motor: `--constrained`, `--sampler greedy|model|lowtemp`
 y `--only-tools crear_movimientos,…` (acorta el prompt). Para LFM3: `--thinking false --fresh-engine`.
