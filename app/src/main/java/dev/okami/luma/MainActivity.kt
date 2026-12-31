@@ -149,7 +149,7 @@ class MainActivity : FragmentActivity() {
                 } else LockedScreen(status, ::authenticate, onRecover = {
                     if (!vault.recovering) vault.beginRecovery()
                     importDocument.launch(arrayOf("*/*"))
-                })
+                }, restored = vault.restored)
             }
         }
     }
