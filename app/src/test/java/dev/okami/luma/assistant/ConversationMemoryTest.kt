@@ -33,7 +33,7 @@ class ConversationMemoryTest {
 
     /** Si ya se guardó, se busca ese movimiento para corregirlo. */
     @Test fun `a saved movement is edited`() {
-        val edit = (memory(saved = true).next("no, eran 15", null, emptyList(), today) as NextStep.Propose).request as ParsedRequest.Edit
+        val edit = (memory(saved = true).next("no, eran 15", null, emptyList(), today, AssistantLanguage.SPANISH) as NextStep.Propose).request as ParsedRequest.Edit
         assertEquals(MovementQuery("Cena", "14/12/2026", "12", TransactionType.EXPENSE), edit.query)
         assertEquals(MovementChanges(amountText = "15"), edit.changes)
     }
@@ -42,7 +42,7 @@ class ConversationMemoryTest {
     @Test fun `anything else goes to the model`() {
         listOf("15 de pan", "y 15", "vale, gracias", "no, 15 o 16", "borra el taxi de ayer", "la semana pasada", "ponlo en viajes", "pon el taxi en ocio").forEach { assertAsked(it, memory()) }
         val late = memory()
-        late.next("hola", null, emptyList(), today)
+        late.next("hola", null, emptyList(), today, AssistantLanguage.SPANISH)
         assertAsked("no, eran 15", late)
         val several = ConversationMemory().apply { talkedAboutCard(listOf(dinner, dinner), saved = false) }
         assertAsked("no, eran 15", several)
@@ -51,10 +51,10 @@ class ConversationMemoryTest {
     /** El importe que faltaba completa el mensaje anterior; una pregunta con cifras inventadas cierra el tema. */
     @Test fun `a missing amount completes the previous message`() {
         val memory = ConversationMemory()
-        assertFalse(memory.remember("Apunta lo del cine", Interpretation(emptyList(), missingAmount = true), ModelReply.Text("¿Cuánto?"), today))
-        assertEquals(NextStep.AskModel("Apunta lo del cine, 9 euros"), memory.next("9 euros", null, emptyList(), today))
-        assertTrue(memory.remember("Lo del cine", Interpretation(emptyList()), ModelReply.Text("¿Cuánto fue?"), today))
-        assertFalse(memory.remember("Lo del cine", Interpretation(emptyList()), ModelReply.Text("¿Fueron 20 euros?"), today))
+        assertFalse(memory.remember("Apunta lo del cine", Interpretation(emptyList(), missingAmount = true), ModelReply.Text("¿Cuánto?"), today, AssistantLanguage.SPANISH))
+        assertEquals(NextStep.AskModel("Apunta lo del cine, 9 euros"), memory.next("9 euros", null, emptyList(), today, AssistantLanguage.SPANISH))
+        assertTrue(memory.remember("Lo del cine", Interpretation(emptyList()), ModelReply.Text("¿Cuánto fue?"), today, AssistantLanguage.SPANISH))
+        assertFalse(memory.remember("Lo del cine", Interpretation(emptyList()), ModelReply.Text("¿Fueron 20 euros?"), today, AssistantLanguage.SPANISH))
     }
 
     /** Memoria con la tarjeta de la cena recién propuesta o guardada. */
@@ -62,11 +62,11 @@ class ConversationMemoryTest {
 
     /** Movimientos que propone un mensaje dicho justo después de esa tarjeta. */
     private fun created(text: String, saved: Boolean = false): List<MovementDraft> {
-        val request = (memory(saved).next(text, null, categories, today) as NextStep.Propose).request
+        val request = (memory(saved).next(text, null, categories, today, AssistantLanguage.SPANISH) as NextStep.Propose).request
         return ((request as ParsedRequest.Ready).proposal as AssistantProposal.CreateMovements).drafts
     }
 
     /** Comprueba que el mensaje llega al modelo sin tocar. */
     private fun assertAsked(text: String, memory: ConversationMemory) =
-        assertEquals(text, NextStep.AskModel(text), memory.next(text, null, categories, today))
+        assertEquals(text, NextStep.AskModel(text), memory.next(text, null, categories, today, AssistantLanguage.SPANISH))
 }

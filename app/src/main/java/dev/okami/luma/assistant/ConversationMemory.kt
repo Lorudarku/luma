@@ -37,33 +37,33 @@ class ConversationMemory {
     /**
      * Decide qué hacer con un mensaje nuevo y olvida lo anterior.
      *
-     * Entradas: texto, pregunta que se acaba de responder (si fue lo último), categorías y hoy.
+     * Entradas: texto, pregunta que se acaba de responder (si fue lo último), categorías, hoy e idioma.
      * Salida: respuesta o petición ya resueltas, o el texto para el modelo.
      * Pasos: 1) «¿y en octubre?» continúa la pregunta; 2) «súbelo a 300» cambia el límite; 3) «no, eran 15»
      * corrige la última tarjeta; 4) «20 euros» completa el mensaje al que le faltaba el importe.
      */
-    fun next(text: String, previousQuestion: MovementQuestion?, categories: List<Category>, today: LocalDate): NextStep {
+    fun next(text: String, previousQuestion: MovementQuestion?, categories: List<Category>, today: LocalDate, language: AssistantLanguage): NextStep {
         val limitCategory = limitCategoryId.also { limitCategoryId = null }
         val incomplete = waitingForAmount.also { waitingForAmount = null }
         val recent = card.also { card = null }
         // 1-3. Sin el modelo.
-        previousQuestion?.let { QuestionResolver.followUp(text, it, categories, today) }?.let { return NextStep.Answer(it) }
-        limitCategory?.let { LimitFollowUp.find(text, it) }?.let { return NextStep.Propose(it, text) }
-        recent?.let { cardFollowUp(text, it, categories, today) }?.let { return NextStep.Propose(it, "$text, ${recent.draft.amountText}") }
+        previousQuestion?.let { language.questions.followUp(text, it, categories, today) }?.let { return NextStep.Answer(it) }
+        limitCategory?.let { language.limitFollowUp.find(text, it) }?.let { return NextStep.Propose(it, text) }
+        recent?.let { cardFollowUp(text, it, categories, today, language) }?.let { return NextStep.Propose(it, "$text, ${recent.draft.amountText}") }
         // 4. Solo si no nombra otra cosa que apuntar.
-        return NextStep.AskModel(if (incomplete != null && isOnlyAmount(text, today)) "$incomplete, $text" else text)
+        return NextStep.AskModel(if (incomplete != null && isOnlyAmount(text, today, language)) "$incomplete, $text" else text)
     }
 
     /**
      * Recuerda lo que queda pendiente tras consultar al modelo.
      *
-     * Entradas: texto enviado, lo que se ha entendido, respuesta del modelo y hoy. Salida: `true` si el
+     * Entradas: texto enviado, lo que se ha entendido, respuesta del modelo, hoy e idioma. Salida: `true` si el
      * modelo ha hecho una pregunta válida y su tema debe seguir abierto para la respuesta del usuario.
      */
-    fun remember(request: String, understood: Interpretation, reply: ModelReply, today: LocalDate): Boolean {
+    fun remember(request: String, understood: Interpretation, reply: ModelReply, today: LocalDate, language: AssistantLanguage): Boolean {
         val question = (reply as? ModelReply.Text)?.text
         val keepsTopic = understood.requests.isEmpty() && !understood.missingAmount && !question.isNullOrBlank() && !inventsFigures(question, request)
-        if (understood.missingAmount || (keepsTopic && UserMessage(request, today, emptyList()).amounts.isEmpty())) waitingForAmount = request
+        if (understood.missingAmount || (keepsTopic && UserMessage(request, today, emptyList(), language).amounts.isEmpty())) waitingForAmount = request
         return keepsTopic
     }
 
@@ -85,18 +85,19 @@ class ConversationMemory {
     /**
      * Interpreta un mensaje como corrección o repetición del movimiento de la última tarjeta.
      *
-     * Entradas: texto, tarjeta, categorías y hoy. Salida: tarjeta corregida, edición si ya se guardó, o `null` si el
+     * Entradas: texto, tarjeta, categorías, hoy e idioma. Salida: tarjeta corregida, edición si ya se guardó, o `null` si el
      * mensaje nombra otra cosa o no dice qué cambia. Pasos: 1) «y otro igual ayer» repite el movimiento, junto
      * al que siga sin guardar; 2) «ponlo en ocio» cambia la categoría; 3) un importe o una fecha a solas
      * sustituyen a los de la tarjeta.
      */
-    private fun cardFollowUp(text: String, recent: RecentCard, categories: List<Category>, today: LocalDate): ParsedRequest? {
-        val clean = normalize(text)
-        val again = AGAIN.find(clean)
-        val rest = clean.substring(again?.range?.last?.plus(1) ?: CORRECTION.find(clean)?.range?.last?.plus(1) ?: 0)
-        val said = UserMessage(rest, today, emptyList())
+    private fun cardFollowUp(text: String, recent: RecentCard, categories: List<Category>, today: LocalDate, language: AssistantLanguage): ParsedRequest? {
+        val words = language.words.followUps
+        val clean = language.clean(text)
+        val again = words.again.find(clean)
+        val rest = clean.substring(again?.range?.last?.plus(1) ?: words.correction.find(clean)?.range?.last?.plus(1) ?: 0)
+        val said = UserMessage(rest, today, emptyList(), language)
         // 2. Solo si no dice nada más que la categoría.
-        val category = MOVE_TO.matchEntire(rest)?.groupValues?.get(1)?.let { name -> categories.firstOrNull { normalize(it.name) == name } }
+        val category = words.moveTo.matchEntire(rest)?.groupValues?.get(1)?.let { name -> categories.firstOrNull { normalize(it.name) == name } }
         if (category != null) return changed(recent, MovementChanges(changeCategory = true, categoryId = category.id))
         if (said.nameIn() != null || said.amounts.size > 1 || said.dates.size > 1 || said.widerPeriod) return null
         val amount = said.amounts.singleOrNull()?.text
@@ -108,7 +109,7 @@ class ConversationMemory {
             return create(listOfNotNull(draft.takeIf { !recent.saved }, copy))
         }
         // 3. «Y 15» añade algo que no se sabe qué es.
-        if ((amount == null && date == null) || clean.startsWith("y ")) return null
+        if ((amount == null && date == null) || words.addsMore.containsMatchIn(clean)) return null
         return changed(recent, MovementChanges(amountText = amount, dateText = date))
     }
 
@@ -126,8 +127,8 @@ class ConversationMemory {
     private fun create(drafts: List<MovementDraft>) = ParsedRequest.Ready(AssistantProposal.CreateMovements(drafts))
 
     /** Indica si el mensaje es solo un importe («20», «fueron 12,50 euros»), sin nada más que apuntar. */
-    private fun isOnlyAmount(text: String, today: LocalDate): Boolean =
-        UserMessage(text, today, emptyList()).let { it.amounts.size == 1 && it.nameIn() == null }
+    private fun isOnlyAmount(text: String, today: LocalDate, language: AssistantLanguage): Boolean =
+        UserMessage(text, today, emptyList(), language).let { it.amounts.size == 1 && it.nameIn() == null }
 
     /**
      * Detecta una frase del modelo con cifras que el usuario no ha escrito.
@@ -141,14 +142,5 @@ class ConversationMemory {
 
     private companion object {
         val FIGURES = Regex("""\d+""")
-
-        /** «Y otro igual», «lo mismo»: repite el último movimiento. */
-        val AGAIN = Regex("""^(?:y )?(?:otr[oa] (?:igual|mas)|(?:lo|el|la) mism[oa])\b""")
-
-        /** Con lo que se empieza una corrección, sin decir nada de ella. */
-        val CORRECTION = Regex("""^(?:(?:no|mejor|pues|vale|ahora|perdon|perdona|digo|quiero decir|espera|bueno|eso)\b[, ]*)+""")
-
-        /** «Ponlo en ocio», «es salud». */
-        val MOVE_TO = Regex("""(?:(?:pon|met|cambi|pas)\p{L}*l[oa] (?:en|a)|es|era|en) (?:la categoria )?(?:de )?([\p{L}\p{N} ]+?)[.! ]*""")
     }
 }

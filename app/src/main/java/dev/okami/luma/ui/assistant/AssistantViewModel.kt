@@ -6,10 +6,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.okami.luma.assistant.AssistantEngine
+import dev.okami.luma.assistant.AssistantLanguage
 import dev.okami.luma.assistant.AmountCrossCheck
-import dev.okami.luma.assistant.AssistantContext
 import dev.okami.luma.assistant.VoiceActivity
-import dev.okami.luma.assistant.assistantToolSchemas
 import dev.okami.luma.assistant.AssistantModel
 import dev.okami.luma.assistant.AssistantProposal
 import dev.okami.luma.assistant.BalanceAdjustment
@@ -25,11 +24,8 @@ import dev.okami.luma.assistant.MovementQuestion
 import dev.okami.luma.assistant.ParsedRequest
 import dev.okami.luma.assistant.QuestionAnswer
 import dev.okami.luma.assistant.QuestionMetric
-import dev.okami.luma.assistant.QuestionResolver
-import dev.okami.luma.assistant.RequestRefiner
 import dev.okami.luma.assistant.ConversationMemory
 import dev.okami.luma.assistant.NextStep
-import dev.okami.luma.assistant.buildAssistantInstructions
 import dev.okami.luma.domain.model.Category
 import dev.okami.luma.domain.model.MAX_CATEGORY_EMOJI_CODE_POINTS
 import dev.okami.luma.domain.model.MAX_CATEGORY_NAME_LENGTH
@@ -76,6 +72,9 @@ private const val MAX_QUESTIONS = 3
 
 /** Categoría «Otros» sembrada por defecto; destino natural de un ajuste de saldo. */
 private const val OTHER_CATEGORY_ID = "default-other"
+
+/** Nombre de esa categoría en cada idioma, por si el usuario la borró y la volvió a crear. */
+private val OTHER_CATEGORY_NAMES = setOf("otros", "other")
 
 /** Estado del modelo local: sin instalar, instalado sin cargar, cargando, listo o con error. */
 enum class ModelStatus { MISSING, IDLE, LOADING, READY, ERROR }
@@ -133,7 +132,7 @@ private sealed interface UndoAction {
 /**
  * Lleva la conversación con el asistente y convierte sus propuestas en escrituras confirmadas.
  *
- * Flujo obligatorio: mensaje → modelo → [RequestRefiner] → tarjeta editable → validador de Luma →
+ * Flujo obligatorio: mensaje → modelo → contraste con el mensaje ([AssistantLanguage.refiner]) → tarjeta editable → validador de Luma →
  * confirmación del usuario → repositorio. El modelo nunca escribe ni ve identificadores.
  *
  * Entradas: repositorios de la sesión, acceso al modelo local y reloj.
@@ -158,6 +157,9 @@ class AssistantViewModel(
     /** Lo que hace falta del mensaje anterior para entender el siguiente. */
     private val memory = ConversationMemory()
 
+    /** Idioma en el que se habla; lo dice la pantalla al abrirse. */
+    private var language = AssistantLanguage.SPANISH
+
     init {
         viewModelScope.launch {
             categoryRepository.observeCategories().collect { list -> _uiState.update { it.copy(categories = list) } }
@@ -167,11 +169,15 @@ class AssistantViewModel(
     /**
      * Carga el modelo al abrir el asistente.
      *
+     * Entrada: idioma de los textos que se ven, que puede cambiar con la sesión abierta.
      * Efectos: crea el motor si hay modelo y lo prepara en segundo plano.
-     * Pasos: 1) sin modelo instalado se muestra la configuración; 2) si ya está listo no hace nada;
+     * Pasos: 0) con otro idioma, el tema en curso ya no vale: sus instrucciones iban en el anterior; 1) sin modelo instalado se muestra la configuración; 2) si ya está listo no hace nada;
      * 3) prepara el motor y refleja el resultado.
      */
-    fun open() {
+    fun open(language: AssistantLanguage) {
+        // 0. El siguiente mensaje lleva las instrucciones del idioma nuevo.
+        if (language != this.language) engine?.startNewTopic()
+        this.language = language
         val current = engine ?: model.createEngine()
         // 1. Sin archivo de modelo, la pantalla explica cómo instalarlo.
         if (current == null) {
@@ -230,7 +236,7 @@ class AssistantViewModel(
         val entry = ChatEntry(newId(), ChatRole.USER, voiceSeconds = seconds)
         run(entry) { current ->
             // 1. Silencio o ruido de fondo: se dice que no se ha oído nada.
-            val heard = if (VoiceActivity.hasSpeech(wav)) current.transcribe(wav).trim() else ""
+            val heard = if (VoiceActivity.hasSpeech(wav)) current.transcribe(wav, language).trim() else ""
             if (heard.isEmpty()) {
                 addAssistant(ChatEntry(newId(), ChatRole.ASSISTANT, note = AssistantNote.NOT_HEARD))
                 return@run
@@ -284,31 +290,29 @@ class AssistantViewModel(
      *
      * Pasos: 0) lo que solo se entiende con el mensaje anterior («¿y en octubre?», «súbelo a 300», «no, eran
      * 15», «20 euros») se resuelve sin el modelo; 1) el contexto se reconstruye cada vez (día y categorías
-     * actuales); 2) [RequestRefiner] contrasta la respuesta con lo que dijo el usuario; 3) una propuesta
+     * actuales); 2) [AssistantLanguage.refiner] contrasta la respuesta con lo que dijo el usuario; 3) una propuesta
      * cierra el tema; una pregunta del modelo lo mantiene abierto para la respuesta del usuario.
      */
     private suspend fun interpret(current: AssistantEngine, text: String) {
         val state = _uiState.value
+        // Un cambio de idioma a media respuesta no la mezcla: vale para el mensaje siguiente.
+        val spoken = language
         // 0. Solo cuenta una pregunta si fue lo último que respondió el asistente.
         val answered = state.entries.lastOrNull { it.role == ChatRole.ASSISTANT }?.answer?.question
-        val request = when (val next = memory.next(text, answered, state.categories, today())) {
+        val request = when (val next = memory.next(text, answered, state.categories, today(), spoken)) {
             is NextStep.Answer -> return addAnswer(next.question)
-            is NextStep.Propose -> return propose(listOf(next.request), next.context)
+            is NextStep.Propose -> return propose(listOf(next.request), next.context, spoken)
             is NextStep.AskModel -> next.text
         }
         // 1. Si cambia el día o las categorías, el modelo lo sabe.
-        val context = AssistantContext(
-            buildAssistantInstructions(today(), state.categories),
-            assistantToolSchemas(today(), state.categories.map { it.name }),
-        )
-        val reply = current.send(request, context)
+        val reply = current.send(request, spoken.context(today(), state.categories))
         // 2. El texto del usuario manda sobre lo que proponga el modelo.
-        val understood = RequestRefiner.refine(reply, request, state.categories, today())
+        val understood = spoken.refiner.refine(reply, request, state.categories, today())
         // 3. Tarjeta, respuesta o frase.
-        val keepsTopic = memory.remember(request, understood, reply, today())
+        val keepsTopic = memory.remember(request, understood, reply, today(), spoken)
         if (!keepsTopic) current.startNewTopic()
         when {
-            understood.requests.isNotEmpty() -> propose(understood.requests, request)
+            understood.requests.isNotEmpty() -> propose(understood.requests, request, spoken)
             understood.missingAmount -> addNote(AssistantNote.MISSING_AMOUNT)
             keepsTopic -> addAssistant(ChatEntry(newId(), ChatRole.ASSISTANT, text = (reply as? ModelReply.Text)?.text))
             else -> addNote(AssistantNote.NOT_UNDERSTOOD)
@@ -318,17 +322,17 @@ class AssistantViewModel(
     /**
      * Convierte las peticiones ya contrastadas en una respuesta o en una tarjeta.
      *
-     * Entradas: peticiones (al menos una) y texto del usuario (escrito o transcrito).
+     * Entradas: peticiones (al menos una), texto del usuario (escrito o transcrito) y su idioma.
      * Pasos: 1) las preguntas solo leen y se responden sin tarjeta; si el mensaje también pide un
      * cambio, manda el cambio; 2) varias creaciones se funden en una, y varios borrados en una lista;
      * 3) si no, se usa la primera que tenga sentido con los datos locales; 4) sin nada que enseñar se
      * dice por qué; 5) se marcan los importes que no aparecen en el texto.
      */
-    private suspend fun propose(requests: List<ParsedRequest>, userText: String) {
+    private suspend fun propose(requests: List<ParsedRequest>, userText: String, spoken: AssistantLanguage) {
         val categories = _uiState.value.categories
         // 1. Una pregunta nunca acaba en un cambio.
         if (requests.all { it is ParsedRequest.Ask }) {
-            requests.filterIsInstance<ParsedRequest.Ask>().map { QuestionResolver.resolve(it, userText, categories, today()) }
+            requests.filterIsInstance<ParsedRequest.Ask>().map { spoken.questions.resolve(it, userText, categories, today()) }
                 .distinct().take(MAX_QUESTIONS).forEach { addAnswer(it) }
             return
         }
@@ -345,7 +349,7 @@ class AssistantViewModel(
         // 4. No encontrar nada que cambiar también es una respuesta.
         if (proposal == null) return addNote(notFoundNote(requests))
         // 5. Un importe que el usuario no escribió se resalta; una categoría repetida se avisa antes de confirmar.
-        val checked = AmountCrossCheck.mark(proposal, userText)
+        val checked = AmountCrossCheck.mark(proposal, userText, spoken)
         addNote(AssistantNote.PROPOSAL)
         memory.talkedAboutLimit((checked as? AssistantProposal.SetLimit)?.categoryId)
         _uiState.update { it.copy(proposal = checked, draftErrors = categoryErrors(checked, categories)) }
@@ -408,7 +412,7 @@ class AssistantViewModel(
         val to = question.period.end.plusDays(1).atStartOfDay(clock.zone).toInstant().minusMillis(1)
         val movements = transactions.findBetween(from, to, Int.MAX_VALUE)
         val categories = _uiState.value.categories
-        val answer = withContext(computeDispatcher) { QuestionResolver.answer(question, movements, categories, clock.zone) }
+        val answer = withContext(computeDispatcher) { language.questions.answer(question, movements, categories, clock.zone) }
         if (question.metric == QuestionMetric.LIMIT) memory.talkedAboutLimit(question.categoryId)
         addAssistant(ChatEntry(newId(), ChatRole.ASSISTANT, answer = answer))
     }
@@ -477,7 +481,7 @@ class AssistantViewModel(
         // 3. Gasto si Luma cuenta de más, ingreso si cuenta de menos.
         val (type, amount) = adjustmentMovement(current, target) ?: return null
         // 4. «Otros» si existe; el usuario puede cambiarla en la tarjeta.
-        val other = categories.firstOrNull { it.id == OTHER_CATEGORY_ID } ?: categories.firstOrNull { normalize(it.name) == "otros" }
+        val other = categories.firstOrNull { it.id == OTHER_CATEGORY_ID } ?: categories.firstOrNull { normalize(it.name) in OTHER_CATEGORY_NAMES }
         val draft = MovementDraft(
             type = type,
             amountText = formatMinorForInput(amount, ASSISTANT_CURRENCY),

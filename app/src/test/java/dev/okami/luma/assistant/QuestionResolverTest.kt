@@ -41,9 +41,9 @@ class QuestionResolverTest {
         assertEquals(QuestionMetric.LIMIT to null, ask("gastado", said = "¿Qué límites tengo?").let { it.metric to it.categoryId })
         assertEquals(QuestionMetric.LEFT_OVER, ask("sobrante", said = "¿Cuánto me queda este mes?").metric)
         val limited = categories.map { if (it.id == "food") it.copy(monthlyLimit = Money(1000, "EUR")) else it }
-        val answer = QuestionResolver.answer(ask("limite", said = "¿Qué límites tengo?"), movements, limited, ZoneOffset.UTC)
+        val answer = AssistantLanguage.SPANISH.questions.answer(ask("limite", said = "¿Qué límites tengo?"), movements, limited, ZoneOffset.UTC)
         assertEquals(listOf(1250L to -250L), answer.limits.map { it.spent to it.remaining })
-        val none = QuestionResolver.answer(ask("limite", said = "¿límite de alimentación?"), movements, categories, ZoneOffset.UTC)
+        val none = AssistantLanguage.SPANISH.questions.answer(ask("limite", said = "¿límite de alimentación?"), movements, categories, ZoneOffset.UTC)
         assertTrue(none.limits.isEmpty())
         assertEquals("Alimentación", none.categoryName)
     }
@@ -96,8 +96,8 @@ class QuestionResolverTest {
         // Sin ayuda del modelo, las palabras equivalentes a una categoría de serie también valen.
         val builtIn = listOf(Category("default-fuel", "Combustible", "⛽", true))
         val refuel = movement("8", 5800, "Repostaje", "default-fuel")
-        val question = QuestionResolver.resolve(ParsedRequest.Ask(null, null, "gasolina"), "¿cuánto en gasolina?", builtIn, today)
-        assertEquals(5800L, QuestionResolver.answer(question, listOf(refuel), builtIn, ZoneOffset.UTC).amounts.single().amountMinor)
+        val question = AssistantLanguage.SPANISH.questions.resolve(ParsedRequest.Ask(null, null, "gasolina"), "¿cuánto en gasolina?", builtIn, today)
+        assertEquals(5800L, AssistantLanguage.SPANISH.questions.answer(question, listOf(refuel), builtIn, ZoneOffset.UTC).amounts.single().amountMinor)
     }
 
     /** El dato lo dice la frase aunque el modelo pida otro o uno que no existe. */
@@ -110,10 +110,10 @@ class QuestionResolverTest {
             "¿Cuánto tengo gastado en ocio?" to QuestionMetric.SPENT, "¿Cuánto me cobraron en el bar?" to QuestionMetric.SPENT,
         ).forEach { (text, metric) ->
             assertEquals(text, metric, ask("inventado", said = text).metric)
-            assertTrue(text, QuestionResolver.isQuestion(text))
+            assertTrue(text, AssistantLanguage.SPANISH.questions.isQuestion(text))
         }
         listOf("gasté 12 en el bar", "tengo 500 euros", "borra todos los gastos de hoy", "¿qué tiempo hará mañana?", "¿cuánto es 2 más 2?")
-            .forEach { assertFalse(it, QuestionResolver.isQuestion(it)) }
+            .forEach { assertFalse(it, AssistantLanguage.SPANISH.questions.isQuestion(it)) }
     }
 
     /** Sin coincidencias no hay cifra: un cero parecería un dato. */
@@ -142,23 +142,23 @@ class QuestionResolverTest {
     /** «¿Y en octubre?» cambia el periodo, «¿y en comer fuera?» la categoría y un gasto nuevo no es una pregunta. */
     @Test fun `follow ups reuse the previous question`() {
         val previous = ask("gastado", category = "Alimentación", said = "¿cuánto en alimentación?")
-        val october = QuestionResolver.followUp("¿Y en octubre?", previous, categories, today)
+        val october = AssistantLanguage.SPANISH.questions.followUp("¿Y en octubre?", previous, categories, today)
         assertEquals("food" to LocalDate.of(2026, 10, 1), october?.categoryId to october?.period?.start)
         assertFalse(requireNotNull(october).periodAssumed)
-        assertEquals("out", QuestionResolver.followUp("y en comer fuera?", previous, categories, today)?.categoryId)
+        assertEquals("out", AssistantLanguage.SPANISH.questions.followUp("y en comer fuera?", previous, categories, today)?.categoryId)
         listOf("y 10 en taxi", "y 5 de café ayer", "borra eso", "¿y en cine?").forEach {
-            assertNull(it, QuestionResolver.followUp(it, previous, categories, today))
+            assertNull(it, AssistantLanguage.SPANISH.questions.followUp(it, previous, categories, today))
         }
     }
 
     private fun ask(metric: String, category: String? = null, text: String? = null, said: String): MovementQuestion {
         val arguments = mapOf("dato" to metric, "categoria" to category, "buscar_texto" to text)
         val request = ToolCallParser.parse("consultar", arguments, categories, today) as ParsedRequest.Ask
-        return QuestionResolver.resolve(request, said, categories, today)
+        return AssistantLanguage.SPANISH.questions.resolve(request, said, categories, today)
     }
 
     private fun answer(question: MovementQuestion, list: List<Transaction> = movements) =
-        QuestionResolver.answer(question, list, categories, ZoneOffset.UTC)
+        AssistantLanguage.SPANISH.questions.answer(question, list, categories, ZoneOffset.UTC)
 
     private fun movement(id: String, minor: Long, note: String?, category: String?, type: TransactionType = TransactionType.EXPENSE, day: Int = 14) =
         Transaction(id, type, Money(minor, "EUR"), LocalDate.of(2026, 12, day).atTime(12, 0).toInstant(ZoneOffset.UTC), note, category)

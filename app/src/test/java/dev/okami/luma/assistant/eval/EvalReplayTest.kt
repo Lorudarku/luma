@@ -12,7 +12,7 @@ import org.junit.Test
 /**
  * Vuelve a puntuar respuestas ya grabadas en el teléfono con las reglas actuales de Luma.
  *
- * Sirve para revisar cambios de [dev.okami.luma.assistant.RequestRefiner] sin repetir la batería. Solo
+ * Sirve para revisar cambios de [dev.okami.luma.assistant.AssistantLanguage.refiner] sin repetir la batería. Solo
  * corre con `LUMA_EVAL_REPLAY` apuntando a uno o varios `results.json`, separados por comas.
  */
 class EvalReplayTest {
@@ -24,7 +24,8 @@ class EvalReplayTest {
     @Test fun `replay recorded replies`() {
         val files = System.getenv("LUMA_EVAL_REPLAY")?.split(',').orEmpty()
         assumeTrue("Sin respuestas grabadas", files.isNotEmpty())
-        val cases = (ASSISTANT_EVAL_CASES + ASSISTANT_HOLDOUT_CASES).associateBy { it.id }
+        val holdouts = ASSISTANT_HOLDOUT_CASES + ASSISTANT_ENGLISH_HOLDOUT_CASES
+        val cases = (ASSISTANT_EVAL_CASES + ASSISTANT_ENGLISH_CASES + holdouts).associateBy { it.id }
         files.forEach { path ->
             // 1. El informe lleva el identificador y la respuesta tal cual.
             val report = JsonParser.parseString(File(path).readText()).asJsonObject
@@ -36,12 +37,13 @@ class EvalReplayTest {
                 // Los informes antiguos solo traen la última respuesta.
                 val raws = row["turnReplies"]?.asJsonArray?.map { it.asString } ?: listOf(row["rawReply"].asString)
                 val replies = raws.map(::replyOf).let { if (unreadable) it.dropLast(1) + ModelReply.ToolCalls(emptyList()) else it }
-                val chat = runBlocking { converse(case, EVAL_CATEGORIES, EVAL_TODAY) { turn, _ -> replies.getOrNull(turn) } }
-                val (model, luma) = scoreConversation(case, chat, EVAL_CATEGORIES, EVAL_TODAY)
+                val categories = evalCategories(case.language)
+                val chat = runBlocking { converse(case, categories, EVAL_TODAY) { turn, _ -> replies.getOrNull(turn) } }
+                val (model, luma) = scoreConversation(case, chat, categories, EVAL_TODAY)
                 Triple(case, model, luma) to raws.joinToString(" → ")
             }
             // 3. Primero el recuento y luego los fallos de las frases que sí se usan para afinar.
-            scored.groupBy { (it.first.first in ASSISTANT_HOLDOUT_CASES) }.forEach { (holdout, rows) ->
+            scored.groupBy { it.first.first in holdouts }.forEach { (holdout, rows) ->
                 println("REPLAY ${report["model"].asString} ${if (holdout) "reservadas" else "batería"}: modelo ${rows.count { it.first.second.outcome == EvalOutcome.EXACT }}, " +
                     "Luma ${countOutcomes(rows.map { it.first.third }).let { "${it.exact} (${it.serious} graves, ${it.minor} leves)" }} de ${rows.size}")
                 rows.zip(rows.map { (result, _) -> report.getAsJsonArray("cases").first { it.asJsonObject["id"].asString == result.first.id }.asJsonObject["outcome"].asString })

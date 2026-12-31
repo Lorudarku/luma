@@ -220,13 +220,14 @@ class ToolCallParserTest {
 
     /** Fechas dichas por el usuario, leídas sin el modelo. */
     @Test fun `user date hints`() {
-        assertEquals("13/12/2026", UserDateHint.find("los gastos de ayer", today))
-        assertEquals("12/12/2026", UserDateHint.find("anteayer", today))
-        assertEquals("14/12/2026", UserDateHint.find("los de hoy", today))
-        assertEquals("03/12/2026", UserDateHint.find("los del día 3", today))
-        assertEquals("20/11/2026", UserDateHint.find("los del dia 20", today))
-        assertNull(UserDateHint.find("los del día 31 y algo", LocalDate.of(2026, 12, 1)))
-        assertNull(UserDateHint.find("cinco de café", today))
+        fun said(text: String, on: LocalDate = today) = AssistantLanguage.SPANISH.dates.mentions(normalize(text), on).singleOrNull()?.date
+        assertEquals(LocalDate.of(2026, 12, 13), said("los gastos de ayer"))
+        assertEquals(LocalDate.of(2026, 12, 12), said("anteayer"))
+        assertEquals(LocalDate.of(2026, 12, 14), said("los de hoy"))
+        assertEquals(LocalDate.of(2026, 12, 3), said("los del día 3"))
+        assertEquals(LocalDate.of(2026, 11, 20), said("los del dia 20"))
+        assertNull(said("los del día 31 y algo", LocalDate.of(2026, 12, 1)))
+        assertNull(said("cinco de café"))
     }
 
     private fun parse(name: String, arguments: Map<String, Any?>) = ToolCallParser.parse(name, arguments, categories, today)

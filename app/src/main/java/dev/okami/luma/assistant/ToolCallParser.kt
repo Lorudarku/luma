@@ -27,6 +27,10 @@ const val MAX_DRAFTS_PER_REQUEST = 20
  * al confirmar.
  */
 object ToolCallParser {
+    /** Traduce una llamada tal y como la devuelve el modelo, con los nombres de cualquier idioma; ver [canonicalCall]. */
+    fun parse(call: ToolCallRequest, categories: List<Category>, today: LocalDate): ParsedRequest =
+        canonicalCall(call).let { parse(it.name, it.arguments, categories, today) }
+
     /**
      * Traduce una llamada concreta a [ParsedRequest].
      *
@@ -241,14 +245,14 @@ object ToolCallParser {
     /**
      * Convierte una fecha del modelo al formato visible `dd/MM/aaaa`.
      *
-     * Entradas: `AAAA-MM-DD` u «hoy»/«ayer»/«anteayer», y la fecha de hoy.
+     * Entradas: `AAAA-MM-DD` u «hoy»/«ayer»/«anteayer» (también en inglés), y la fecha de hoy.
      * Salida: fecha formateada, cadena vacía si se dio una fecha ilegible, o `null` si no se dio.
      */
     fun parseDate(value: Any?, today: LocalDate): String? {
         val text = cleanText(value) ?: return null
         val date = when (normalize(text)) {
-            "hoy" -> today
-            "ayer" -> today.minusDays(1)
+            "hoy", "today" -> today
+            "ayer", "yesterday" -> today.minusDays(1)
             "anteayer" -> today.minusDays(2)
             else -> try {
                 LocalDate.parse(text.take(10))

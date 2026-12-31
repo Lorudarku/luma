@@ -4,6 +4,7 @@ import android.net.Uri
 import dev.okami.luma.MainDispatcherRule
 import dev.okami.luma.assistant.AssistantContext
 import dev.okami.luma.assistant.AssistantEngine
+import dev.okami.luma.assistant.AssistantLanguage
 import dev.okami.luma.assistant.AssistantModel
 import dev.okami.luma.assistant.AssistantProposal
 import dev.okami.luma.assistant.ModelImportResult
@@ -591,7 +592,7 @@ class AssistantViewModelTest {
     private fun ready(): AssistantViewModel = AssistantViewModel(
         transactions, recurring, categories, FakeModel(engine), "Ajuste de saldo", clock, idFactory = { "id-${nextId++}" },
         computeDispatcher = Dispatchers.Unconfined,
-    ).also { it.open() }
+    ).also { it.open(AssistantLanguage.SPANISH) }
 
     private fun calls(name: String, arguments: Map<String, Any?>) = ModelReply.ToolCalls(listOf(ToolCallRequest(name, arguments)))
 
@@ -610,7 +611,7 @@ class AssistantViewModelTest {
         override suspend fun send(text: String, context: AssistantContext): ModelReply = reply
 
         /** Cuenta las transcripciones pedidas. */
-        override suspend fun transcribe(wav: ByteArray): String {
+        override suspend fun transcribe(wav: ByteArray, language: AssistantLanguage): String {
             transcriptions++
             return "5 de pan"
         }

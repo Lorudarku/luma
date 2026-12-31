@@ -4,15 +4,13 @@ import android.os.Build
 import android.os.Bundle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import dev.okami.luma.assistant.AssistantContext
+import dev.okami.luma.assistant.AssistantLanguage
 import dev.okami.luma.assistant.EngineBackend
 import dev.okami.luma.assistant.LiteRtAssistantEngine
 import dev.okami.luma.assistant.ModelFileStore
 import dev.okami.luma.assistant.ModelReply
 import dev.okami.luma.assistant.ReplyStats
 import dev.okami.luma.assistant.SamplerMode
-import dev.okami.luma.assistant.assistantToolSchemas
-import dev.okami.luma.assistant.buildAssistantInstructions
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -36,6 +34,8 @@ import org.junit.runner.RunWith
  * - `cases`: identificadores o prefijos separados por comas (p. ej. `gasto,borrar-varios-01`).
  * - `set`: `tuning` (la batería, por defecto), `variety` (solo sus frases variadas), `holdout` (frases
  *   reservadas), `new` (variadas y reservadas) o `all`.
+ * - `language`: `es` (por defecto) o `en`; cambia las frases, las instrucciones, las reglas y las categorías.
+ *   En inglés no hay `variety`: `new` son las reservadas.
  * - `thinking`: `true` o `false` para pedir o quitar el razonamiento previo; sin él, lo que diga el modelo.
  * - `maxTokens`: tamaño del contexto del motor; sin él, el del archivo del modelo.
  * - `constrained`: `true` activa la decodificación restringida del runtime.
@@ -76,7 +76,9 @@ class AssistantEvalRunner {
             "cpu" -> EngineBackend.CPU
             else -> EngineBackend.AUTO
         }
-        val cases = selectCases(args)
+        val language = AssistantLanguage.fromTag(args.getString(ARG_LANGUAGE) ?: "es")
+        val categories = evalCategories(language)
+        val cases = selectCases(args, language)
         val startedAt = LocalDateTime.now()
         val outDir = File(
             requireNotNull(context.getExternalFilesDir(null)),
@@ -104,14 +106,12 @@ class AssistantEvalRunner {
         // 2. La carga incluye leer el archivo y preparar el backend.
         var engine = newEngine()
         val loadMs = measureMs { engine.prepare() }
-        val evalContext = AssistantContext(
-            buildAssistantInstructions(EVAL_TODAY, EVAL_CATEGORIES),
+        val evalContext = language.context(EVAL_TODAY, categories).let { full ->
             // Diagnóstico: `onlyTools` deja solo las herramientas indicadas para acortar el prompt.
-            assistantToolSchemas(EVAL_TODAY, EVAL_CATEGORIES.map { it.name }).filter { schema ->
-                onlyTools.isEmpty() || onlyTools.any { schema.contains("\"name\": \"$it\"") }
-            },
-        )
+            full.copy(toolSchemas = full.toolSchemas.filter { schema -> onlyTools.isEmpty() || onlyTools.any { schema.contains("\"name\": \"$it\"") } })
+        }
         val settings = listOfNotNull(
+            "en inglés".takeIf { language == AssistantLanguage.ENGLISH },
             thinking?.let { if (it) "razonamiento activado" else "razonamiento desactivado" },
             "motor nuevo por caso".takeIf { freshEngine },
             "sin medidas del runtime".takeIf { !collectStats },
@@ -131,7 +131,7 @@ class AssistantEvalRunner {
         )
         try {
             // 3. La primera respuesta compila kernels de GPU y sería injustamente lenta.
-            if (!freshEngine) runCatching { engine.send(WARMUP_PROMPT, evalContext) }
+            if (!freshEngine) runCatching { engine.send(if (language == AssistantLanguage.ENGLISH) "Hello" else "Hola", evalContext) }
             // Esa primera respuesta puede haber pasado el motor de GPU a CPU: el informe dice el que se mide.
             val info = loaded.copy(backend = engine.activeBackend?.name ?: loaded.backend)
             // 4. Cada caso empieza un tema nuevo (o un motor nuevo): ninguno ve los anteriores.
@@ -153,13 +153,13 @@ class AssistantEvalRunner {
                 var totalMs = 0L
                 var stats: ReplyStats? = null
                 // Solo se mide el último mensaje; sin consultar al modelo, tarda cero.
-                val chat = converse(case, EVAL_CATEGORIES, EVAL_TODAY, newTopic = { newTopic() }) { _, text ->
+                val chat = converse(case, categories, EVAL_TODAY, newTopic = { newTopic() }) { _, text ->
                     val spent = measureMs { last = runCatching { engine.send(text, evalContext) } }
                     totalMs = spent
                     stats = engine.lastReplyStats().takeIf { last?.isSuccess == true }
                     last?.getOrNull()
                 }
-                val (modelScore, understood) = scoreConversation(case, chat, EVAL_CATEGORIES, EVAL_TODAY)
+                val (modelScore, understood) = scoreConversation(case, chat, categories, EVAL_TODAY)
                 val run = EvalRun(
                     case = case,
                     score = modelScore,
@@ -189,10 +189,14 @@ class AssistantEvalRunner {
     /**
      * Filtra la batería por identificadores o prefijos.
      *
-     * Entrada: argumentos. Salida: casos del conjunto pedido, en su orden; todos si no hay filtro.
+     * Entradas: argumentos e idioma. Salida: casos del conjunto pedido, en su orden; todos si no hay filtro.
      */
-    private fun selectCases(args: Bundle): List<EvalCase> {
-        val pool = when (args.getString(ARG_SET)) {
+    private fun selectCases(args: Bundle, language: AssistantLanguage): List<EvalCase> {
+        val pool = if (language == AssistantLanguage.ENGLISH) when (args.getString(ARG_SET)) {
+            "holdout", "new" -> ASSISTANT_ENGLISH_HOLDOUT_CASES
+            "all" -> ASSISTANT_ENGLISH_CASES + ASSISTANT_ENGLISH_HOLDOUT_CASES
+            else -> ASSISTANT_ENGLISH_CASES
+        } else when (args.getString(ARG_SET)) {
             "variety" -> ASSISTANT_VARIETY_CASES
             "holdout" -> ASSISTANT_HOLDOUT_CASES
             "new" -> ASSISTANT_VARIETY_CASES + ASSISTANT_HOLDOUT_CASES
@@ -217,6 +221,7 @@ class AssistantEvalRunner {
         const val ARG_BACKEND = "backend"
         const val ARG_CASES = "cases"
         const val ARG_SET = "set"
+        const val ARG_LANGUAGE = "language"
         const val ARG_THINKING = "thinking"
         const val ARG_FRESH_ENGINE = "freshEngine"
         const val ARG_STATS = "stats"
@@ -225,7 +230,6 @@ class AssistantEvalRunner {
         const val ARG_SAMPLER = "sampler"
         const val ARG_ONLY_TOOLS = "onlyTools"
         const val CLOSE_TIMEOUT_MS = 30_000L
-        const val WARMUP_PROMPT = "Hola"
     }
 }
 

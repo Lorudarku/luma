@@ -40,6 +40,9 @@ private val GENERIC_WORDS = setOf(
     "gasto", "gastos", "ingreso", "ingresos", "movimiento", "movimientos", "todo", "todos", "todas",
     "hoy", "ayer", "anteayer", "dia", "dias", "del", "los", "las", "que", "este", "esta", "mes", "semana",
     "ultimo", "ultima", "euros", "eur", "mensual", "mensuales",
+    // Inglés: las notas pueden mezclar idiomas, así que la lista es común.
+    "expense", "expenses", "income", "transaction", "transactions", "payment", "payments", "all", "every", "everything", "today", "yesterday",
+    "day", "days", "the", "from", "for", "and", "this", "that", "month", "week", "last", "latest", "monthly",
 )
 
 /** Reglas mensuales encontradas y la que sale marcada; `null` obliga al usuario a elegir. */

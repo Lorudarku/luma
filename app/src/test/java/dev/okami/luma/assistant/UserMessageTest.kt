@@ -80,11 +80,11 @@ class UserMessageTest {
 
     /** El límite del que se acaba de hablar se puede cambiar o quitar con un pronombre. */
     @Test fun `limit follow up`() {
-        listOf("súbelo a 300", "No, mejor 300", "vale, ponlo en 300 euros").forEach { assertEquals(it, ParsedRequest.SetLimit("x", "300"), LimitFollowUp.find(it, "x")) }
-        assertEquals(ParsedRequest.RemoveLimit("x"), LimitFollowUp.find("Quítalo", "x"))
-        listOf("súbelo a 300 y apunta 5 de café", "300 de alquiler", "quita el café de ayer", "súbelo").forEach { assertNull(it, LimitFollowUp.find(it, "x")) }
+        listOf("súbelo a 300", "No, mejor 300", "vale, ponlo en 300 euros").forEach { assertEquals(it, ParsedRequest.SetLimit("x", "300"), AssistantLanguage.SPANISH.limitFollowUp.find(it, "x")) }
+        assertEquals(ParsedRequest.RemoveLimit("x"), AssistantLanguage.SPANISH.limitFollowUp.find("Quítalo", "x"))
+        listOf("súbelo a 300 y apunta 5 de café", "300 de alquiler", "quita el café de ayer", "súbelo").forEach { assertNull(it, AssistantLanguage.SPANISH.limitFollowUp.find(it, "x")) }
     }
 
     /** Mensaje con las categorías del test. */
-    private fun message(text: String) = UserMessage(text, today, categories)
+    private fun message(text: String) = UserMessage(text, today, categories, AssistantLanguage.SPANISH)
 }

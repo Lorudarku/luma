@@ -52,10 +52,10 @@ interface AssistantEngine {
     /**
      * Transcribe una nota de voz a texto, sin herramientas y fuera del tema actual.
      *
-     * Entrada: WAV PCM de 16 bits, mono, a 16 kHz, que solo vive en memoria.
+     * Entradas: WAV PCM de 16 bits, mono, a 16 kHz, que solo vive en memoria, e idioma en el que se habla.
      * Salida: lo que se oye, o texto vacío si no se entiende nada.
      */
-    suspend fun transcribe(wav: ByteArray): String
+    suspend fun transcribe(wav: ByteArray, language: AssistantLanguage): String
 
     /**
      * Medidas de la última llamada a [send], si el motor las recoge.

@@ -15,7 +15,7 @@ import org.junit.Test
 class AssistantChecksTest {
     /** Un importe que el usuario no escribió se marca; los escritos de cualquier forma, no. */
     @Test fun `amount cross check flags invented amounts`() {
-        val mentioned = AmountCrossCheck.mentionedAmounts("Ayer 30 de gasolina, 8,50 de café y 1.200 de nómina")
+        val mentioned = AmountCrossCheck.mentionedAmounts("Ayer 30 de gasolina, 8,50 de café y 1.200 de nómina", AssistantLanguage.SPANISH)
         assertFalse(AmountCrossCheck.needsReview("30,00", mentioned))
         assertFalse(AmountCrossCheck.needsReview("8,5", mentioned))
         assertFalse(AmountCrossCheck.needsReview("1200", mentioned))
@@ -27,7 +27,7 @@ class AssistantChecksTest {
     /** La marca se aplica por borrador dentro de la propuesta. */
     @Test fun `mark sets the flag per draft`() {
         val proposal = AssistantProposal.CreateMovements(listOf(draft("12"), draft("15")))
-        val marked = AmountCrossCheck.mark(proposal, "12 en el super") as AssistantProposal.CreateMovements
+        val marked = AmountCrossCheck.mark(proposal, "12 en el super", AssistantLanguage.SPANISH) as AssistantProposal.CreateMovements
         assertEquals(listOf(false, true), marked.drafts.map { it.amountNeedsReview })
     }
 

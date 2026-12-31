@@ -1,5 +1,6 @@
 package dev.okami.luma.assistant.eval
 
+import dev.okami.luma.assistant.AssistantLanguage
 import dev.okami.luma.assistant.AssistantToolNames
 import dev.okami.luma.assistant.QuestionMetric
 import dev.okami.luma.domain.model.Category
@@ -16,6 +17,12 @@ val EVAL_ENGLISH_CATEGORIES: List<Category> = listOf(
     Category("default-leisure", "Leisure", "🎮", true),
     Category("default-other", "Other", "📦", true),
 )
+
+/** Catálogo con el que se puntúa una frase: el que tendría quien usa Luma en ese idioma. */
+fun evalCategories(language: AssistantLanguage): List<Category> = when (language) {
+    AssistantLanguage.SPANISH -> EVAL_CATEGORIES
+    AssistantLanguage.ENGLISH -> EVAL_ENGLISH_CATEGORIES
+}
 
 private const val THURSDAY = "2026-12-10"
 private const val FRIDAY = "2026-12-11"
@@ -363,4 +370,4 @@ val ASSISTANT_ENGLISH_CASES: List<EvalCase> = listOf(
     EvalCase("en-follow-10", EvalFeature.CONVERSATION, "never mind", previous = listOf("Bus 1.50"), reference = ASK),
     EvalCase("en-follow-11", EvalFeature.CONVERSATION, "and 4 on bread", previous = listOf("Fruit 6 euros"), reference =
         movements(TODAY, mov("gasto", "4", "Food"))),
-)
+).map { it.copy(language = AssistantLanguage.ENGLISH) }

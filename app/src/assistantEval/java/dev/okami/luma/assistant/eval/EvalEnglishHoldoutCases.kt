@@ -1,5 +1,6 @@
 package dev.okami.luma.assistant.eval
 
+import dev.okami.luma.assistant.AssistantLanguage
 import dev.okami.luma.assistant.AssistantToolNames
 import dev.okami.luma.assistant.QuestionMetric
 
@@ -103,4 +104,4 @@ val ASSISTANT_ENGLISH_HOLDOUT_CASES: List<EvalCase> = listOf(
         movements(TODAY, mov("gasto", "22", "Fuel"))),
     EvalCase("en-h-follow-02", EvalFeature.CONVERSATION, "and in September?", previous = listOf("How much did I spend on food in October?"), reference =
         ask(QuestionMetric.SPENT, "Food")),
-)
+).map { it.copy(language = AssistantLanguage.ENGLISH) }
