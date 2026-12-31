@@ -85,6 +85,25 @@ los textos de Luma, no según el del mensaje.
 Con `LUMA_EVAL_REPLAY=ruta/results.json ./gradlew testDebugUnitTest --tests '*EvalReplayTest*' --rerun -i` se
 vuelven a puntuar respuestas ya grabadas con las reglas actuales, sin teléfono.
 
+### Resultado del 31 de diciembre de 2026: inglés
+
+Xiaomi, GPU. Exactas / graves; «Luma» es lo que propone la app. Antes, con las instrucciones y las reglas en
+español, Gemma entendió bien dos de siete frases en inglés.
+
+| Modelo | Frases | Solo el modelo | Luma |
+|---|---|---|---|
+| Gemma 4 E2B | Ajuste (176) | 114 / 43 | 174 / 0 |
+| Gemma 4 E2B | Reservadas (47) | 29 / 13 | 47 / 0 |
+
+La app instalada durante la medida acertó 46 de las 47 reservadas, con un error grave. La cifra de la tabla puntúa las
+mismas respuestas con las reglas finales, que incluyen arreglos generales hechos sin mirar qué frase había fallado.
+Las reservadas las escribió la misma persona que las reglas, así que el resultado es algo optimista.
+
+La plantilla de Gemma no le enseña al modelo los argumentos que se llaman como una palabra de JSON Schema: con `type`
+no llegaba a decir si era un gasto o un ingreso, así que en inglés ese argumento se llama `kind`.
+
+Las respuestas grabadas en español se puntúan igual que antes de separar las reglas por idioma.
+
 ### Resultado del 23 de diciembre de 2026: frases variadas
 
 Xiaomi, GPU, lo que propone Luma. Las reglas de la primera ronda se escribieron mirando solo las 37 de
