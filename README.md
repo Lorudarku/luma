@@ -10,7 +10,7 @@ Aplicación Android de finanzas personales: ingresos, gastos, categorías, mensu
 - Registro, edición y eliminación confirmada de movimientos, con importes exactos por moneda.
 - Reglas mensuales que preservan el histórico y las cuotas omitidas, con propuestas para los gastos que ya se repiten.
 - Límite mensual opcional por categoría, con lo que queda en dinero.
-- En español y en inglés, según el idioma del móvil o el que se elija para Luma (Android 13 o posterior). El asistente solo entiende español.
+- En español y en inglés, según el idioma del móvil o el que se elija para Luma (Android 13 o posterior). El asistente habla ese mismo idioma.
 - Listados paginados, saldo histórico, filtros guardados y resúmenes completos de la selección.
 - Gráficas con tablas alternativas y detalle de los movimientos.
 - Autenticación del sistema, bloqueo al salir y copias cifradas manuales con contraseña independiente.

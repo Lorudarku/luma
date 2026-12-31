@@ -55,7 +55,7 @@ enum class AssistantLanguage(private val tag: String) {
     }
 
     companion object {
-        /** Idioma de una etiqueta como «en»; español si no hay reglas para ella. */
-        fun fromTag(tag: String): AssistantLanguage = entries.firstOrNull { it.tag == tag } ?: SPANISH
+        /** Idioma de una etiqueta como «es»; inglés si no hay reglas para ella, igual que los textos de Luma. */
+        fun fromTag(tag: String): AssistantLanguage = entries.firstOrNull { it.tag == tag } ?: ENGLISH
     }
 }
