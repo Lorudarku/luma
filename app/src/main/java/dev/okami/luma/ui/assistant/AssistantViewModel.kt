@@ -32,6 +32,7 @@ import dev.okami.luma.domain.model.MAX_CATEGORY_NAME_LENGTH
 import dev.okami.luma.domain.model.MAX_TRANSACTION_DESCRIPTION_LENGTH
 import dev.okami.luma.domain.model.Money
 import dev.okami.luma.domain.model.normalizeCategoryName
+import dev.okami.luma.domain.model.usesDecimalComma
 import dev.okami.luma.domain.model.RecurringExpense
 import dev.okami.luma.domain.model.Transaction
 import dev.okami.luma.domain.model.TransactionType
@@ -48,6 +49,7 @@ import dev.okami.luma.ui.common.formatMinorForInput
 import java.time.Clock
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -326,7 +328,8 @@ class AssistantViewModel(
      * Pasos: 1) las preguntas solo leen y se responden sin tarjeta; si el mensaje también pide un
      * cambio, manda el cambio; 2) varias creaciones se funden en una, y varios borrados en una lista;
      * 3) si no, se usa la primera que tenga sentido con los datos locales; 4) sin nada que enseñar se
-     * dice por qué; 5) se marcan los importes que no aparecen en el texto.
+     * dice por qué; 5) se marcan los importes que no aparecen en el texto; 6) en inglés se escriben con
+     * punto decimal si es lo que usa la región, igual que en los formularios.
      */
     private suspend fun propose(requests: List<ParsedRequest>, userText: String, spoken: AssistantLanguage) {
         val categories = _uiState.value.categories
@@ -349,10 +352,24 @@ class AssistantViewModel(
         // 4. No encontrar nada que cambiar también es una respuesta.
         if (proposal == null) return addNote(notFoundNote(requests))
         // 5. Un importe que el usuario no escribió se resalta; una categoría repetida se avisa antes de confirmar.
-        val checked = AmountCrossCheck.mark(proposal, userText, spoken)
+        val marked = AmountCrossCheck.mark(proposal, userText, spoken)
+        // 6. Por dentro el asistente siempre usa coma; el validador lee las dos.
+        val checked = if (spoken == AssistantLanguage.ENGLISH && !usesDecimalComma(Locale.getDefault())) withDecimalPoint(marked) else marked
         addNote(AssistantNote.PROPOSAL)
         memory.talkedAboutLimit((checked as? AssistantProposal.SetLimit)?.categoryId)
         _uiState.update { it.copy(proposal = checked, draftErrors = categoryErrors(checked, categories)) }
+    }
+
+    /** La misma propuesta con los importes editables escritos con punto decimal. */
+    private fun withDecimalPoint(proposal: AssistantProposal): AssistantProposal {
+        val pointed = { draft: MovementDraft -> draft.copy(amountText = draft.amountText.replace(',', '.')) }
+        return when (proposal) {
+            is AssistantProposal.CreateMovements -> proposal.copy(drafts = proposal.drafts.map(pointed))
+            is AssistantProposal.CreateMonthly -> proposal.copy(draft = pointed(proposal.draft))
+            is AssistantProposal.EditMovement -> proposal.copy(changes = proposal.changes.copy(amountText = proposal.changes.amountText?.replace(',', '.')))
+            is AssistantProposal.SetLimit -> proposal.copy(amountText = proposal.amountText.replace(',', '.'))
+            else -> proposal
+        }
     }
 
     /** Frase que explica por qué unas peticiones no han dado ninguna tarjeta. */

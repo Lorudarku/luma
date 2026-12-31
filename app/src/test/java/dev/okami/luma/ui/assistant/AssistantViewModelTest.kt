@@ -9,6 +9,7 @@ import dev.okami.luma.assistant.AssistantModel
 import dev.okami.luma.assistant.AssistantProposal
 import dev.okami.luma.assistant.ModelImportResult
 import dev.okami.luma.assistant.ModelReply
+import dev.okami.luma.assistant.MovementDraft
 import dev.okami.luma.assistant.ToolCallRequest
 import dev.okami.luma.assistant.VOICE_SAMPLE_RATE
 import dev.okami.luma.assistant.VoiceRecorder
@@ -26,6 +27,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -585,6 +587,29 @@ class AssistantViewModelTest {
         assertEquals("¿En qué gastaste los 12 €?", model.uiState.value.entries.last().text)
     }
 
+    /** En inglés cambian las instrucciones, las reglas y el separador decimal; al cambiar de idioma se empieza otro tema. */
+    @Test fun `speaks the language of the screen`() = runTest {
+        val region = Locale.getDefault()
+        Locale.setDefault(Locale.UK)
+        try {
+            val model = ready()
+            model.sendText("hola")
+            assertTrue("Eres el asistente" in engine.instructions)
+            val topics = engine.newTopics
+            model.open(AssistantLanguage.ENGLISH)
+            assertEquals(topics + 1, engine.newTopics)
+            engine.reply = calls("add_transactions", mapOf("transactions" to listOf(mapOf("type" to "income", "amount" to "12.50", "category" to "Otros"))))
+            model.sendText("I paid 12.50 for petrol yesterday")
+            assertTrue("You are the assistant" in engine.instructions)
+            val draft = (model.uiState.value.proposal as AssistantProposal.CreateMovements).drafts.single()
+            assertEquals(MovementDraft(TransactionType.EXPENSE, "12.50", "13/12/2026", "default-other", "Petrol"), draft)
+            model.confirm()
+            assertEquals(1250L, transactions.items.single().money.amountMinor)
+        } finally {
+            Locale.setDefault(region)
+        }
+    }
+
     /** Gasto ficticio a mediodía. */
     private fun expense(id: String, date: LocalDate, minor: Long, note: String) =
         Transaction(id, TransactionType.EXPENSE, Money(minor, "EUR"), date.atTime(12, 0).toInstant(ZoneOffset.UTC), note)
@@ -603,12 +628,13 @@ class AssistantViewModelTest {
         var reply: ModelReply = ModelReply.Text("")
         var newTopics = 0
         var transcriptions = 0
+        var instructions = ""
 
         /** Sin carga real. */
         override suspend fun prepare() = Unit
 
         /** Devuelve la respuesta preparada por el test. */
-        override suspend fun send(text: String, context: AssistantContext): ModelReply = reply
+        override suspend fun send(text: String, context: AssistantContext): ModelReply = reply.also { instructions = context.instructions }
 
         /** Cuenta las transcripciones pedidas. */
         override suspend fun transcribe(wav: ByteArray, language: AssistantLanguage): String {

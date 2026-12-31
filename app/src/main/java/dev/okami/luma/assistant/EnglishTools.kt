@@ -53,6 +53,8 @@ fun canonicalCall(call: ToolCallRequest): ToolCallRequest {
     // 2-3. Los nombres desconocidos se conservan y el parser los ignora.
     val arguments = canonicalNames(call.arguments).toMutableMap()
     (arguments["dato"] as? String)?.let { wanted -> METRICS[normalize(wanted)]?.let { arguments["dato"] = it.wireName } }
+    // «by_category» como categoría es el dato repetido, no algo que buscar.
+    if (name == AssistantToolNames.ASK) listOf("categoria", "buscar_texto").forEach { key -> if (arguments[key]?.toString()?.let(::normalize) in METRICS) arguments.remove(key) }
     return ToolCallRequest(name, arguments)
 }
 

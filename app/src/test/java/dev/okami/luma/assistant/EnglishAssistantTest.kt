@@ -233,6 +233,7 @@ class EnglishAssistantTest {
             parse("delete_transaction", mapOf("search_text" to "cinema", "search_type" to "expense", "all" to true)))
         assertEquals(ParsedRequest.RemoveLimit("default-leisure"), parse("category_limit", mapOf("category" to "Leisure", "remove" to true)))
         assertEquals(ParsedRequest.Ask(QuestionMetric.BY_CATEGORY, null, null), parse("ask_records", mapOf("metric" to "by_category")))
+        assertEquals(ParsedRequest.Ask(QuestionMetric.SPENT, null, null), parse("ask_records", mapOf("metric" to "spent", "category" to "by_category")))
         assertEquals(ParsedRequest.Unusable, parse("send_money", mapOf("amount" to "20")))
     }
 

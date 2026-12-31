@@ -402,6 +402,9 @@ internal object EnglishQuestions : QuestionWords {
         "groceries" to "default-food", "grocery" to "default-food", "supermarket" to "default-food", "supermarkets" to "default-food",
         "restaurants" to "default-eating-out", "home" to "default-home", "house" to "default-home", "tech" to "default-tech",
         "entertainment" to "default-leisure", "healthcare" to "default-health",
+        // Los nombres de serie, por si las categorías se crearon con Luma en otro idioma.
+        "food" to "default-food", "technology" to "default-tech", "fuel" to "default-fuel", "housing" to "default-home", "transport" to "default-transport",
+        "health" to "default-health", "leisure" to "default-leisure",
     )
 
     /** Palabras de las que se habla al preguntar por el dinero propio. */
