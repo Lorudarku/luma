@@ -14,6 +14,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -33,22 +34,26 @@ enum class SettingsPage { MENU, RECURRING, CATEGORIES, ASSISTANT, REMINDER, EXPO
 /**
  * Pantalla de una página de Ajustes con su barra superior y botón para volver.
  *
- * Entradas: título, acción de volver, modificador y contenido.
- * Salida: columna a pantalla completa; el contenido ocupa el resto.
+ * Entradas: título, acción de volver, modificador del contenido (p. ej. márgenes de las barras del sistema,
+ * que quedan dentro del fondo) y contenido.
+ * Salida: columna a pantalla completa sobre el fondo del tema; el contenido ocupa el resto.
  */
 @Composable
 fun SettingsFrame(title: String, onBack: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Column(modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text(title) },
-            navigationIcon = {
-                IconButton(onClick = onBack) {
-                    Icon(painterResource(R.drawable.ic_chevron_left), contentDescription = stringResource(R.string.settings_back))
-                }
-            },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-        )
-        content()
+    // La superficie da el fondo y el color de texto del tema: sin ella el texto sale negro sobre el fondo de Android.
+    Surface(color = MaterialTheme.colorScheme.background) {
+        Column(modifier.fillMaxSize()) {
+            TopAppBar(
+                title = { Text(title) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(painterResource(R.drawable.ic_chevron_left), contentDescription = stringResource(R.string.settings_back))
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            )
+            content()
+        }
     }
 }
 
