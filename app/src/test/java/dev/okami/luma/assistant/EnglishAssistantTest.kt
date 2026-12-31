@@ -91,9 +91,11 @@ class EnglishAssistantTest {
     /** Quién paga a quién lo dicen las palabras, aunque el modelo se equivoque. */
     @Test fun `tells income from expenses`() {
         val opposite = { type: String -> call("add_transactions", "transactions" to listOf(mapOf("type" to type, "amount" to "20", "category" to "Other"))) }
-        listOf("I got paid 20", "My boss paid me 20", "Got 20 from my aunt", "Got 20 back from Zara", "Sold the bike for 20", "Tom paid me back the 20 I lent him", "Refund of 20 euros")
+        listOf("I got paid 20", "My boss paid me 20", "Got 20 from my aunt", "Got 20 back from Zara", "Sold the bike for 20", "Tom paid me back the 20 I lent him", "Refund of 20 euros",
+            "Got my deposit back, 20", "The client paid the invoice, 20", "20 income from tutoring")
             .forEach { assertEquals(it, TransactionType.INCOME, drafts(refine(it, opposite("expense"))).single().type) }
-        listOf("I paid 20 to the plumber", "I gave my mum 20", "I lent Tom 20", "The dentist charged me 20", "Lunch 20", "I paid my cleaner's wages, 20")
+        listOf("I paid 20 to the plumber", "I gave my mum 20", "I lent Tom 20", "The dentist charged me 20", "Lunch 20", "I paid my cleaner's wages, 20",
+            "I just got back from the shop, 20", "Income tax 20", "Paid Marta the 20 I owed her")
             .forEach { assertEquals(it, TransactionType.EXPENSE, drafts(refine(it, opposite("income"))).single().type) }
     }
 
@@ -111,6 +113,7 @@ class EnglishAssistantTest {
             "I almost bought a hat for 20", "I didn't buy the 20 euro hat", "I'm going to buy a hat for 20", "My sister spent 20 on a hat", "My neighbour pays 20",
             "Tom owes me 20", "They offered me 20 for the bike", "Petrol has gone up to 20", "I'll pay 20 on Friday", "If I buy it for 20 I'll be broke", "I should save 20",
             "Can I afford a 20 euro hat?", "Remind me to pay 20", "I have 20 books",
+            "My landlord raised the rent to 20", "My mum bought me a hat, 20", "Ana paid for lunch, 20",
         ).forEach { assertTrue(it, refine(it, eager).requests.isEmpty()) }
         listOf("Can you add 20 for a hat?", "They asked me for 20 and I paid it", "Paid 20 on Friday", "If I remember right, lunch was 20")
             .forEach { assertEquals(it, listOf("20"), drafts(refine(it, eager)).map { draft -> draft.amountText }) }
