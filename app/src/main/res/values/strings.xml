@@ -65,6 +65,7 @@
     <string name="vault_title">Desbloquear Luma</string>
     <string name="vault_unlock">Desbloquear</string>
     <string name="vault_private">Tus finanzas, protegidas en este dispositivo.</string>
+    <string name="vault_restored">Copia restaurada. Desbloquea Luma para ver tus datos.</string>
     <string name="vault_error">No se pudo abrir la caja fuerte. Comprueba que tienes PIN, patrón o contraseña de bloqueo y vuelve a intentarlo. No es necesario disponer de TEE o StrongBox. Si la clave del dispositivo se ha perdido, necesitarás tu copia cifrada. Este mensaje no identifica la causa concreta del fallo; no borres los datos ni desinstales la app para intentar resolverlo.</string>
     <string name="app_name">Luma</string>
     <string name="new_transaction">Nuevo movimiento</string>

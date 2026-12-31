@@ -46,6 +46,9 @@ class VaultSessionManager @JvmOverloads constructor(
         private set
     var recovering by androidx.compose.runtime.mutableStateOf(false)
         private set
+    /** Copia recién restaurada, hasta que se abre Luma: restaurar la bloquea y el resultado se dice en el bloqueo. */
+    var restored by androidx.compose.runtime.mutableStateOf(false)
+        private set
     /** Petición automática de huella pendiente; sobrevive a los giros con este ViewModel. */
     val automaticUnlock = AutomaticUnlock()
     private val mutableStatus = MutableStateFlow(VaultStatus.LOCKED)
@@ -94,6 +97,7 @@ class VaultSessionManager @JvmOverloads constructor(
                     withContext(Dispatchers.IO) { opened.close() }
                 } else {
                     session = VaultSession(opened, getApplication<LumaApplication>().createContainer(opened))
+                    restored = false
                     mutableStatus.value = VaultStatus.OPEN
                 }
             } catch (error: CancellationException) {
@@ -124,6 +128,7 @@ class VaultSessionManager @JvmOverloads constructor(
         if (maintenance || recovering) return
         lock()
         keyManager = DatabaseKeyManager(getApplication(), java.util.UUID.randomUUID().toString())
+        restored = false
         recovering = true
     }
 
@@ -151,13 +156,16 @@ class VaultSessionManager @JvmOverloads constructor(
         }
     }
 
-    /** Activa una restauración validada y durable; destruye la copia antigua solo después del commit. */
+    /**
+     * Activa una restauración validada y durable; destruye la base anterior solo después del commit.
+     * Efectos: Luma queda bloqueada y [restored] indica si terminó bien.
+     */
     fun completeRecovery() {
         if (maintenance || !recovering || session == null) return
         val context = getApplication<Application>()
         val replacement = keyManager
         val previous = DatabaseKeyManager(context)
-        val restored = session?.database
+        val replacementDatabase = session?.database
         maintenance = true
         lock()
         mutableStatus.value = VaultStatus.OPENING
@@ -165,7 +173,7 @@ class VaultSessionManager @JvmOverloads constructor(
             try {
                 val promotion = withContext(Dispatchers.IO) {
                     mutex.withLock {
-                        restored?.close()
+                        replacementDatabase?.close()
                         val file = context.getDatabasePath(replacement.databaseName)
                         java.io.RandomAccessFile(file, "rw").use { it.fd.sync() }
                         EncryptedDatabase.syncDirectory(requireNotNull(file.parent))
@@ -184,6 +192,7 @@ class VaultSessionManager @JvmOverloads constructor(
                     document = null
                     keyManager = DatabaseKeyManager(context)
                 }
+                restored = promotion == RecoveryPromotion.COMPLETE
                 mutableStatus.value = if (promotion == RecoveryPromotion.COMPLETE) VaultStatus.LOCKED else VaultStatus.ERROR
             } catch (error: CancellationException) { throw error }
             catch (_: Exception) { mutableStatus.value = VaultStatus.ERROR }
