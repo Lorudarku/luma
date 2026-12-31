@@ -24,8 +24,8 @@ class EvalScoringTest {
 
     /** Cada referencia es una acción que Luma entiende y obtiene la nota máxima contra sí misma. */
     @Test fun `every reference is understood and scores exact against itself`() {
-        (ASSISTANT_EVAL_CASES + ASSISTANT_HOLDOUT_CASES).forEach { case ->
-            val result = score(case, case.reference, EVAL_CATEGORIES, EVAL_TODAY)
+        (ASSISTANT_EVAL_CASES + ASSISTANT_HOLDOUT_CASES + ASSISTANT_ENGLISH_CASES + ASSISTANT_ENGLISH_HOLDOUT_CASES).forEach { case ->
+            val result = score(case, case.reference, evalCategories(case.language), EVAL_TODAY)
             assertEquals(case.id, EvalOutcome.EXACT, result.outcome)
             assertNotEquals(case.id, EvalActions.UNUSABLE, result.expected.action)
             assertTrue(case.id, case.reference is ModelReply.Text || result.totalFields > 0 || result.expected.action == AssistantToolNames.DELETE_MOVEMENT)
@@ -34,17 +34,18 @@ class EvalScoringTest {
 
     /** Contrastar con la frase nunca estropea una respuesta perfecta. */
     @Test fun `refining keeps a perfect reply perfect`() {
-        val spoiled = ASSISTANT_EVAL_CASES.filter { it.previous.isEmpty() }.map { it.id to scoreUnderstood(it, it.reference, EVAL_CATEGORIES, EVAL_TODAY) }
+        val spoiled = (ASSISTANT_EVAL_CASES + ASSISTANT_ENGLISH_CASES).filter { it.previous.isEmpty() }
+            .map { it.id to scoreUnderstood(it, it.reference, evalCategories(it.language), EVAL_TODAY) }
             .filter { it.second.outcome != EvalOutcome.EXACT }.map { it.first to it.second.mismatches }
         assertEquals(emptyList<Any>(), spoiled)
     }
 
     /** La batería cubre todas las funcionalidades y sus identificadores no se repiten. */
     @Test fun `battery covers every feature with unique ids`() {
-        val all = ASSISTANT_EVAL_CASES + ASSISTANT_HOLDOUT_CASES
+        val all = ASSISTANT_EVAL_CASES + ASSISTANT_HOLDOUT_CASES + ASSISTANT_ENGLISH_CASES + ASSISTANT_ENGLISH_HOLDOUT_CASES
         assertEquals(all.size, all.map { it.id }.toSet().size)
         assertEquals(all.size, all.map { it.previous + it.prompt }.toSet().size)
-        assertEquals(EvalFeature.entries.toSet(), ASSISTANT_EVAL_CASES.map { it.feature }.toSet())
+        listOf(ASSISTANT_EVAL_CASES, ASSISTANT_ENGLISH_CASES).forEach { battery -> assertEquals(EvalFeature.entries.toSet(), battery.map { it.feature }.toSet()) }
     }
 
     /** «12.5» como número, «12,50» con coma o «12.50 €» son el mismo importe. */

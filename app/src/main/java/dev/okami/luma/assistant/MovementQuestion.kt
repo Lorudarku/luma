@@ -275,9 +275,10 @@ class QuestionResolver internal constructor(private val language: AssistantLangu
         return searched.all { wanted -> present.any { it.startsWith(wanted) || it in singulars(wanted) } }
     }
 
-    /** Posibles singulares de una palabra en plural. */
+    /** Posibles singulares de una palabra en plural («cafés», «batteries»). */
     private fun singulars(word: String): List<String> =
-        listOf("s", "es").filter(word::endsWith).map(word::removeSuffix).filter { it.length >= MIN_STEM_LENGTH }
+        (listOf("s", "es").filter(word::endsWith).map(word::removeSuffix) + listOfNotNull(word.takeIf { it.endsWith("ies") }?.dropLast(3)?.plus("y")))
+            .filter { it.length >= MIN_STEM_LENGTH }
 
     /** Dato que pide una frase ya normalizada, o `null` si no lo deja claro. */
     private fun metricIn(clean: String): QuestionMetric? = vocabulary.metrics.firstOrNull { (_, words) -> words.containsMatchIn(clean) }?.first
@@ -301,7 +302,7 @@ class QuestionResolver internal constructor(private val language: AssistantLangu
 
     /** Categoría cuyo nombre completo aparece en la frase; si hay varias, la de nombre más largo. */
     fun categoryNamedIn(text: String, categories: List<Category>): String? {
-        val sentence = " " + words(text).joinToString(" ") + " "
+        val sentence = " " + words(vocabulary.notACategory.replace(normalize(text), ", ")).joinToString(" ") + " "
         return categories.filter { category -> words(category.name).let { it.isNotEmpty() && sentence.contains(" " + it.joinToString(" ") + " ") } }
             .maxByOrNull { it.name.length }?.id
     }

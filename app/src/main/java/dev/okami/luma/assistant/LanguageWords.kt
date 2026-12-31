@@ -191,6 +191,9 @@ internal interface QuestionWords {
     val place: Regex
     val notAPlace: Set<String>
     val connectors: Set<String>
+
+    /** Expresiones corrientes que contienen el nombre de una categoría de serie sin nombrarla. */
+    val notACategory: Regex
 }
 
 /** Qué pide el mensaje; ver [RequestRefiner]. */

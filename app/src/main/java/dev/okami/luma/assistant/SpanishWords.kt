@@ -324,6 +324,7 @@ internal object SpanishQuestions : QuestionWords {
     /** Lo que va detrás de «en»: «en Mercadona», «en el súper». */
     override val place = Regex("""\ben (?:el |la |los |las )?(\p{L}{3,})""")
     override val notAPlace = setOf("que", "cada", "mis", "cuanto", "cual", "categoria", "categorias", "general", "luma")
+    override val notACategory = NEVER
     override val connectors = setOf("en", "el", "la", "los", "las", "de", "del", "al", "a", "con", "y", "que", "por")
 
     /** «¿Cuánto me queda para comida?». */

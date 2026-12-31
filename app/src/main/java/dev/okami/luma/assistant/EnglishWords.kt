@@ -60,7 +60,7 @@ internal object EnglishWords : LanguageWords {
             "coffee pods,coffee beans,ground coffee,pizza base",
         "default-tech" to "phone,laptop,computer,tablet,ipad,iphone,headphones,earphones,earbuds,airpods,charger,keyboard,monitor,printer,console,software,electronics,tv,television,smartwatch",
         "default-eating-out" to "restaurant,bar,pub,cafe,coffee,coffee shop,dinner,dined,lunch,breakfast,brunch,takeaway,takeout,tapas,beer,pint,wine,burger,pizza,pizzeria,kebab,sushi,toast," +
-            "sandwich,ice cream,eating out,starbucks,mcdonald,mcdonalds,burger king,deliveroo,uber eats,ubereats,doordash",
+            "sandwich,ice cream,eating out,starbucks,fast food,mcdonald,mcdonalds,burger king,deliveroo,uber eats,ubereats,doordash",
         "default-fuel" to "petrol,gasoline,gasolin,diesel,fuel,petrol station,gas station,refuelled,refueled,refuelling",
         "default-home" to "rent,mortgage,electricity,heating,internet,broadband,fibre,wifi,furniture,plumber,electrician,ikea,landlord,gas bill,electric bill,electricity bill,energy bill,water bill,council tax",
         "default-transport" to "taxi,cab,uber,lyft,bus,train,tram,metro,tube,subway,flight,plane,ferry,parking,parking meter,toll,garage,mechanic,scooter,car insurance,car park,car wash,car repair,parking fine,parking ticket",
@@ -68,6 +68,9 @@ internal object EnglishWords : LanguageWords {
         "default-leisure" to "cinema,theatre,theater,concert,museum,netflix,spotify,hbo,disney,videogame,video game,game,steam,nightclub,drinks,party,book,festival,match,bowling,movie,gig",
     ).mapValues { (_, words) -> words.split(',').toSet() }
 
+    /** Billetes británicos: «a tenner on beers» son 10. */
+    private val TENNER = Regex("""(?<=\ba )tenner\b""")
+    private val FIVER = Regex("""(?<=\ba)\sfiver\b""")
     private val CURRENCY_BEFORE = Regex("""([€$£])(\s*)(\d+(?:[.,]\d+)*)""")
 
     /**
@@ -78,6 +81,7 @@ internal object EnglishWords : LanguageWords {
      */
     override fun tidy(text: String): String =
         CURRENCY_BEFORE.replace(text.replace('’', '\'').replace('‘', '\''), "$3$2$1").replace('$', '€').replace('£', '€')
+            .replace(TENNER, "10 eur").replace(FIVER, " 5 eur")
 
     /** Palabras cuyo singular ya acaba en «ie»: «movies» → «movie», pero «groceries» → «grocer». */
     private val IE_NOUNS = setOf("movies", "cookies", "smoothies", "brownies", "hoodies", "selfies", "pies", "ties", "calories", "veggies", "zombies")
@@ -108,16 +112,18 @@ internal object EnglishMessages : MessageWords {
      * gasto aunque «gave me» sea un ingreso. El grupo 2 son los ingresos.
      *
      * «Got 20 back» y «got 40 from my aunt» son ingresos; «got a coffee», no. Un sueldo que se paga a otro
-     * («I paid my cleaner's wages») tampoco lo es.
+     * («I paid my cleaner's wages») tampoco lo es, y «paid me back the 20 I lent him» no cuenta un préstamo nuevo.
      */
+    private const val NOT_IN_PASSING = """(?<!\b(?:money|cash|what|that|which) )(?<!\bthe .{0,20}\d )(?<!\bthe .{0,20}(?:euros|€|quid|bucks) )"""
     override val flow = Regex(
-        """(\bcharge[sd]? (?:me|us)\b|\bcost (?:me|us)\b|\b(?:i|we)(?:'ve| have)? (?:just |already |also |only |finally )?(?:gave|given|lent|sent|transferred|paid|repaid|loaned|tipped)\b)""" +
+        """(\bcharge[sd]? (?:me|us)\b|\bcost (?:me|us)\b|$NOT_IN_PASSING\b(?:i|we)(?:'ve| have)? (?:just |already |also |only |finally )?(?:gave|given|lent|sent|transferred|paid|repaid|loaned|tipped)\b)""" +
             """|(\b(?:paid|pays?|gave|gives?|given|sent|sends?|returned|refunded|reimbursed|transferred|repaid|tipped|lent|loaned|handed|wired) (?:it |them )?(?:me|us)\b""" +
             """|\b(?:got|gets?|getting|was|were|been|am|i'm|being) (?:just |finally )?(?:paid|reimbursed|refunded|given)\b|\bsold\b""" +
             """|\b(?:i|we)(?:'ve| have)? (?:just )?(?:earn(?:ed)?|won|receiv(?:e|ed)|inherited)\b|\b(?:earned|won|received|inherited)\b|\b(?:made|make) (?=$SUM)""" +
             """|(?<!\bpa(?:y|id) .{0,25})\b(?:salary|paycheck|paycheque|wages?|payslip|refund|reimbursement|rebate|cashback)\b""" +
-            """|\b(?:got|get|gets) (?=$SUM (?:back\b|from (?!the\b)))|\bgot back\b)""" +
-            """|(\b(?:spent|spend|spends|spnt|paid|payed|pay|pays|bought|buy|costs?|purchased|ordered|gave|lent|donated|invested|sent|repaid|tipped|charged|splurged|blew)\b|\bcame to\b)""",
+            """|\b(?:got|get|gets) (?=$SUM (?:back\b|from (?!the\b)))|\bgot back\b|\bfound (?=$SUM)""" +
+            """|\b(?:returned|repaid|paid back|gave back|sent back)\b(?=.{0,30}\b(?:i|we) (?:gave|lent|loaned|paid)\b))""" +
+            """|(\b(?:spent|spend|spends|spnt|paid|payed|pay|pays|bought|buy|costs?|purchased|ordered|donated|invested|splurged|blew)\b|(?<!\b(?:i|we) )\b(?:gave|lent|sent|repaid|tipped|charged)\b|\bcame to\b)""",
     )
 
     /** Palabras que rodean lo que se compró pero no lo nombran. */
@@ -126,15 +132,15 @@ internal object EnglishMessages : MessageWords {
             "s t ve m re ll d is are was were be been being am do does did done don didn doesn wasn isn weren haven hasn couldn wouldn not no yes yeah yep nope just only already also too very really actually " +
             "have has had having got get gets getting gotten spend spent spends spending spnt pay paid pays paying payed payment payments buy bought buys buying cost costs costing purchase purchased purchases " +
             "expense expenses income incomes transaction transactions movement movements entry entries earn earned receive received give gave given gives lent lend sent send charge charged charges take took taken came come " +
-            "comes went go going add added log logged record recorded note noted down register put set save saved make made making create delete deleted remove removed erase cancel cancelled canceled rid change changed " +
+            "comes went go going add added log logged record recorded note noted down register put set save saved make made making create delete deleted remove removed erase undo scrap clear grabbed grab won sold stop sorry meant mean nearly almost roughly approx approximately exactly ordered found lost fined other withdrew withdrawn transferred returned cancel cancelled canceled rid change changed " +
             "edit correct fix update modify move moved adjust want wanted wants need needed would like please thanks thank hey hi hello ok okay well um uh er so then now later before after ago " +
             "today yesterday yday tonight day days week weeks month months monthly year years every each all everything both last latest next past amount price date time times category categories note " +
-            "limit limits budget cap euro euros eur buck bucks quid dollar dollars pound pounds cent cents pence total altogether about around over under more less than up out off back again one ones thing things " +
+            "limit limits budget cap euro euros eur buck bucks quid dollar dollars pound pounds cent cents pence total altogether about around between among over under more less than up out off back again one ones thing things " +
             "something stuff money cash card there here what when how much many which who where why can could should will longer anymore instead wrong mistake subscription there's i'm worth new"
-        ).split(' ').toSet()
+        ).split(' ').toSet() + SMALL.filterValues { it in 2..10 }.keys
 
-    /** En inglés las órdenes no llevan pronombres pegados: basta con [emptyWords]. */
-    override val order = NEVER
+    /** En inglés las órdenes no llevan pronombres pegados: aquí van los números de una fecha o una hora («27th», «2pm»). */
+    override val order = Regex("""\d{1,2}(?:$ORDINAL|[ap]m)""")
     override val conjunctions = setOf("and", "plus")
 
     /** «Mom's birthday», «T-shirt», «fish & chips». */
@@ -150,6 +156,7 @@ internal object EnglishAmounts : AmountWords {
     override val notAmounts = listOf(
         Regex("""\b\d{1,2}$ORDINAL\b"""),
         Regex("""\bday \d{1,2}\b"""),
+        Regex("""\b\p{L}+-\d+\b|\b\d for \d\b(?!$MONEY)"""),
         Regex("""\b$DAY (?:of )?(?:$ANY_MONTH)\b(?:,? 20\d{2}\b)?"""),
         Regex("""\b(?:$ANY_MONTH) (?:the )?$DAY\b(?![.,]\d)(?!$MONEY)(?:,? 20\d{2}\b)?"""),
         Regex("""\b(?:$ANY_MONTH|year|in|of|since) (?:of )?20\d{2}\b(?!$MONEY)"""),
@@ -197,10 +204,13 @@ internal object EnglishAmounts : AmountWords {
     override val listPriceBefore = Regex("""\b(?:an?|the|was|were|originally|normally|usually) $""")
 
     /** «Three tickets at 9 euros» o «two coffees, 1.50 each»: cuántas y a cuánto cada una. */
-    private val COUNT = """\b(\d{1,2}|$UP_TO_99|couple(?: of)?) (?!(?:days?|weeks?|months?|years?|hours?|minutes?)\b)"""
+    private val COUNT = """(?<![\d.,])\b(\d{1,2}|$UP_TO_99|couple(?: of)?) (?!(?:days?|weeks?|months?|years?|hours?|minutes?)\b)"""
+
+    /** Palabra de lo que se cuenta; en «ten euros and two loaves at 0.90», las unidades son dos. */
+    private val THING = """(?!(?:and|plus|then|for|euros?|eur|quid|bucks?|dollars?|pounds?|$UP_TO_99)\b)\p{L}+"""
     override val each = listOf(
-        Regex("""(?<!\bday )$COUNT(?:\p{L}+ ){0,2}?\p{L}{2,}s(?: \p{L}+){0,3}? at $""") to Regex(""),
-        Regex("""(?<!\bday )$COUNT(?:\p{L}+ ){0,2}?\p{L}{2,}s?(?: \p{L}+){0,3}?,?(?: for| at)? $""") to Regex("""^(?:$MONEY)? ?(?:each|apiece|per \p{L}+|a (?:piece|pop|ticket|person|night|head))\b"""),
+        Regex("""(?<!\bday )$COUNT(?:$THING ){0,2}?(?=$THING)\p{L}{2,}s(?: $THING){0,3}? at $""") to Regex(""),
+        Regex("""(?<!\bday )$COUNT(?:$THING ){0,2}?(?=$THING)\p{L}{2,}s?(?: (?:for (?:the |my |our |a )?)?$THING){0,3}?,?(?: for| at)? $""") to Regex("""^(?:$MONEY)? ?(?:each|apiece|per \p{L}+|a (?:piece|pop|ticket|person|night|head))\b"""),
     )
 
     /**
@@ -235,8 +245,8 @@ internal object EnglishDates : DateWords {
     /** Expresiones de un día concreto, de la más específica a la más general, y cómo se calculan. */
     override val expressions: List<Pair<Regex, (MatchResult, LocalDate) -> LocalDate?>> = listOf(
         Regex("""\b(?:the )?day before yesterday\b""") to { _, today -> today.minusDays(2) },
-        Regex("""\b(?:yesterday|yday|yesterdy|yesteday|yestarday|last night)\b""") to { _, today -> today.minusDays(1) },
-        Regex("""\b(?:today|tonight|this (?:morning|afternoon|evening)|just now)\b""") to { _, today -> today },
+        Regex("""\b(?:yesterday|yday|yesterdy|yesteday|yestarday|last (?:night|nite))\b""") to { _, today -> today.minusDays(1) },
+        Regex("""\b(?:today|tonight|tonite|this (?:morning|afternoon|evening)|just now)\b""") to { _, today -> today },
         Regex("""\b$NUMBER (days?|weeks?|months?|years?) ago\b""") to { match, today ->
             number(match.groupValues[1])?.let { today.minus(it, unitOf(match.groupValues[2])) }
         },
@@ -367,10 +377,10 @@ internal object EnglishQuestions : QuestionWords {
         QuestionMetric.BALANCE_NOW to Regex("""\bhow much (?:money |cash )?(?:do (?:i|we) (?:currently |actually |still |really )?have|have (?:i|we) got|is there)\b(?! left| to )|\b(?:my|current) balance\b"""),
         QuestionMetric.LARGEST to Regex("""\b(?:biggest|largest|highest|most expensive|priciest|costliest)\b"""),
         QuestionMetric.BY_CATEGORY to Regex("""\bspen(?:d|t|ding) (?:the )?most\b|\bspen(?:d|t|ding) (?:most of )?(?:all )?my money on\b|\bwhere\b.{0,30}\bmoney\b|\bby category\b|\bbreakdown\b|\bon what\b"""),
-        QuestionMetric.LATEST to Regex("""\bwhen (?:did|was|were|have)\b|\blast time\b|\b(?:last|latest|most recent) (?:expense|payment|income|transaction|purchase)\b"""),
+        QuestionMetric.LATEST to Regex("""\bwhen (?:did|was|were|have)\b|\blast time\b|\b(?:last|latest|most recent) (?:expense|payment|income|transaction|purchase)s?\b"""),
         QuestionMetric.LEFT_OVER to Regex("""\b(?:left|leftover|remain\w*|sav(?:e|ed|ings?))\b"""),
         QuestionMetric.RECEIVED to Regex("""\b(?:get|got|getting|was|were|been) paid\b|\bpaid (?:me|us)\b|\b(?:earn\w*|receiv\w+|income|salary|wages?|come in|came in|coming in)\b|\b(?:did|have) (?:i|we) (?:make|made)\b"""),
-        QuestionMetric.SPENT to Regex("""\b(?:spen[dt]\w*|paid|pay|cost|expenses?|charged)\b"""),
+        QuestionMetric.SPENT to Regex("""\b(?:spen[dt]\w*|paid|pay|cost|expenses?|charged|buy|bought)\b|\bhow much (?:was|were)\b"""),
     )
 
     /** Preguntas inequívocas: empiezan por una palabra interrogativa. «When I went to Lidl» no lo es. */
@@ -402,6 +412,8 @@ internal object EnglishQuestions : QuestionWords {
     /** Lo que va detrás de «at» u «on»: «at Tesco», «on the bus». */
     override val place = Regex("""\b(?:at|on|in|from) (?:the |my |a |an |some )?(\p{L}{3,})""")
     override val notAPlace = setOf("what", "average", "total", "each", "every", "which", "category", "categories", "general", "luma", "things", "stuff", "all", "bank", "account", "both")
+    /** «The other day» o «dog food» no nombran las categorías Other y Food. */
+    override val notACategory = Regex("""\b(?:the|each|any|every|some|an|no) other\b|\bother (?:day|one|half|things?|stuff)\b|\b(?:fast|junk|dog|cat|pet|baby) food\b|\bhealth (?:food|insurance)\b""")
     override val connectors = setOf("in", "on", "at", "the", "of", "to", "a", "an", "for", "with", "and", "that", "by", "from", "about", "what", "how", "my", "during")
 
     /** «How much do I have left for food?». */
@@ -417,9 +429,9 @@ internal object EnglishRequests : RequestWords {
     private const val NOT_BEEN = """(?:(?:wasn|weren|isn|aren)'?t|(?:was|were|is|are) not)"""
 
     /** «I've cancelled Netflix» cuenta algo que ya pasó; «cancel Netflix» lo pide. */
-    private const val DELETE_ORDER = """$ORDER_AT(?:delete|remove|erase|scrap|clear|cancel|undo|get rid of)\b"""
+    private const val DELETE_ORDER = """$ORDER_AT(?:(?:delete|remove|erase|scrap|clear|cancel|undo|get rid of)\b|stop (?:the|my|paying)\b)"""
     override val deleteVerb = Regex(
-        """$DELETE_ORDER|\b(?:i|we)(?: am|'m| are|'re)? no longer (?:pay|paying|want|need|have|use)\b|\b(?:i|we) (?:don'?t|do not) (?:pay|want|need|have|use)\b.{0,40}\b(?:any ?more|any longer)\b""",
+        """$DELETE_ORDER|\b(?:i|we)(?: am|'m| are|'re)? no longer (?:pay|paying|want|need|have|use)\b|\b(?:(?:i|we) (?:don'?t|do not) (?:pay|want|need|have|use)|(?:don'?t|do not|stop) pay(?:ing)?)\b.{0,40}\b(?:any ?more|any longer)\b""",
     )
 
     /** «I no longer want to spend more than 100» pone un límite: solo una orden lo quita. */
@@ -432,13 +444,14 @@ internal object EnglishRequests : RequestWords {
     /** «A budget hotel» no es un presupuesto. */
     override val limit = Regex(
         """\blimits?\b|\bbudgets?\b(?! (?:hotel|airline|flight|shop|store|meal|brand)s?\b)|\bspending cap\b|\bcap (?:on|for|of|my|the)\b|\bspend\b.{0,25}\b(?:more than|less than|over|under|no more|at most|max(?:imum)?|up to)\b""" +
-            """|\b(?:at most|max(?:imum)?|no more than|more than|less than|up to)\b.{0,25}\bspend\b|\b(?:set|put)\b.{0,20}\bmax(?:imum)?\b""",
+            """|\b(?:at most|max(?:imum)?|no more than|more than|less than|up to)\b.{0,25}\bspend\b|\b(?:set|put)\b.{0,20}\bmax(?:imum)?\b|^(?:no|not) (?:more|over) than \d|^(?:at most|up to|under) \d|\bmax(?:imum)?(?: of)? $ANY_AMOUNT|(?<=\d |\d|euros |€ )max(?:imum)?\b""",
     )
     override val alreadySpent = Regex("""\b(?:spent|paid|bought|purchased)\b""")
 
     /** «New Balance trainers» y «I paid off the balance» no hablan del dinero que hay. */
     override val balance = Regex(
-        """^(?!.*\b(?:paid|spent|bought|cost)\b).*(?:(?<!\bnew )\bbalance\b|\b(?:actually|really) (?:have|got)\b|\bhave (?:actually |really )?(?:got )?$ANY_AMOUNT.{0,12}\bin (?:the|my) (?:bank|account|wallet)\b|\bin the red\b|\boverdrawn\b)""",
+        """^(?!.*\b(?:paid|spent|bought|cost)\b).*(?:(?<!\bnew )\bbalance\b|\b(?:actually|really) (?:have|got)\b""" +
+            """|\b(?:i|we)(?: only| actually| still)?(?: have|'ve)(?: got| only)*(?: about| around)? $ANY_AMOUNT\s*(?:$|[.,;!]|\b(?:now|right now|in cash|in total|at the moment|today|altogether)\b)|(?:\b(?:have|has|there's|there is|there are|got)|'ve) (?:actually |really |only |about )*(?:got )?$ANY_AMOUNT.{0,12}\b(?:in (?:the|my) (?:\p{L}+ )?(?:bank|account|wallet|purse)|left(?! to\b))\b|\bin the red\b|\boverdrawn\b)""",
     )
     override val haveMoney = Regex("""\b(?:have|there's|there is|left)\b""")
     override val negativeBalance = Regex("""\bin the red\b|\boverdrawn\b|\bnegative\b|\bminus\b|\bbelow zero\b""")
@@ -448,14 +461,14 @@ internal object EnglishRequests : RequestWords {
     /** Correcciones. El verbo ha de ir donde va una orden: «I paid 40 to fix the bike» no corrige nada. */
     override val edit = Regex(
         """$ORDER_AT(?:change|edit|correct|fix|update|modify|amend|rename|move|switch)\b|$ORDER_AT(?:put|make|mark) (?!\d)(?:[\p{L}'-]+ ){1,6}(?:in|into|under|to|as|an?) \p{L}""" +
-            """|\b$NOT_BEEN (?:on |an? )?(?:\d|yesterday|today|expense|income|${WEEKDAY_NAMES.joinToString("|")})|[,;] ?(?:and )?not (?:\d|an?\b|on\b)|\b(?:instead of|rather than) \d""" +
+            """|${ORDER_AT}make (?:the|my|that|yesterday's) (?:[\p{L}'-]+ ){1,3}\d|^not \d|\b$NOT_BEEN (?:on |an? )?(?:\d|yesterday|today|expense|income|${WEEKDAY_NAMES.joinToString("|")})|[,;] ?(?:and )?not (?:\d|an?\b|on\b)|\b(?:instead of|rather than) \d""" +
             """|\bshould(?:'ve| have)? (?:be|been|say)\b|\bsupposed to be\b|\b(?:was|were) actually\b|\bactually (?:was|were|cost)\b|\b$WAS an? (?:expense|income)\b""",
     )
     override val wasWord = Regex("""\b$WAS\b""")
 
     /** «The taxi was yesterday» corrige la fecha, pero «dinner was yesterday, 30 euros» es un gasto nuevo. */
     override val editDate = Regex("""\b(?:was|were|is) (?:actually |really )?(?:on |yesterday\b|today\b|last night\b|the day before\b)""")
-    override val plural = Regex("""\b(?:all|every|everything|each)\b|\b(?:the|my|today's|yesterday's) (?:\p{L}+ )?(?:expenses|transactions|incomes|entries|payments|purchases)\b""")
+    override val plural = Regex("""\b(?:all|both|every|everything|each)\b|\b(?:the|my|today's|yesterday's) (?:\p{L}+ )?(?:expenses|transactions|incomes|entries|payments|purchases)\b""")
     override val noteWord = Regex("""\b(?:note|description|name|called|label)\b""")
     override val lastOne = Regex("""\b(?:last|latest|most recent)\b""")
     override val expenseWord = Regex("""\bexpenses?\b|\bspending\b""")
@@ -466,16 +479,16 @@ internal object EnglishRequests : RequestWords {
     override val categoryNames = listOf(
         Regex("""\bcategor(?:y|ies) (?:called|named|for|about) (?:(?:the|my|our|all) )?$NAME(?=\s*(?:$|[^\p{L}\p{N} '&-]|\b(?:with|please|and)\b))"""),
         Regex("""\b(?:(?:an?|the|my|our|new|another) )+(?!categor)$NAME categor(?:y|ies)\b"""),
-        Regex("""\bcategor(?:y|ies) (?!with\b|please\b|any ?more\b)$NAME(?=\s*(?:$|[^\p{L}\p{N} '&-]|\b(?:with|please|and)\b))"""),
+        Regex("""\bcategor(?:y|ies):? (?!with\b|please\b|any ?more\b)$NAME(?=\s*(?:$|[^\p{L}\p{N} '&-]|\b(?:with|please|and)\b))"""),
     )
 
     /** Correcciones de importe: primero cuál era y después cuál es, o al revés. */
     override val oldThenNew = listOf(
         Regex("""\b$NOT_BEEN (?:for )?$NUM$CUR\D{1,25}?$NUM"""), Regex("""\bfrom $NUM$CUR to $NUM"""),
-        Regex("""\bnot $NUM$CUR,? (?:but|it was|it's) $NUM"""), Regex("""\bchange (?:the |that )?$NUM$CUR (?:\p{L}+ ){0,3}to $NUM"""),
+        Regex("""\bnot $NUM$CUR,? (?:(?:but|it was|it's) )?$NUM"""), Regex("""\bchange (?:the |that )?$NUM$CUR (?:\p{L}+ ){0,3}to $NUM"""),
     )
     override val newThenOld = Regex("""$NUM$CUR,?\s*(?:and |but )?(?:not|instead of|rather than) (?:was |for )?$NUM""")
-    override val newAmount = Regex("""\b(?:to|be|been|it|$WAS) $NUM""")
+    override val newAmount = Regex("""\b(?:to|be|been|it|$WAS|make (?:the|my|that|yesterday's) [\p{L}' -]{2,30}) $NUM""")
     override val beforeNewDate = Regex("""\b(?:was|were|is|to|be|been) (?:actually |really )?(?:on |from |for )?$""")
     override val newType = Regex("""\b(?:$WAS|as|to|be|it) (?:actually )?(?:an? )?(expense|income)\b""")
     override val beforeTarget = Regex("""^.*\b(?:to|in|into|under|as|is|be)\b""")
@@ -520,12 +533,13 @@ internal object EnglishRequests : RequestWords {
      * 6) condiciones a mitad de frase.
      */
     override val tellsNoMovement = Regex(
-        """\b(?:offered|quoted|told|promised|asked|recommended) (?:me|us)\b|\b(?:i|we) (?:was|were|got|have been|'ve been) (?:offered|quoted|told|asked|promised)\b|\b(?:asks?|asked|asking) (?:me )?for\b|\b(?:he|she|they|it|sign|website) (?:says?|said)\b|\bwants? \d|\boffers?\b""" +
+        """\b(?:offered|quoted|told|promised|asked|recommended) (?:me|us)\b|\b(?:i|we) (?:was|were|got|have been|'ve been) (?:offered|quoted|told|asked|promised)\b|\b(?:asks?|asked|asking) (?:me )?(?:for\b|\d)|\b(?:he|she|they|it|sign|website) (?:says?|said)\b|\bwants? \d|\boffers?\b""" +
             """|\bow(?:es?|ed|ing)\b|\b(?:my|his|her|their|an?) \p{L}+ (?:has|have|got|had) (?:about |around )?\d""" +
-            """|\b(?:gone|went|going|goes|go) (?:up|down)\b|\b(?:risen|rose|fallen|cheaper|pricier)\b|\b(?:price|prices|cost) of\b|\b(?:is|are|'s) (?:now |already |currently |still )?(?:at|around|about|up to|down to) \d""" +
+            """|\b(?:gone|went|going|goes|go) (?:up|down)\b|\b(?:risen|rose|fallen|cheaper|pricier)\b|\b(?:price|prices|cost) of\b|\b(?:is|are|'s) (?:(?:now |already |currently |still )?(?:at|around|about|up to|down to)|now) \d""" +
             """|\b(?:would|should|could|might|ought to)\b(?! you\b)|\bmay (?:cost|need|have|be|buy|get)\b|\b(?:want|wants|need|needs|wish|expect|trying|aim|have|has|got) to (?!pay\b)\p{L}+""" +
-            """|\b(?:i|we)(?:'ve| have)? (?:saw|seen|found|spotted|noticed)\b(?! (?:an? |the |my )?(?:film|movie|show|play|concert|gig|musical|match|game|band|doctor|dentist|gp|physio)\b)|\bneeds?\b(?! to\b)""" +
-            """|\b(?:if|unless) (?:you|we|they|he|she|it)\b|\bgives? you\b""",
+            """|\b(?:i|we)(?:'ve| have)? (?:saw|seen|found|spotted|noticed)\b(?! $ANY_AMOUNT)(?! (?:an? |the |my )?(?:film|movie|show|play|concert|gig|musical|match|game|band|doctor|dentist|gp|physio)\b)|\bneeds?\b(?! to\b)""" +
+            """|\b(?:if|unless) (?:you|we|they|he|she|it)\b|\bgives? you\b|\bremind me\b|^(?:book|reserve|schedule|call) (?:an?|the|me|my)\b|\bused to\b|\b(?:went|gone|going|goes) from \d""" +
+            """|\b(?:i|we)(?: have|'ve)(?: got)? (?:\d+|${SMALL.keys.joinToString("|")}) (?!(?:euros|bucks|dollars|pounds|cents)\b)\p{L}+s\b""",
     )
 
     /** Gasto que está por venir. */
