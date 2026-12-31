@@ -58,7 +58,7 @@
     <string name="welcome_add_title">Adding takes seconds</string>
     <string name="welcome_add_body">Tap “Add”, type the amount and save. If something repeats, like the rent, mark it and Luma will add it for you every month.</string>
     <string name="welcome_assistant_title">Or say it in your own words</string>
-    <string name="welcome_assistant_body">The assistant prepares the transactions and you review them before saving. It runs on your phone: what you tell it never leaves it. For now, it only understands Spanish.</string>
+    <string name="welcome_assistant_body">The assistant prepares the transactions and you review them before saving. It runs on your phone: what you tell it never leaves it.</string>
     <string name="welcome_assistant_download">It’s optional. You download it just once (%1$s), preferably over Wi-Fi.</string>
     <string name="welcome_assistant_installed">Open it whenever you like with the stars button at the top of Home.</string>
     <string name="welcome_assistant_yes">Turn on the assistant</string>
@@ -87,7 +87,7 @@
     <string name="welcome_sample_coffee">Coffee</string>
     <string name="welcome_sample_rent">Rent</string>
     <string name="welcome_sample_fuel">Fuel</string>
-    <string name="welcome_sample_phrase">5 de café y 20 de gasolina</string>
+    <string name="welcome_sample_phrase">5 on coffee and 20 on petrol</string>
 
     <!-- Bloqueo -->
     <string name="vault_title">Unlock Luma</string>
@@ -329,7 +329,7 @@
     <string name="assistant_load_error">The model couldn’t be loaded. Try closing other apps or installing it again in Settings.</string>
     <string name="assistant_retry">Try again</string>
     <string name="assistant_empty_title">What do you want to add or know?</string>
-    <string name="assistant_empty_body">Type or dictate the way you’d speak, but in Spanish: for now it’s the only language I understand. You’ll always see what I understood before anything is saved.</string>
+    <string name="assistant_empty_body">Type or dictate the way you’d speak. You’ll always see what I understood before anything is saved.</string>
     <string name="assistant_input_hint">Add or ask something</string>
     <string name="assistant_send">Send</string>
     <string name="assistant_record">Dictate a message</string>
@@ -341,7 +341,7 @@
     <string name="assistant_thinking">Thinking…</string>
     <string name="assistant_cancel">Stop</string>
     <string name="assistant_note_proposal">This is what I understood. Check it and save it if it’s right.</string>
-    <string name="assistant_note_not_understood">I didn’t understand that. Could you say it another way, in Spanish and with the amount?</string>
+    <string name="assistant_note_not_understood">I didn’t understand that. Could you say it another way, with the amount?</string>
     <string name="assistant_note_not_heard">I didn’t hear you well. Get closer to the microphone or type it.</string>
     <string name="assistant_note_missing_amount">How much is it? Tell me the amount and I’ll get it ready.</string>
     <string name="assistant_note_balance_matches">Luma already counts that money: there’s nothing to adjust.</string>
@@ -459,7 +459,7 @@
     <string name="settings_assistant_delete_message">This frees up the space. Your transactions don’t change. You can install it again whenever you like.</string>
     <string name="settings_open_guide">Open the download guide</string>
     <string name="guide_step">Step %1$d of %2$d</string>
-    <string name="guide_intro_body">Luma can add your expenses and income from what you type or say, like “15 de pan hoy” (15 on bread today). For now, it only understands Spanish. To do that it needs an artificial intelligence model that runs on your phone. You download it once; after that it works offline.</string>
+    <string name="guide_intro_body">Luma can add your expenses and income from what you type or say, like “15 on bread today”. To do that it needs an artificial intelligence model that runs on your phone. You download it once; after that it works offline.</string>
     <string name="guide_intro_privacy">What you tell the assistant never leaves your phone. The internet is only used to download the model, without sending any of your data.</string>
     <string name="guide_start">Start</string>
     <string name="guide_later">Not now</string>
@@ -494,7 +494,7 @@
     <string name="guide_done_body">Downloaded: %1$s. It now works offline.</string>
     <string name="guide_done_internet">If you only turned on the internet for this, you can now block it for Luma again.</string>
     <string name="assistant_setup_title">Turn on the assistant</string>
-    <string name="assistant_setup_body">The assistant understands what you type or say and prepares the transactions for you. For now, it only understands Spanish. It runs on your phone: what you tell it never leaves the device. It only connects to the internet once, to download the model.</string>
+    <string name="assistant_setup_body">The assistant understands what you type or say and prepares the transactions for you. It runs on your phone: what you tell it never leaves the device. It only connects to the internet once, to download the model.</string>
     <string name="assistant_setup_pick">I already have the model file</string>
     <string name="assistant_setup_copying">Copying the model… %1$d%%</string>
     <string name="assistant_setup_not_model">That file isn’t a compatible model. Choose the .litertlm file.</string>
@@ -602,12 +602,12 @@
     <string name="licenses_libtomcrypt" translatable="false">LibTomCrypt</string>
 
     <!-- Frases de ejemplo para el asistente: se le envían tal cual, así que deben estar en un idioma que entienda -->
-    <string name="assistant_example_1">5 de café, 2 de parking y 20 de gasolina</string>
-    <string name="assistant_example_2">Me ingresaron 1.200 de nómina</string>
-    <string name="assistant_example_3">Netflix 13,99 todos los días 5</string>
-    <string name="assistant_example_4">El cine del sábado eran 18, no 15</string>
-    <string name="assistant_example_5">Borra todos los gastos de hoy</string>
-    <string name="assistant_example_6">Crea una categoría para el pan</string>
-    <string name="assistant_example_limit">Ponme un límite de 100 € al mes en ocio</string>
-    <string name="assistant_example_question">¿Cuánto he gastado este mes?</string>
+    <string name="assistant_example_1">5 on coffee, 2 on parking and 20 on petrol</string>
+    <string name="assistant_example_2">I got paid my 1,200 salary</string>
+    <string name="assistant_example_3">Netflix 13.99 on the 5th of every month</string>
+    <string name="assistant_example_4">Saturday’s cinema was 18, not 15</string>
+    <string name="assistant_example_5">Delete all of today’s expenses</string>
+    <string name="assistant_example_6">Create a category for bread</string>
+    <string name="assistant_example_limit">Set a limit of €100 a month on leisure</string>
+    <string name="assistant_example_question">How much have I spent this month?</string>
 </resources>

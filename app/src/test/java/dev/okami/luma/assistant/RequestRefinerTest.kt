@@ -288,7 +288,7 @@ class RequestRefinerTest {
     }
 
     /** Interpreta un mensaje con las categorías del test. */
-    private fun refine(text: String, reply: ModelReply) = RequestRefiner.refine(reply, text, categories, today)
+    private fun refine(text: String, reply: ModelReply) = AssistantLanguage.SPANISH.refiner.refine(reply, text, categories, today)
 
     /** Importe del límite que se propone para un mensaje al que el modelo no supo responder. */
     private fun limitOf(text: String) = (refine(text, ModelReply.Text("")).requests.single() as ParsedRequest.SetLimit).amountText

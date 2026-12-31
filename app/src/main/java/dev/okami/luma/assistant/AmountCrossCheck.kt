@@ -15,14 +15,14 @@ object AmountCrossCheck {
     /**
      * Extrae las cantidades escritas en un mensaje.
      *
-     * Entrada: texto del usuario. Salida: valores exactos sin ceros sobrantes.
+     * Entradas: texto del usuario e idioma. Salida: valores exactos sin ceros sobrantes.
      * Pasos: 1) busca grupos de cifras con separadores; 2) cada uno se interpreta con las mismas
      * reglas que los importes del modelo (miles con tres cifras, coma o punto decimal); 3) añade los
      * escritos con letras («veinte euros»).
      */
-    fun mentionedAmounts(text: String): Set<BigDecimal> =
+    fun mentionedAmounts(text: String, language: AssistantLanguage): Set<BigDecimal> =
         numberPattern.findAll(text).mapNotNull { match -> toDecimal(match.value) }.toSet() +
-            SaidAmounts.find(normalize(text)).mapNotNull { toDecimal(it.text) }
+            language.amounts.find(language.clean(text)).mapNotNull { toDecimal(it.text) }
 
     /**
      * Indica si un importe propuesto no aparece en el mensaje.
@@ -37,11 +37,11 @@ object AmountCrossCheck {
     /**
      * Marca los borradores cuyo importe no está en el mensaje escrito.
      *
-     * Entradas: propuesta y texto del usuario. Salida: la misma propuesta con las marcas puestas.
+     * Entradas: propuesta, texto del usuario e idioma. Salida: la misma propuesta con las marcas puestas.
      * En un ajuste de saldo se comprueba el saldo real en lugar de la diferencia calculada.
      */
-    fun mark(proposal: AssistantProposal, userText: String): AssistantProposal {
-        val mentioned = mentionedAmounts(userText)
+    fun mark(proposal: AssistantProposal, userText: String, language: AssistantLanguage): AssistantProposal {
+        val mentioned = mentionedAmounts(userText, language)
         val check = { draft: MovementDraft -> draft.copy(amountNeedsReview = needsReview(draft.amountText, mentioned)) }
         return when (proposal) {
             // Un ajuste lleva una diferencia calculada por Luma: lo que debe haber dicho el usuario es el saldo real.

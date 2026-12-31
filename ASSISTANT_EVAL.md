@@ -21,6 +21,8 @@ comparar modelos (Gemma 4 E2B, LFM y otros) con las mismas frases y en el mismo 
     fallos ya se han mirado: antes de afinar otra vez hay que pasarlas a las variadas y escribir otras. No se usan para afinar: miden si una mejora vale también para frases que nadie ha
     mirado. Si una falla, no se añade una regla para ella; cuando se miren sus fallos, se pasan a las
     variadas y se escriben otras.
+  - `EvalEnglishCases.kt` y `EvalEnglishHoldoutCases.kt`: la batería en inglés, con 176 frases para afinar y 47
+    reservadas, escritas y guardadas en git antes que las reglas en inglés. Usa las categorías de serie en inglés.
   - `EvalScoring.kt`: puntuación. Respuesta y referencia pasan por el mismo `ToolCallParser` que
     usa la app, así que se compara lo que Luma entendería, no el JSON literal.
   - `EvalSummary.kt`: resumen, percentiles e informe Markdown.
@@ -76,8 +78,36 @@ si el verbo habla de otra cosa (ofertas, precios, sueldos ajenos, planes) y el u
 igual» la corrigen, o proponen editar el movimiento si ya se guardó. Las reglas deben valer para cualquier frase: no se añaden palabras solo para que
 pase un caso.
 
+El algoritmo es el mismo en todos los idiomas; lo que cambia es el vocabulario (`SpanishWords.kt`, `EnglishWords.kt`)
+y las instrucciones y herramientas que recibe el modelo. `AssistantLanguage` lo reúne y lo elige según el idioma de
+los textos de Luma, no según el del mensaje.
+
 Con `LUMA_EVAL_REPLAY=ruta/results.json ./gradlew testDebugUnitTest --tests '*EvalReplayTest*' --rerun -i` se
 vuelven a puntuar respuestas ya grabadas con las reglas actuales, sin teléfono.
+
+### Resultado del 31 de diciembre de 2026: inglés
+
+Xiaomi, GPU. Exactas / graves; «Luma» es lo que propone la app. Antes, con las instrucciones y las reglas en
+español, Gemma entendió bien dos de siete frases en inglés.
+
+| Modelo | Frases | Solo el modelo | Luma |
+|---|---|---|---|
+| Gemma 4 E2B | Ajuste (176) | 114 / 43 | 174 / 0 |
+| Gemma 4 E2B | Reservadas (47) | 29 / 13 | 47 / 0 |
+| LFM3 1.7B | Ajuste (50) | 32 / 9 | 49 / 0 |
+| LFM3 1.7B | Reservadas (47) | – | 46 / 0 |
+
+La app instalada durante la medida acertó 46 de las 47 reservadas, con un error grave. La cifra de la tabla puntúa las
+mismas respuestas con las reglas finales, que incluyen arreglos generales hechos sin mirar qué frase había fallado.
+LFM3 tarda unos 22 segundos por frase y solo se midió con 50 de las de ajuste (preguntas, saldo, categorías, fechas,
+borrar y corregir). El teléfono se desconectó con 40 reservadas hechas: 39 exactas y un error grave, en la misma frase
+que Gemma. Esa y las 7 que faltaban se hicieron con las reglas finales en el emulador, con CPU: 7 exactas y una leve.
+Las reservadas las escribió la misma persona que las reglas, así que el resultado es algo optimista.
+
+La plantilla de Gemma no le enseña al modelo los argumentos que se llaman como una palabra de JSON Schema: con `type`
+no llegaba a decir si era un gasto o un ingreso, así que en inglés ese argumento se llama `kind`.
+
+Las respuestas grabadas en español se puntúan igual que antes de separar las reglas por idioma.
 
 ### Resultado del 23 de diciembre de 2026: frases variadas
 
@@ -173,7 +203,7 @@ Para otro modelo `.litertlm`:
 tools/run_assistant_eval.sh --model ~/Descargas/LFM2.5-1.2B-Instruct.litertlm --name lfm2.5-1.2b
 ```
 
-Opciones: `--set tuning|variety|holdout|new|all` (batería, solo las variadas, las reservadas, variadas y reservadas, o todas), `--backend auto|gpu|cpu`, `--cases gasto,borrar-varios` (identificadores o prefijos),
+Opciones: `--language es|en` (español si no se dice; en inglés, `--set` admite `tuning`, `holdout` y `all`), `--set tuning|variety|holdout|new|all` (batería, solo las variadas, las reservadas, variadas y reservadas, o todas), `--backend auto|gpu|cpu`, `--cases gasto,borrar-varios` (identificadores o prefijos),
 `--thinking true|false` (razonamiento previo), `--fresh-engine` (un motor por caso), `--max-tokens N`,
 `--no-stats` y `--skip-build`. Para diagnosticar el motor: `--constrained`, `--sampler greedy|model|lowtemp`
 y `--only-tools crear_movimientos,…` (acorta el prompt). Para LFM3: `--thinking false --fresh-engine`.

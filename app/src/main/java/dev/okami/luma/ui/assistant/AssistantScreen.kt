@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okami.luma.R
+import dev.okami.luma.assistant.AssistantLanguage
 import dev.okami.luma.assistant.DownloadStatus
 import dev.okami.luma.assistant.ModelImportResult
 import dev.okami.luma.assistant.VoiceRecorder
@@ -105,7 +106,9 @@ fun AssistantScreen(
     DisposableEffect(viewModel) {
         onDispose { viewModel.release() }
     }
-    LaunchedEffect(viewModel, install.installedBytes, install.selected) { viewModel.open() }
+    // El asistente habla el idioma de los textos que se ven.
+    val language = AssistantLanguage.fromTag(stringResource(R.string.language_tag))
+    LaunchedEffect(viewModel, install.installedBytes, install.selected, language) { viewModel.open(language) }
     BackHandler(onBack = onBack)
     // La superficie da el fondo y el color de texto del tema a lo que va fuera de tarjetas y burbujas.
     Surface(color = MaterialTheme.colorScheme.background) {
@@ -124,7 +127,7 @@ fun AssistantScreen(
                 ModelStatus.MISSING -> ModelDownloadGuide(install, guide.step, guide.onStep, guide.actions, Modifier.weight(1f))
                 // 3. Con modelo, el chat ocupa el espacio y la entrada queda abajo.
                 else -> {
-                    ChatList(state, viewModel, Modifier.weight(1f))
+                    ChatList(state, viewModel, language, Modifier.weight(1f))
                     InputBar(state, viewModel)
                 }
             }
@@ -135,10 +138,10 @@ fun AssistantScreen(
 /**
  * Lista del chat: ejemplos si está vacío, mensajes, estado del modelo y la tarjeta pendiente.
  *
- * Entradas: estado, ViewModel y modificador. Efectos: baja al último elemento cuando llega algo nuevo.
+ * Entradas: estado, ViewModel, idioma y modificador. Efectos: baja al último elemento cuando llega algo nuevo.
  */
 @Composable
-private fun ChatList(state: AssistantUiState, viewModel: AssistantViewModel, modifier: Modifier) {
+private fun ChatList(state: AssistantUiState, viewModel: AssistantViewModel, language: AssistantLanguage, modifier: Modifier) {
     val listState = rememberLazyListState()
     val today = remember { LocalDate.now() }
     // Banner + (ejemplos o mensajes) + «pensando» + tarjeta: se baja al último al cambiar cualquiera.
@@ -151,7 +154,7 @@ private fun ChatList(state: AssistantUiState, viewModel: AssistantViewModel, mod
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item { ModelBanner(state.modelStatus, viewModel::open) }
+        item { ModelBanner(state.modelStatus) { viewModel.open(language) } }
         if (state.entries.isEmpty()) item { EmptyChat(viewModel::sendText, state.modelStatus == ModelStatus.READY) }
         items(state.entries, key = { it.id }) { entry -> ChatBubble(entry, viewModel::undo) }
         if (state.thinking) item { ThinkingRow(viewModel::cancel) }

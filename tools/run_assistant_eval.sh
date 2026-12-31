@@ -9,6 +9,7 @@
 #   tools/run_assistant_eval.sh --skip-build          # no recompila ni reinstala
 #   --set tuning|variety|holdout|new|all  batería (por defecto), solo sus frases variadas, las
 #                           reservadas, variadas y reservadas, o todas
+#   --language es|en        frases, instrucciones y reglas en español (por defecto) o en inglés
 #   --thinking true|false   pide o quita el razonamiento previo del modelo
 #   --fresh-engine          un motor nuevo por caso (modelos LFM en LiteRT-LM < 0.20)
 #   --no-stats              no pide medidas al runtime
@@ -37,6 +38,7 @@ while [[ $# -gt 0 ]]; do
     --backend) BACKEND="$2"; shift 2 ;;
     --cases) CASES="$2"; shift 2 ;;
     --set) EXTRA+=(-e set "$2"); shift 2 ;;
+    --language) EXTRA+=(-e language "$2"); shift 2 ;;
     --skip-build) BUILD=0; shift ;;
     --thinking) EXTRA+=(-e thinking "$2"); shift 2 ;;
     --fresh-engine) EXTRA+=(-e freshEngine true); shift ;;
@@ -45,7 +47,7 @@ while [[ $# -gt 0 ]]; do
     --constrained) EXTRA+=(-e constrained true); shift ;;
     --sampler) EXTRA+=(-e sampler "$2"); shift 2 ;;
     --only-tools) EXTRA+=(-e onlyTools "$2"); shift 2 ;;
-    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) echo "Argumento desconocido: $1" >&2; exit 2 ;;
   esac
 done

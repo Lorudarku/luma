@@ -11,40 +11,49 @@ internal val MESSAGE_WORD = Regex("""[\p{L}\p{N}]+""")
 /**
  * Lo que se puede leer de un mensaje sin el modelo: importes, fechas, quién paga y qué nombra.
  *
- * Entradas: texto del usuario, hoy y categorías locales. No guarda ni registra nada.
+ * Entradas: texto del usuario, hoy, categorías locales e idioma en el que escribe. No guarda ni registra nada.
  */
-class UserMessage(val raw: String, val today: LocalDate, val categories: List<Category>) {
+class UserMessage(val raw: String, val today: LocalDate, val categories: List<Category>, private val language: AssistantLanguage) {
+    private val vocabulary = language.words.messages
+
     /** Texto en minúsculas y sin acentos; las posiciones de importes y fechas se refieren a él. */
-    val clean = normalize(raw)
+    val clean = language.clean(raw)
 
     /** Texto con sus letras originales para las notas; solo si coincide posición a posición con [clean]. */
     private val display = raw.trim().takeIf { it.length == clean.length } ?: clean
-    val amounts = SaidAmounts.find(clean)
-    val dates = UserDateHint.mentions(clean, today)
+    val amounts = language.amounts.find(clean)
+    val dates = language.dates.mentions(clean, today)
 
     /** Si habla de un periodo de varios días («la semana pasada») además de los días de [dates]. */
-    val widerPeriod = UserDateHint.mentionsWiderPeriod(clean, dates)
+    val widerPeriod = language.dates.mentionsWiderPeriod(clean, dates)
     private val words = MESSAGE_WORD.findAll(clean).map { it.value }.toSet()
+
+    /** Indica si cuenta que alguien paga o cobra. */
+    fun hasFlow() = has(vocabulary.flow)
 
     /** Indica si el mensaje encaja con un patrón. */
     fun has(pattern: Regex) = pattern.containsMatchIn(clean)
 
     /** Indica si el mensaje tiene todas las palabras con contenido de [text], en singular o plural. */
     fun says(text: String): Boolean {
-        val wanted = MESSAGE_WORD.findAll(normalize(text)).map { it.value }.filter { !isEmptyWord(it) }.toList()
-        return wanted.isNotEmpty() && wanted.all { word -> words.any { singular(it) == singular(word) } }
+        val wanted = MESSAGE_WORD.findAll(language.clean(text)).map { it.value }.filter { !isEmptyWord(it) }.toList()
+        return wanted.isNotEmpty() && wanted.all { word -> words.any { language.words.singular(it) == language.words.singular(word) } }
     }
 
     /** Indica si el usuario dijo un importe. */
     fun saysAmount(text: String?) = text != null && amounts.any { sameAmount(it.text, text) }
 
-    /** Último verbo de gasto o de ingreso de un trozo del mensaje; `null` si no hay ninguno. */
+    /**
+     * Último verbo de gasto o de ingreso de un trozo del mensaje; `null` si no hay ninguno.
+     *
+     * La expresión ve lo que sigue al trozo: en «got 20 back», «back» va detrás del importe.
+     */
     fun flowIn(range: IntRange = clean.indices): TransactionType? =
-        FLOW.findAll(clean.substring(range)).lastOrNull()?.let { if (it.groups[2] != null) TransactionType.INCOME else TransactionType.EXPENSE }
+        vocabulary.flow.findAll(clean, range.first).takeWhile { it.range.last <= range.last }.lastOrNull()?.let { if (it.groups[2] != null) TransactionType.INCOME else TransactionType.EXPENSE }
 
     /** Categoría que sugieren las palabras de un trozo del mensaje. */
     fun hintIn(range: IntRange = clean.indices): String? =
-        CategoryHints.find(MESSAGE_WORD.findAll(clean.substring(range)).map { it.value }.toList(), categories)
+        language.hints.find(MESSAGE_WORD.findAll(clean.substring(range)).map { it.value }.toList(), categories)
 
     /** Texto original de un trozo del mensaje. */
     fun original(range: IntRange): String = display.substring(range).trim()
@@ -63,8 +72,8 @@ class UserMessage(val raw: String, val today: LocalDate, val categories: List<Ca
         // 1. Las palabras del periodo tampoco nombran nada.
         MESSAGE_WORD.findAll(clean).filter { it.range.first in range }.forEach { token ->
             val word = token.value
-            val hidden = masked.any { token.range.first in it } || word == "y" || word in ignored || word.all(Char::isDigit) || isPeriodWord(word)
-            val broken = previousEnd >= 0 && clean.substring(previousEnd, token.range.first).any { it != ' ' }
+            val hidden = masked.any { token.range.first in it } || word in vocabulary.conjunctions || word in ignored || word.all(Char::isDigit) || isPeriodWord(word)
+            val broken = previousEnd >= 0 && clean.substring(previousEnd, token.range.first).any { it != ' ' && it !in vocabulary.nameJoiners }
             if (hidden || broken) parts += mutableListOf<MatchResult>()
             if (!hidden) parts.last() += token
             previousEnd = token.range.last + 1
@@ -92,45 +101,12 @@ class UserMessage(val raw: String, val today: LocalDate, val categories: List<Ca
     }
 
     /** Palabra que en este mensaje solo describe un periodo. */
-    private fun isPeriodWord(word: String) = widerPeriod && QuestionPeriodParser.isPeriodWord(word)
+    private fun isPeriodWord(word: String) = widerPeriod && language.periods.isPeriodWord(word)
+
+    /** Indica si una palabra normalizada forma parte de la petición y no nombra nada. */
+    private fun isEmptyWord(word: String) = word in vocabulary.emptyWords || vocabulary.order.matches(word)
 
     companion object {
-        /**
-         * Quién paga a quién. El orden importa: «me ha cobrado» es un gasto aunque «cobrar» sea un ingreso,
-         * y «me han pagado» es un ingreso aunque «pagar» sea un gasto. El grupo 2 son los ingresos.
-         */
-        val FLOW = Regex(
-            """(\b(?:me|nos|se|te) (?:ha |han )?cobr\w+|\bcobra(?:n|ron)?\b|\bhe(?:mos)? (?:pagado|devuelto|prestado|dado)\b)""" +
-                """|(\b(?:me|nos) (?:ha |han )?(?:pag|devuel|devol|ingres|regal|transfi|toca|reembols|(?:da|dan|dio|dado|dieron|toco)\b)\w*""" +
-                """|\bcobr(?:e|o|amos|ado)\b|\bgan(?:e|ado)\b|\bvend(?:i|o|ido|imos)\b|\bingres(?:e|o|aron|ado)\b""" +
-                """|\b(?:nomina|sueldo|devolucion|reembolso|venta)\b)""" +
-                """|(\bgast(?:e|o|os|ado|amos|aron)\b|\bpagu?(?:e|o|ado|amos)\b|\bcompr(?:e|ado|amos|o)\b|\bcost(?:o|aron|ado)\b|\bcuesta\b|\b(?:devolvi|preste|inverti)\b)""",
-        )
-
-        /** Palabras que rodean lo que se compró pero no lo nombran. */
-        private val EMPTY_WORDS = (
-            "el la los las lo un una unos unas mi mis tu tus su sus de del al a en por para con y e o que se me te nos le les no si ya mas menos " +
-                "he ha han hemos hoy ayer anteayer anoche este esta estos esas ese esa todo toda todos todas cada muy bien pues luego tambien solo " +
-                "gasto gastos gaste gastado gastar gastamos ingreso ingresos ingrese ingresado ingresaron movimiento movimientos pago pague " +
-                "pagado pagar pagaron pagamos compre comprado comprar compramos cobro cobre cobra cobrado cobran cobrar cobraron costo costado costaron cuesta " +
-                "vale valia valio dejado deje eche echado puse puesto pon ponme ponlo ponla fue fueron era eran es son sido fui ido tengo tenia hay " +
-                "apunta apuntame apuntalo anade anademe anota anotame registra crea creame crear borra borrame borralo borrala borrar elimina eliminalo eliminala " +
-                "eliminar quita quitame quitalo quitala quitar anula anular cancela cancelar suprime cambia cambiame cambiar corrige corregir modifica modificar pasa " +
-                "pasan mueve realidad equivoque equivocado error mal importe precio cantidad fecha dia dias mes meses mensual mensuales mensualmente semana semanas ano " +
-                "ultimo ultima apuntado apuntada anotado anotada registrado registrada euros euro eur pavos pavo categoria categorias nota concepto limite limites tope presupuesto quiero quisiera necesito " +
-                "favor porfa hola gracias hace otro otra desde hasta sobre total suscripcion cuota ahora antes despues algo dinero sino como cuando maximo " +
-                "dado dan dio devuelto recibido recibi ganado gane uso"
-            ).split(' ').toSet()
-
-        /** Órdenes con sus pronombres: «elimíname», «apúntamelo», «bórramelas». */
-        private val ORDER = Regex(
-            """(?:quit|borr|elimin|anul|cancel|apunt|anot|registr|cambi|modific|agreg)(?:a|e|ar)(?:me|nos)?(?:l[oa]s?)?""" +
-                """|(?:anad|suprim|corrig|met|pon)(?:e|er|a)?(?:me|nos)?(?:l[oa]s?)?""",
-        )
-
-        /** Indica si una palabra normalizada forma parte de la petición y no nombra nada. */
-        private fun isEmptyWord(word: String) = word in EMPTY_WORDS || ORDER.matches(word)
-
         /** Compara dos importes por su valor exacto; un texto que no es un importe no es igual a nada. */
         fun sameAmount(a: String?, b: String?): Boolean {
             val left = decimal(a) ?: return false

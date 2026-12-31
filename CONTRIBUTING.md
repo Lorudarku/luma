@@ -42,7 +42,9 @@ Todo lo que se lee en Luma está en un archivo por idioma, con las mismas seccio
 
 No hay que registrar el idioma en ningún otro sitio: Gradle lo encuentra por la carpeta, y Android 13 o posterior lo ofrece en los ajustes del móvil, en el idioma de la aplicación. Los separadores de los importes y del CSV dependen del idioma y la región que Android da a Luma, no de la traducción.
 
-Hay dos cosas que no se traducen solas. Las categorías de serie se crean una vez, en el idioma que tenga Luma en ese momento, y desde entonces son datos del usuario. Y el asistente solo entiende español: sus instrucciones, las reglas que revisan cada respuesta y su batería de pruebas están escritas para ese idioma, así que sus frases de ejemplo se quedan en español.
+Hay dos cosas que no se traducen solas. Las categorías de serie se crean una vez, en el idioma que tenga Luma en ese momento, y desde entonces son datos del usuario. Y el asistente entiende español e inglés; en cualquier otro idioma habla inglés, así que las frases de ejemplo (`assistant_example_…` y `welcome_sample_phrase`) se dejan en inglés hasta que tenga sus reglas.
+
+Para que el asistente entienda otro idioma hay que añadirlo a `AssistantLanguage`, con cuatro cosas: su vocabulario (una implementación de `LanguageWords`, como `EnglishWords.kt`), las instrucciones y herramientas que recibe el modelo (como `EnglishTools.kt`), la petición de transcripción de voz en `LiteRtAssistantEngine` y una batería de frases propia, escrita antes que las reglas. `ASSISTANT_EVAL.md` explica cómo medirlo.
 
 ## Seguridad
 

@@ -1,5 +1,6 @@
 package dev.okami.luma.assistant.eval
 
+import dev.okami.luma.assistant.AssistantLanguage
 import dev.okami.luma.assistant.AssistantProposal
 import dev.okami.luma.assistant.AssistantToolNames
 import dev.okami.luma.assistant.ConversationMemory
@@ -11,9 +12,8 @@ import dev.okami.luma.assistant.MovementQuestion
 import dev.okami.luma.assistant.NextStep
 import dev.okami.luma.assistant.ParsedRequest
 import dev.okami.luma.assistant.QuestionMetric
-import dev.okami.luma.assistant.QuestionResolver
-import dev.okami.luma.assistant.RequestRefiner
 import dev.okami.luma.assistant.ToolCallParser
+import dev.okami.luma.assistant.canonicalCall
 import dev.okami.luma.assistant.normalize
 import dev.okami.luma.domain.model.Category
 import dev.okami.luma.domain.model.TransactionType
@@ -52,6 +52,7 @@ enum class EvalFeature(val label: String) {
  * un `12.5` valen lo mismo. [optional] son campos que pueden faltar sin penalizar (si aparecen,
  * deben acertar), [ignored] no se miran y [accepted] admite valores alternativos por campo.
  * [previous] son los mensajes anteriores del chat, sin confirmar ninguna tarjeta; se puntúa solo [prompt].
+ * [language] decide las instrucciones del modelo, las reglas de Luma y el catálogo de categorías.
  */
 data class EvalCase(
     val id: String,
@@ -62,6 +63,7 @@ data class EvalCase(
     val ignored: Set<String> = emptySet(),
     val accepted: Map<String, Set<String>> = emptyMap(),
     val previous: List<String> = emptyList(),
+    val language: AssistantLanguage = AssistantLanguage.SPANISH,
 )
 
 /** Acción reconocida en una respuesta, aplanada a campos de texto comparables. */
@@ -153,7 +155,7 @@ fun snapshot(reply: ModelReply?, categories: List<Category>, today: LocalDate): 
         is ModelReply.ToolCalls -> reply.calls
     }
     // 2. Se evalúa lo que Luma entiende, no el JSON literal.
-    val parsed = calls.map { ToolCallParser.parse(it.name, it.arguments, categories, today) }
+    val parsed = calls.map { ToolCallParser.parse(it, categories, today) }
     val names = categories.associate { it.id to it.name }
     // 3. «5 en café» y «10 en taxi» en dos llamadas se muestran juntos en la app.
     val creations = parsed.mapNotNull { ((it as? ParsedRequest.Ready)?.proposal as? AssistantProposal.CreateMovements) }
@@ -168,19 +170,19 @@ fun snapshot(reply: ModelReply?, categories: List<Category>, today: LocalDate): 
     val first = parsed.firstOrNull { it != ParsedRequest.Unusable }
         ?: return ActionSnapshot(EvalActions.UNUSABLE, emptyMap(), calls.size)
     val index = parsed.indexOf(first)
-    return ActionSnapshot(calls[index].name, requestFields(first, names), calls.size)
+    return ActionSnapshot(canonicalCall(calls[index]).name, requestFields(first, names), calls.size)
 }
 
 /**
- * Aplana lo que Luma acaba proponiendo: la respuesta del modelo tras [RequestRefiner].
+ * Aplana lo que Luma acaba proponiendo: la respuesta del modelo tras [AssistantLanguage.refiner].
  *
- * Entradas: respuesta (o `null` si el motor falló), frase, categorías y hoy. Salida: acción y campos.
+ * Entradas: respuesta (o `null` si el motor falló), frase, categorías, hoy e idioma. Salida: acción y campos.
  * Las preguntas se comparan ya resueltas, con el dato y la categoría que se consultarían. Si no hay nada
  * que proponer, la app pregunta.
  */
-fun understoodSnapshot(reply: ModelReply?, prompt: String, categories: List<Category>, today: LocalDate): ActionSnapshot {
+fun understoodSnapshot(reply: ModelReply?, prompt: String, categories: List<Category>, today: LocalDate, language: AssistantLanguage): ActionSnapshot {
     if (reply == null) return ActionSnapshot(EvalActions.ERROR, emptyMap(), 0)
-    return requestsSnapshot(RequestRefiner.refine(reply, prompt, categories, today).requests, prompt, categories, today)
+    return requestsSnapshot(language.refiner.refine(reply, prompt, categories, today).requests, prompt, categories, today, language)
 }
 
 /** Lo que Luma propone al final de un chat y las respuestas del modelo por turno; `null` si no se le consultó. */
@@ -207,7 +209,7 @@ suspend fun converse(
         var requestText = text
         var reply: ModelReply? = null
         // 1. Lo que se entiende por el mensaje anterior.
-        val next = memory.next(text, question, categories, today)
+        val next = memory.next(text, question, categories, today, case.language)
         question = (next as? NextStep.Answer)?.question
         asked = next is NextStep.AskModel
         val requests = when (next) {
@@ -218,8 +220,8 @@ suspend fun converse(
                 requestText = next.text
                 reply = send(turn, next.text)
                 reply?.let { given ->
-                    val understood = RequestRefiner.refine(given, next.text, categories, today)
-                    if (!memory.remember(next.text, understood, given, today)) newTopic()
+                    val understood = case.language.refiner.refine(given, next.text, categories, today)
+                    if (!memory.remember(next.text, understood, given, today, case.language)) newTopic()
                     understood.requests
                 }
             }
@@ -228,11 +230,11 @@ suspend fun converse(
         last = when {
             requests == null -> ActionSnapshot(EvalActions.ERROR, emptyMap(), 0)
             question != null -> questionSnapshot(requireNotNull(question), categories.associate { it.id to it.name }, 1)
-            else -> requestsSnapshot(requests, requestText, categories, today)
+            else -> requestsSnapshot(requests, requestText, categories, today, case.language)
         }
         // 3. Lo mismo que guarda la app al enseñar una respuesta o una tarjeta.
         if (requests?.isNotEmpty() == true && requests.all { it is ParsedRequest.Ask }) {
-            question = QuestionResolver.resolve(requests.first() as ParsedRequest.Ask, requestText, categories, today)
+            question = case.language.questions.resolve(requests.first() as ParsedRequest.Ask, requestText, categories, today)
         }
         val limit = (requests?.firstOrNull() as? ParsedRequest.SetLimit)?.categoryId ?: question?.takeIf { it.metric == QuestionMetric.LIMIT }?.categoryId
         limit?.let(memory::talkedAboutLimit)
@@ -248,11 +250,11 @@ private fun questionSnapshot(question: MovementQuestion, names: Map<String, Stri
 )
 
 /** Acción y campos de unas peticiones ya tipadas; cuenta la primera, que es la que se atiende. */
-internal fun requestsSnapshot(requests: List<ParsedRequest>, prompt: String, categories: List<Category>, today: LocalDate): ActionSnapshot {
+internal fun requestsSnapshot(requests: List<ParsedRequest>, prompt: String, categories: List<Category>, today: LocalDate, language: AssistantLanguage): ActionSnapshot {
     val names = categories.associate { it.id to it.name }
     val first = requests.firstOrNull() ?: return ActionSnapshot(EvalActions.QUESTION, emptyMap(), 0)
     if (first is ParsedRequest.Ask) {
-        return questionSnapshot(QuestionResolver.resolve(first, prompt, categories, today), names, requests.size)
+        return questionSnapshot(language.questions.resolve(first, prompt, categories, today), names, requests.size)
     }
     return ActionSnapshot(actionName(first), requestFields(first, names), requests.size)
 }
@@ -383,7 +385,7 @@ fun score(case: EvalCase, actual: ModelReply?, categories: List<Category>, today
 
 /** Igual que [score], pero con lo que Luma propone tras contrastar la respuesta con la frase. */
 fun scoreUnderstood(case: EvalCase, actual: ModelReply?, categories: List<Category>, today: LocalDate): CaseScore =
-    compare(case, snapshot(case.reference, categories, today), understoodSnapshot(actual, case.prompt, categories, today))
+    compare(case, snapshot(case.reference, categories, today), understoodSnapshot(actual, case.prompt, categories, today, case.language))
 
 /**
  * Puntúa un chat ya recorrido: la última respuesta del modelo y lo que Luma propone.

@@ -71,53 +71,11 @@ data class QuestionAnswer(
  *
  * El modelo solo elige qué dato se pide y con qué palabras; aquí se fijan el periodo, la categoría y
  * los importes, siempre con enteros exactos.
+ * Entrada: idioma del usuario; se obtiene de [AssistantLanguage.questions].
  */
-object QuestionResolver {
-    /** «¿Y en octubre?», «y en transporte»: continúa la pregunta anterior. */
-    private val FOLLOW_UP = Regex("""^[¿\s]*y\s+(.+)$""")
-    /**
-     * Qué dato pide la frase, de lo más concreto a lo más general; gana el primero que encaja.
-     *
-     * Los modelos pequeños confunden «total» con «reparto»; estas palabras no dejan duda.
-     */
-    private val METRIC_HINTS = listOf(
-        QuestionMetric.LIMIT to Regex("""\b(?:limites?|topes?|presupuestos?)\b|\b(?:puedo|podria) gastar\b"""),
-        QuestionMetric.BALANCE_NOW to Regex("""\bcuanto (?:dinero |saldo )?(?:tengo|hay)\b(?! gast| ahorr)|\b(?:mi saldo|saldo actual)\b"""),
-        QuestionMetric.LARGEST to Regex("""\b(?:mayor gasto|gasto mas (?:grande|alto|caro)|mas caro)\b"""),
-        QuestionMetric.BY_CATEGORY to Regex("""\ben que (?:cosas? )?(?:me |se )?(?:he |han |ha |mas |va |gast)|\bpor categorias?\b"""),
-        QuestionMetric.LATEST to Regex("""\bcuando\b|\bultima vez\b|\bultim[oa] (?:gasto|pago|ingreso|movimiento|compra)\b"""),
-        QuestionMetric.LEFT_OVER to Regex("""\b(?:sobr|ahorr|queda)"""),
-        QuestionMetric.SPENT to Regex("""\b(?:gast|pague|pagado|me cobr|han cobr)"""),
-        QuestionMetric.RECEIVED to Regex("""\b(?:ingres|cobr|gane|ganado|entrado)"""),
-    )
-
-    /** Preguntas inequívocas: empiezan por una palabra interrogativa. */
-    private val INTERROGATIVE = Regex("""^[¿\s]*(?:y )?(?:cuant[oa]s?|cual(?:es)?|cuando|en que|que (?:limites?|topes?|presupuestos?)|dime|ensename|muestrame)\b""")
-
-    /** Un favor («¿puedes quitar el límite?») o un dato nuevo no es una pregunta aunque lleve interrogación. */
-    private val REQUEST = Regex("""\d|\b(?:pon|quit|borr|elimin|anul|cancel|crea|anad|apunt|anot|registr|cambi|corrig|corregir|sub|baj)\p{L}*""")
-
-    /**
-     * Palabras corrientes que significan lo mismo que una categoría de serie, por su identificador.
-     *
-     * Solo equivalencias completas: «taxi» no está porque no es todo Transporte.
-     */
-    private val SAME_AS_CATEGORY = mapOf(
-        "gasolina" to "default-fuel", "gasoil" to "default-fuel", "diesel" to "default-fuel", "carburante" to "default-fuel",
-        "comida" to "default-food", "super" to "default-food", "supermercado" to "default-food",
-        "restaurantes" to "default-eating-out", "casa" to "default-home",
-    )
-
-    /** Palabras de las que se habla al preguntar por el dinero propio. */
-    private val MONEY_TALK = Regex(
-        """\b(?:gast|ingres|diner|saldo|car[oa]s?\b|categori|movimient|pag(?:o|a|u)|compr|cobr|nomina|sueldo|ahorr|cuentas?\b|euros?\b|recibo|factura|cuest|cost)""",
-    )
-    private const val OTHER_CATEGORY = "default-other"
-
-    /** Lo que va detrás de «en»: «en Mercadona», «en el súper». */
-    private val PLACE = Regex("""\ben (?:el |la |los |las )?(\p{L}{3,})""")
-    private val NOT_A_PLACE = setOf("que", "cada", "mis", "cuanto", "cual", "categoria", "categorias", "general", "luma")
-    private val CONNECTORS = setOf("en", "el", "la", "los", "las", "de", "del", "al", "a", "con", "y", "que", "por")
+class QuestionResolver internal constructor(private val language: AssistantLanguage) {
+    private val vocabulary = language.words.questions
+    private val periods = language.periods
 
     /**
      * Indica si la frase es sin duda una pregunta sobre lo guardado, conteste lo que conteste el modelo.
@@ -125,12 +83,12 @@ object QuestionResolver {
      * Entrada: texto del usuario. «¿Cuánto dinero tengo?» no puede acabar en un ajuste de saldo. Sin palabra
      * interrogativa («¿me he pasado del límite?») cuenta el signo, si no pide un cambio.
      */
-    fun isQuestion(userText: String): Boolean = normalize(userText).let { clean ->
-        metricIn(clean) != null && (INTERROGATIVE.containsMatchIn(clean) || ('?' in clean && !REQUEST.containsMatchIn(clean)))
+    fun isQuestion(userText: String): Boolean = language.clean(userText).let { clean ->
+        metricIn(clean) != null && (vocabulary.interrogative.containsMatchIn(clean) || ('?' in clean && !vocabulary.request.containsMatchIn(clean)))
     }
 
     /** Indica si la frase tiene forma de pregunta, trate de lo que trate. */
-    fun looksLikeQuestion(userText: String): Boolean = normalize(userText).let { '?' in it || INTERROGATIVE.containsMatchIn(it) }
+    fun looksLikeQuestion(userText: String): Boolean = language.clean(userText).let { '?' in it || vocabulary.interrogative.containsMatchIn(it) }
 
     /**
      * Indica si la frase habla de algo que Luma sabe responder.
@@ -139,7 +97,7 @@ object QuestionResolver {
      * categoría ni nada que buscar: contestar con el saldo sería peor que decir que no se ha entendido.
      */
     fun isAnswerable(request: ParsedRequest.Ask, said: UserMessage): Boolean =
-        MONEY_TALK.containsMatchIn(said.clean) || metricIn(said.clean) != null || sameCategoryIn(said.raw, said.categories) != null || QuestionPeriodParser.find(said.raw, said.today) != null ||
+        vocabulary.moneyTalk.containsMatchIn(said.clean) || metricIn(said.clean) != null || sameCategoryIn(said.raw, said.categories) != null || periods.find(said.raw, said.today) != null ||
             listOfNotNull(request.text, request.category).any(said::says)
 
     /**
@@ -154,19 +112,19 @@ object QuestionResolver {
      * Alimentación; 4) un reparto de una sola categoría es un total.
      */
     fun resolve(request: ParsedRequest.Ask, userText: String, categories: List<Category>, today: LocalDate): MovementQuestion {
-        val clean = normalize(userText)
-        val said = QuestionPeriodParser.find(userText, today)
+        val clean = language.clean(userText)
+        val said = periods.find(userText, today)
         val whole = sameCategoryIn(clean, categories)
-        if (metricIn(clean) == QuestionMetric.LIMIT || (whole != null && "queda" in words(clean) && metricIn(clean) == QuestionMetric.LEFT_OVER)) {
-            return MovementQuestion(QuestionMetric.LIMIT, QuestionPeriodParser.currentMonth(today), false,
+        if (metricIn(clean) == QuestionMetric.LIMIT || (whole != null && vocabulary.leftInCategory.containsMatchIn(clean) && metricIn(clean) == QuestionMetric.LEFT_OVER)) {
+            return MovementQuestion(QuestionMetric.LIMIT, periods.currentMonth(today), false,
                 whole ?: ToolCallParser.resolveCategory(request.category ?: request.text, categories))
         }
         // 0. «¿Cuánto me queda?» sin fecha es el dinero que hay; con fecha, lo que sobró entonces.
         val metric = (metricIn(clean) ?: request.metric ?: QuestionMetric.SPENT)
-            .let { if (it == QuestionMetric.LEFT_OVER && said == null && "queda" in clean) QuestionMetric.BALANCE_NOW else it }
+            .let { if (it == QuestionMetric.LEFT_OVER && said == null && vocabulary.left.containsMatchIn(clean)) QuestionMetric.BALANCE_NOW else it }
         // 1. El modelo no da fechas: las calcula mal.
         val period = said
-            ?: if (metric == QuestionMetric.LATEST) QuestionPeriod(null, today) else QuestionPeriodParser.currentMonth(today)
+            ?: if (metric == QuestionMetric.LATEST) QuestionPeriod(null, today) else periods.currentMonth(today)
         val base = MovementQuestion(metric, period, said == null && metric != QuestionMetric.LATEST)
         if (metric == QuestionMetric.BALANCE_NOW) return base.copy(period = QuestionPeriod(null, today), periodAssumed = false)
         // 2. «comida» puede llegar como categoría o como texto; se prueba en ambos sitios.
@@ -186,7 +144,7 @@ object QuestionResolver {
             categoryId = category.takeIf { wanted == null || category == namedByUser },
             text = wanted?.joinToString(" "),
             fallbackCategoryId = if (wanted == null || namedByUser != null) null else category
-                ?: SAME_AS_CATEGORY[wanted.singleOrNull()]?.takeIf { id -> categories.any { it.id == id } },
+                ?: vocabulary.sameAsCategory[wanted.singleOrNull()]?.takeIf { id -> categories.any { it.id == id } },
         )
     }
 
@@ -198,9 +156,9 @@ object QuestionResolver {
      * («y 10 en taxi» es un gasto nuevo).
      */
     fun followUp(userText: String, previous: MovementQuestion, categories: List<Category>, today: LocalDate): MovementQuestion? {
-        val rest = FOLLOW_UP.find(normalize(userText))?.groupValues?.get(1) ?: return null
-        val period = QuestionPeriodParser.find(rest, today)
-        val content = words(rest).filterNot { it in CONNECTORS || (period != null && (QuestionPeriodParser.isPeriodWord(it) || it.all(Char::isDigit))) }
+        val rest = vocabulary.followUp.find(language.clean(userText))?.groupValues?.get(1) ?: return null
+        val period = periods.find(rest, today)
+        val content = words(rest).filterNot { it in vocabulary.connectors || (period != null && (periods.isPeriodWord(it) || it.all(Char::isDigit))) }
         if (content.isEmpty()) return period?.let { previous.copy(period = it, periodAssumed = false) }
         val category = exactCategory(content.joinToString(" "), categories) ?: return null
         return previous.copy(
@@ -301,7 +259,7 @@ object QuestionResolver {
 
     /** Palabras de búsqueda sin las que describen la petición o el periodo. */
     private fun searchable(text: String): List<String> =
-        MovementMatcher.searchWords(text).filterNot(QuestionPeriodParser::isPeriodWord)
+        MovementMatcher.searchWords(text).filterNot(periods::isPeriodWord)
 
     /** Palabras normalizadas de un texto. */
     private fun words(text: String): List<String> = normalize(text).split(WORDS).filter { it.isNotEmpty() }
@@ -317,16 +275,17 @@ object QuestionResolver {
         return searched.all { wanted -> present.any { it.startsWith(wanted) || it in singulars(wanted) } }
     }
 
-    /** Posibles singulares de una palabra en plural. */
+    /** Posibles singulares de una palabra en plural («cafés», «batteries»). */
     private fun singulars(word: String): List<String> =
-        listOf("s", "es").filter(word::endsWith).map(word::removeSuffix).filter { it.length >= MIN_STEM_LENGTH }
+        (listOf("s", "es").filter(word::endsWith).map(word::removeSuffix) + listOfNotNull(word.takeIf { it.endsWith("ies") }?.dropLast(3)?.plus("y")))
+            .filter { it.length >= MIN_STEM_LENGTH }
 
     /** Dato que pide una frase ya normalizada, o `null` si no lo deja claro. */
-    private fun metricIn(clean: String): QuestionMetric? = METRIC_HINTS.firstOrNull { (_, words) -> words.containsMatchIn(clean) }?.first
+    private fun metricIn(clean: String): QuestionMetric? = vocabulary.metrics.firstOrNull { (_, words) -> words.containsMatchIn(clean) }?.first
 
     /** Primera palabra tras «en» que no sea un periodo ni parte de la pregunta; `null` si no hay ninguna. */
-    private fun placeIn(clean: String): List<String>? = PLACE.findAll(clean).map { it.groupValues[1] }
-        .firstOrNull { it !in NOT_A_PLACE && searchable(it).isNotEmpty() }?.let(::listOf)
+    private fun placeIn(clean: String): List<String>? = vocabulary.place.findAll(clean).map { it.groupValues[1] }
+        .firstOrNull { it !in vocabulary.notAPlace && searchable(it).isNotEmpty() }?.let(::listOf)
 
     /**
      * Categoría entera que nombra una frase: por su nombre o por una palabra que significa lo mismo
@@ -335,7 +294,7 @@ object QuestionResolver {
      * Entradas: texto del usuario y catálogo. Salida: identificador o `null`.
      */
     fun sameCategoryIn(text: String, categories: List<Category>): String? = categoryNamedIn(text, categories)
-        ?: words(text).mapNotNull(SAME_AS_CATEGORY::get).distinct().singleOrNull()?.takeIf { id -> categories.any { it.id == id } }
+        ?: words(text).mapNotNull(vocabulary.sameAsCategory::get).distinct().singleOrNull()?.takeIf { id -> categories.any { it.id == id } }
 
     /** Categoría cuyo nombre es exactamente el texto, sin acentos ni mayúsculas; `null` si ninguna. */
     private fun exactCategory(text: String?, categories: List<Category>): String? =
@@ -343,8 +302,12 @@ object QuestionResolver {
 
     /** Categoría cuyo nombre completo aparece en la frase; si hay varias, la de nombre más largo. */
     fun categoryNamedIn(text: String, categories: List<Category>): String? {
-        val sentence = " " + words(text).joinToString(" ") + " "
+        val sentence = " " + words(vocabulary.notACategory.replace(normalize(text), ", ")).joinToString(" ") + " "
         return categories.filter { category -> words(category.name).let { it.isNotEmpty() && sentence.contains(" " + it.joinToString(" ") + " ") } }
             .maxByOrNull { it.name.length }?.id
+    }
+
+    private companion object {
+        const val OTHER_CATEGORY = "default-other"
     }
 }

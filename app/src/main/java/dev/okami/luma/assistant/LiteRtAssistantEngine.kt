@@ -212,20 +212,20 @@ class LiteRtAssistantEngine(
      * Pasos: 1) conversación con instrucciones de transcripción literal; 2) envía el audio;
      * 3) devuelve el texto o vacío si el modelo indica que no se oye nada. Si la GPU falla, se repite en CPU.
      */
-    override suspend fun transcribe(wav: ByteArray): String = withCpuFallback {
+    override suspend fun transcribe(wav: ByteArray, language: AssistantLanguage): String = withCpuFallback {
         prepare()
         withContext(dispatcher) {
             // 1. Separada del tema actual: transcribir no debe mezclarse con las peticiones.
             requireNotNull(engine).createConversation(
                 ConversationConfig(
-                    systemInstruction = Contents.of(TRANSCRIBE_INSTRUCTIONS),
+                    systemInstruction = Contents.of(transcriber(language).instructions),
                     samplerConfig = DETERMINISTIC_SAMPLER,
                     maxOutputToken = MAX_OUTPUT_TOKENS,
                 )
-            ).use { transcriber ->
+            ).use { active ->
                 // 2. El audio solo existe en memoria y se descarta al volver.
-                val message = cancellableNative(transcriber) {
-                    transcriber.sendMessage(Contents.of(Content.AudioBytes(wav), Content.Text(TRANSCRIBE_PROMPT)))
+                val message = cancellableNative(active) {
+                    active.sendMessage(Contents.of(Content.AudioBytes(wav), Content.Text(transcriber(language).prompt)))
                 }
                 // 3. «-» es la respuesta pactada para un audio sin voz.
                 message.textContent().takeUnless { it == NOTHING_HEARD }.orEmpty()
@@ -336,9 +336,25 @@ class LiteRtAssistantEngine(
 
         /** Con esto empieza el error del runtime cuando no entiende la llamada que escribió el modelo. */
         const val UNREADABLE_CALL = "Failed to parse tool calls"
-        const val TRANSCRIBE_INSTRUCTIONS =
+
+        /** Lo que se le pide al modelo para transcribir en un idioma. */
+        class Transcriber(val instructions: String, val prompt: String)
+
+        private val SPANISH_TRANSCRIBER = Transcriber(
             "Transcribes notas de voz en español de forma literal. No añades nada, no traduces y no respondes a lo que dicen. " +
-                "Escribe las cantidades con cifras. Si no se oye a nadie hablar, respondes solo $NOTHING_HEARD"
-        const val TRANSCRIBE_PROMPT = "Transcribe este audio."
+                "Escribe las cantidades con cifras. Si no se oye a nadie hablar, respondes solo $NOTHING_HEARD",
+            "Transcribe este audio.",
+        )
+        private val ENGLISH_TRANSCRIBER = Transcriber(
+            "You transcribe voice notes in English word for word. You add nothing, you do not translate and you do not answer what they say. " +
+                "Write amounts as figures. If nobody is heard speaking, you answer only $NOTHING_HEARD",
+            "Transcribe this audio.",
+        )
+
+        /** Petición de transcripción en el idioma indicado. */
+        fun transcriber(language: AssistantLanguage): Transcriber = when (language) {
+            AssistantLanguage.SPANISH -> SPANISH_TRANSCRIBER
+            AssistantLanguage.ENGLISH -> ENGLISH_TRANSCRIBER
+        }
     }
 }

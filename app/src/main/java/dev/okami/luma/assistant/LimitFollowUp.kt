@@ -4,11 +4,9 @@ package dev.okami.luma.assistant
  * Entiende «súbelo a 300» o «quítalo» justo después de hablar de un límite, sin el modelo.
  *
  * Cada petición empieza un tema nuevo para el modelo, así que no sabría a qué se refiere «lo».
+ * Entrada: idioma del usuario; se obtiene de [AssistantLanguage.limitFollowUp].
  */
-object LimitFollowUp {
-    private val CHANGE = Regex("""^(?:(?:no|mejor|pues|y|vale|ahora)[, ]+)*(?:sube|baja|pon|deja|cambia|aumenta|reduce)(?:me)?l[oa] (?:a|en|hasta) |^(?:no[, ]+)?mejor (?:a |en )?\d""")
-    private val REMOVE = Regex("""^(?:(?:no|mejor|pues|y|vale|ahora)[, ]+)*(?:quita|borra|elimina|anula)(?:me)?l[oa][.! ]*$""")
-
+class LimitFollowUp internal constructor(private val language: AssistantLanguage) {
     /**
      * Interpreta el mensaje como un cambio del límite del que se acaba de hablar.
      *
@@ -16,9 +14,9 @@ object LimitFollowUp {
      * («súbelo a 300 y apunta 5 de café» tiene dos importes y lo decide el flujo normal).
      */
     fun find(userText: String, categoryId: String): ParsedRequest? {
-        val clean = normalize(userText)
-        if (REMOVE.containsMatchIn(clean)) return ParsedRequest.RemoveLimit(categoryId)
-        if (!CHANGE.containsMatchIn(clean)) return null
-        return SaidAmounts.find(clean).singleOrNull()?.let { ParsedRequest.SetLimit(categoryId, it.text) }
+        val clean = language.clean(userText)
+        if (language.words.followUps.removeLimit.containsMatchIn(clean)) return ParsedRequest.RemoveLimit(categoryId)
+        if (!language.words.followUps.changeLimit.containsMatchIn(clean)) return null
+        return language.amounts.find(clean).singleOrNull()?.let { ParsedRequest.SetLimit(categoryId, it.text) }
     }
 }

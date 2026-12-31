@@ -36,7 +36,7 @@ class QuestionPeriodParserTest {
             "en los últimos 30 días" to ("2026-11-15" to "2026-12-14"),
             "los últimos tres meses" to ("2026-09-15" to "2026-12-14"),
         ).forEach { (text, expected) ->
-            val period = QuestionPeriodParser.find(text, today)
+            val period = AssistantLanguage.SPANISH.periods.find(text, today)
             assertEquals(text, expected, period?.start.toString() to period?.end.toString())
         }
     }
@@ -44,21 +44,21 @@ class QuestionPeriodParserTest {
     /** En enero, «diciembre» es el del año anterior y un rango puede cruzar el año. */
     @Test fun `months without a year are the most recent ones`() {
         val january = LocalDate.of(2027, 1, 10)
-        assertEquals(LocalDate.of(2026, 12, 1), QuestionPeriodParser.find("en diciembre", january)?.start)
-        val crossing = QuestionPeriodParser.find("de noviembre a enero", january)
+        assertEquals(LocalDate.of(2026, 12, 1), AssistantLanguage.SPANISH.periods.find("en diciembre", january)?.start)
+        val crossing = AssistantLanguage.SPANISH.periods.find("de noviembre a enero", january)
         assertEquals(LocalDate.of(2026, 11, 1) to LocalDate.of(2027, 1, 31), crossing?.start to crossing?.end)
     }
 
     /** Las escalas naturales se conservan para nombrarlas; «en total» no tiene inicio. */
     @Test fun `keeps the natural scale and the whole history`() {
-        assertEquals(StatisticsPeriod.MONTH, QuestionPeriodParser.find("en noviembre", today)?.scale)
-        assertEquals(QuestionPeriod(null, today), QuestionPeriodParser.find("¿cuánto llevo en total?", today))
+        assertEquals(StatisticsPeriod.MONTH, AssistantLanguage.SPANISH.periods.find("en noviembre", today)?.scale)
+        assertEquals(QuestionPeriod(null, today), AssistantLanguage.SPANISH.periods.find("¿cuánto llevo en total?", today))
     }
 
     /** Sin periodo reconocible no se adivina: lo decide y lo avisa quien pregunta. */
     @Test fun `unknown periods are not guessed`() {
         listOf("¿cuánto he gastado en café?", "el 31 de noviembre", "mi mayor gasto").forEach {
-            assertNull(it, QuestionPeriodParser.find(it, today))
+            assertNull(it, AssistantLanguage.SPANISH.periods.find(it, today))
         }
     }
 }
