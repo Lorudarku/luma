@@ -24,12 +24,17 @@ private val TOOLS = mapOf(
     "ask_records" to AssistantToolNames.ASK,
 )
 
-/** Argumentos en inglés y su nombre interno. */
+/**
+ * Argumentos en inglés y su nombre interno.
+ *
+ * El tipo se llama «kind»: la plantilla de Gemma se salta los argumentos que se llaman igual que una palabra de
+ * JSON Schema («type»), y el modelo no llega a verlos.
+ */
 private val ARGUMENTS = mapOf(
-    "transactions" to "movimientos", "date" to "fecha", "type" to "tipo", "amount" to "importe", "category" to "categoria", "note" to "nota",
+    "transactions" to "movimientos", "date" to "fecha", "kind" to "tipo", "type" to "tipo", "amount" to "importe", "category" to "categoria", "note" to "nota",
     "day_of_month" to "dia_del_mes", "real_balance" to "saldo_real", "name" to "nombre", "remove" to "quitar", "all" to "todos", "metric" to "dato",
-    "search_text" to "buscar_texto", "search_date" to "buscar_fecha", "search_amount" to "buscar_importe", "search_type" to "buscar_tipo",
-    "new_type" to "nuevo_tipo", "new_amount" to "nuevo_importe", "new_date" to "nueva_fecha", "new_category" to "nueva_categoria", "new_note" to "nueva_nota",
+    "search_text" to "buscar_texto", "search_date" to "buscar_fecha", "search_amount" to "buscar_importe", "search_kind" to "buscar_tipo",
+    "new_kind" to "nuevo_tipo", "new_amount" to "nuevo_importe", "new_date" to "nueva_fecha", "new_category" to "nueva_categoria", "new_note" to "nueva_nota",
 )
 
 /** Datos que se pueden consultar, con su nombre en inglés. */
@@ -79,30 +84,30 @@ internal fun englishToolSchemas(categoryNames: List<String>): List<String> {
     // 1. Fragmentos compartidos y breves; las categorías las escribe el usuario, así que se escapan.
     val category = if (categoryNames.isEmpty()) """{"type": "string"}""" else """{"type": "string", "enum": [${quoted(categoryNames)}]}"""
     val text = """{"type": "string"}"""
-    val type = """{"type": "string", "enum": ["expense", "income"]}"""
+    val kind = """{"type": "string", "enum": ["expense", "income"]}"""
     val amount = """{"type": "string", "description": "Exact amount the user said, with a decimal point"}"""
     val date = """{"type": "string", "description": "YYYY-MM-DD"}"""
     val search = """"search_text": {"type": "string", "description": "Words that describe it, e.g. cinema"},
-           "search_date": $date, "search_amount": $text, "search_type": $type"""
+           "search_date": $date, "search_amount": $text, "search_kind": $kind"""
     // 2. Crear varios, crear mensual, corregir, borrar, borrar mensual, ajustar el saldo, categorías y consultas.
     return listOf(
         """
         {"name": "add_transactions", "description": "Records new expenses or income, all in one call.",
          "parameters": {"type": "object", "required": ["transactions"], "properties": {
            "date": $date,
-           "transactions": {"type": "array", "items": {"type": "object", "required": ["type", "amount", "category"], "properties": {
-             "type": $type, "amount": $amount, "category": $category, "note": $text,
+           "transactions": {"type": "array", "items": {"type": "object", "required": ["kind", "amount", "category"], "properties": {
+             "kind": $kind, "amount": $amount, "category": $category, "note": $text,
              "date": {"type": "string", "description": "Only if this transaction has a different date"}}}}}}}
         """.trimIndent(),
         """
         {"name": "add_monthly_payment", "description": "Creates an expense or income that repeats every month.",
-         "parameters": {"type": "object", "required": ["type", "amount", "day_of_month", "category"], "properties": {
-           "type": $type, "amount": $amount, "day_of_month": {"type": "integer"}, "category": $category, "note": $text}}}
+         "parameters": {"type": "object", "required": ["kind", "amount", "day_of_month", "category"], "properties": {
+           "kind": $kind, "amount": $amount, "day_of_month": {"type": "integer"}, "category": $category, "note": $text}}}
         """.trimIndent(),
         """
         {"name": "edit_transaction", "description": "Corrects a saved transaction: how to find it and only what changes.",
          "parameters": {"type": "object", "properties": {$search,
-           "new_type": $type, "new_amount": $text, "new_date": $date, "new_category": $text, "new_note": $text}}}
+           "new_kind": $kind, "new_amount": $text, "new_date": $date, "new_category": $text, "new_note": $text}}}
         """.trimIndent(),
         """
         {"name": "delete_transaction", "description": "Deletes one or more saved transactions.",
@@ -175,7 +180,7 @@ internal fun englishInstructions(today: LocalDate, categories: List<Category>): 
         - Copy each amount exactly, with a decimal point; never make one up.
         - Something that repeats every month: add_monthly_payment; to stop it: delete_monthly_payment.
         - Correct or delete something saved: edit_transaction or delete_transaction with the words that describe it.
-        - "Delete all of today's expenses": delete_transaction with all=true, search_date and search_type, without search_text.
+        - "Delete all of today's expenses": delete_transaction with all=true, search_date and search_kind, without search_text.
         - An expense or income uses a category from the list. create_category only if they say to create or add a category (short name and one emoji).
         - Limit, cap, budget or not spending more than X on a category: category_limit. It is not an expense.
         - If they say how much money they really have: adjust_balance with that balance.

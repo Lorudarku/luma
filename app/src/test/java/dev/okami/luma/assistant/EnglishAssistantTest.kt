@@ -230,10 +230,10 @@ class EnglishAssistantTest {
     /** Las llamadas en inglés acaban siendo las mismas peticiones que en español. */
     @Test fun `english calls become the internal ones`() {
         val parse = { name: String, arguments: Map<String, Any?> -> ToolCallParser.parse(ToolCallRequest(name, arguments), categories, today) }
-        val created = parse("add_transactions", mapOf("date" to "yesterday", "transactions" to listOf(mapOf("type" to "income", "amount" to "1,200.50", "category" to "Other", "note" to "Salary"))))
+        val created = parse("add_transactions", mapOf("date" to "yesterday", "transactions" to listOf(mapOf("kind" to "income", "amount" to "1,200.50", "category" to "Other", "note" to "Salary"))))
         assertEquals(listOf(MovementDraft(TransactionType.INCOME, "1200,50", "13/12/2026", "default-other", "Salary")), drafts(Interpretation(listOf(created))))
         assertEquals(ParsedRequest.Delete(MovementQuery("cinema", null, null, TransactionType.EXPENSE), all = true),
-            parse("delete_transaction", mapOf("search_text" to "cinema", "search_type" to "expense", "all" to true)))
+            parse("delete_transaction", mapOf("search_text" to "cinema", "search_kind" to "expense", "all" to true)))
         assertEquals(ParsedRequest.RemoveLimit("default-leisure"), parse("category_limit", mapOf("category" to "Leisure", "remove" to true)))
         assertEquals(ParsedRequest.Ask(QuestionMetric.BY_CATEGORY, null, null), parse("ask_records", mapOf("metric" to "by_category")))
         assertEquals(ParsedRequest.Ask(QuestionMetric.SPENT, null, null), parse("ask_records", mapOf("metric" to "spent", "category" to "by_category")))
@@ -247,6 +247,12 @@ class EnglishAssistantTest {
         val spanish = assistantToolSchemas(today, emptyList()).map { JsonParser.parseString(it).asJsonObject["name"].asString }
         assertEquals(spanish.toSet(), names.map { canonicalCall(ToolCallRequest(it, emptyMap())).name }.toSet())
         assertTrue(englishToolSchemas(emptyList()).all { JsonParser.parseString(it).isJsonObject })
+        // Gemma no ve los argumentos que se llaman como una palabra de JSON Schema.
+        val reserved = setOf("type", "description", "properties", "required", "items", "enum", "nullable")
+        schemas.map { JsonParser.parseString(it).asJsonObject["parameters"].asJsonObject["properties"].asJsonObject }.forEach { top ->
+            val items = top["transactions"]?.asJsonObject?.get("items")?.asJsonObject?.get("properties")?.asJsonObject?.keySet().orEmpty()
+            assertTrue((top.keySet() + items).none { it in reserved })
+        }
     }
 
     /** El prompt inglés no puede crecer: el contexto de la GPU es corto y el español ya está probado. */

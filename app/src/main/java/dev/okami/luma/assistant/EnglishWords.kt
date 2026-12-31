@@ -580,7 +580,7 @@ internal object EnglishRequests : RequestWords {
      * lessons». Entonces decide el modelo.
      */
     override val maybeIncome = Regex(
-        """\b(?:incomes?|transfer|tips?|grant|scholarship|prize|lottery|allowance|inheritance|pension|benefits?|interest|dividends?|side job|side hustle|commission|lessons?|class(?:es)?|work|jobs?|invoice|freelance|freelancing|paypal|venmo|deposit|gift|birthday)\b""" +
+        """\b(?:transfer|tips?|grant|scholarship|prize|lottery|allowance|inheritance|pension|benefits?|interest|dividends?|side job|side hustle|commission|lessons?|class(?:es)?|work|jobs?|invoice|freelance|freelancing|paypal|venmo|deposit|gift|birthday)\b""" +
             """|\b(?:got|get|gave|given)\b(?! back from\b)""",
     )
 }
