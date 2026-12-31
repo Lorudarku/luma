@@ -1,6 +1,5 @@
 package dev.okami.luma.ui.common
 
-import dev.okami.luma.domain.validation.TransactionDateCodec
 import java.math.BigDecimal
 import java.math.RoundingMode
 import dev.okami.luma.domain.model.StatisticsPeriod
@@ -33,15 +32,16 @@ fun formatMoneyDisplay(amountMinor: Long, currencyCode: String, locale: Locale =
 }
 
 /**
- * Convierte un instante persistido al formato fijo visible de Luma.
+ * Convierte un instante persistido a una fecha completa para leer.
  *
- * Entradas: instante UTC y zona del dispositivo.
- * Salida: fecha `dd/MM/aaaa`.
+ * Entradas: instante UTC, formato del idioma (ver [dateFormatter]) y zona del dispositivo.
+ * Salida: fecha como «05/12/2026» o «5 Dec 2026».
  */
 fun formatDateDisplay(
     instant: Instant,
+    dates: DateTimeFormatter,
     zoneId: ZoneId = ZoneId.systemDefault(),
-): String = TransactionDateCodec.format(instant.atZone(zoneId).toLocalDate())
+): String = instant.atZone(zoneId).toLocalDate().format(dates)
 
 /**
  * Convierte una fecha local al convenio UTC usado por Material DatePicker.
@@ -65,17 +65,18 @@ fun pickerMillisToLocalDate(millis: Long): LocalDate =
  * Resume el periodo visible en una etiqueta corta para la cabecera de periodo.
  *
  * Entradas: inicio y fin inclusivos (inicio `null` = todo el histórico), escala natural si la hay,
- * texto para «todo el histórico» y configuración regional.
+ * texto para «todo el histórico», formato de las fechas completas y configuración regional.
  * Salida: «Diciembre 2026» para un mes, «2026» para un año, «8–14 dic 2026» para una semana o
  * un rango «01/12/2026 – 12/12/2026» en cualquier otro caso.
  * Pasos: 1) sin inicio devuelve la etiqueta de histórico; 2) las escalas naturales usan nombres
- * localizados; 3) los rangos libres usan el formato fijo de fechas de Luma.
+ * localizados; 3) los rangos libres usan el formato de fechas del idioma.
  */
 fun formatPeriodLabel(
     start: LocalDate?,
     end: LocalDate,
     period: StatisticsPeriod?,
     allHistoryLabel: String,
+    dates: DateTimeFormatter,
     locale: Locale = Locale.getDefault(),
 ): String {
     // 1. Sin fecha inicial se muestra todo lo registrado hasta el final indicado.
@@ -90,9 +91,8 @@ fun formatPeriodLabel(
             val startText = if (start.month == end.month) start.dayOfMonth.toString() else start.format(shortMonth)
             "$startText–${end.format(shortMonth)} ${end.year}"
         }
-        // 3. Un rango personalizado conserva el formato dd/MM/aaaa del resto de la app.
-        null -> if (start == end) TransactionDateCodec.format(start)
-        else "${TransactionDateCodec.format(start)} – ${TransactionDateCodec.format(end)}"
+        // 3. Un rango personalizado muestra sus dos fechas completas.
+        null -> if (start == end) start.format(dates) else "${start.format(dates)} – ${end.format(dates)}"
     }
 }
 

@@ -58,7 +58,8 @@ import dev.okami.luma.domain.model.nextOccurrenceDate
 import dev.okami.luma.ui.common.LumaCard
 import dev.okami.luma.ui.common.SectionHeader
 import dev.okami.luma.ui.common.formatMoneyDisplay
-import dev.okami.luma.ui.common.formatPeriodLabel
+import dev.okami.luma.ui.common.periodLabel
+import dev.okami.luma.ui.common.textLocale
 import dev.okami.luma.ui.common.formatSignedMoney
 import dev.okami.luma.ui.explorer.ActiveFilterChips
 import dev.okami.luma.ui.explorer.ChartLegend
@@ -76,7 +77,6 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
-import java.util.Locale
 
 /** Número máximo de filas en las tarjetas de resumen de Inicio. */
 private const val HOME_PREVIEW_ROWS = 3
@@ -229,7 +229,7 @@ private fun NowCard(data: ExplorerDashboard) {
 private fun ResultCard(data: ExplorerDashboard, filter: TransactionFilter, today: LocalDate) {
     val finance = LumaThemeTokens.financeColors
     // 1. El título nombra el periodo y si todavía está en curso.
-    val label = formatPeriodLabel(filter.start, filter.end ?: today, filter.period, stringResource(R.string.explore_all))
+    val label = periodLabel(filter.start, filter.end ?: today, filter.period)
     val title = when {
         filter.start == null -> stringResource(R.string.home_result_all)
         filter.period != null && filter.end != null && filter.end >= today -> stringResource(R.string.home_result_to_date, label)
@@ -305,7 +305,7 @@ private fun LimitsCard(limits: List<CategoryLimitStatus>, onOpen: (CategoryLimit
  */
 @Composable
 private fun PaceCard(pace: SpendingPace, currency: String, today: LocalDate) {
-    val locale = Locale.getDefault()
+    val locale = textLocale()
     val week = pace.period == StatisticsPeriod.WEEK
     val spent = formatMoneyDisplay(pace.spent, currency)
     val typical = pace.typicalToDate
@@ -402,7 +402,7 @@ private fun DifferencePill(difference: Long, currency: String) {
  */
 @Composable
 private fun HistoryCard(history: SpendingHistory, currency: String, onOpen: (LocalDate) -> Unit) {
-    val locale = Locale.getDefault()
+    val locale = textLocale()
     var selected by rememberSaveable(history.bars.size) { mutableIntStateOf(history.bars.lastIndex) }
     val nameOf = { date: LocalDate ->
         if (history.byYear) date.year.toString()
@@ -503,7 +503,7 @@ private fun ProportionBar(fraction: Float, color: Color) {
 @Composable
 private fun UpcomingCard(upcoming: List<Pair<RecurringExpense, LocalDate>>, categoryOf: (String?) -> Category?, today: LocalDate,
     onManage: () -> Unit) {
-    val locale = Locale.getDefault()
+    val locale = textLocale()
     // Un solo formateador para todas las filas.
     val shortDate = remember(locale) { DateTimeFormatter.ofPattern("d MMM", locale) }
     LumaCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {

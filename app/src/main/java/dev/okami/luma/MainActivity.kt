@@ -184,6 +184,7 @@ class MainActivity : FragmentActivity() {
         val assistant = ViewModelProvider(session, AssistantViewModel.factory(
             container.transactionRepository, container.recurringExpenseRepository,
             container.categoryRepository, (application as LumaApplication).modelStore,
+            adjustmentNote = getString(R.string.assistant_adjust_note),
         ))[AssistantViewModel::class.java]
         val security = ViewModelProvider(session, SecurityViewModel.factory(
             EncryptedBackupRepository(applicationContext, session.database),

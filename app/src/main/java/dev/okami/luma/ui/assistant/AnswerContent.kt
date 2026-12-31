@@ -18,7 +18,8 @@ import dev.okami.luma.assistant.CurrencyAmount
 import dev.okami.luma.assistant.QuestionAnswer
 import dev.okami.luma.assistant.QuestionMetric
 import dev.okami.luma.ui.common.formatMoneyDisplay
-import dev.okami.luma.ui.common.formatPeriodLabel
+import dev.okami.luma.ui.common.periodLabel
+import dev.okami.luma.ui.common.textLocale
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -122,16 +123,17 @@ private fun answerHeadline(answer: QuestionAnswer): String {
 @Composable
 private fun answerScope(answer: QuestionAnswer): String {
     val question = answer.question
-    val period = formatPeriodLabel(question.period.start, question.period.end, question.period.scale, stringResource(R.string.assistant_answer_all_time))
+    val period = periodLabel(question.period.start, question.period.end, question.period.scale)
     return listOfNotNull(
-        answer.categoryName, question.text?.let { "«$it»" }, period,
+        answer.categoryName, question.text?.let { stringResource(R.string.assistant_answer_quoted, it) }, period,
         pluralStringResource(R.plurals.assistant_answer_count, answer.count, answer.count),
     ).joinToString(" · ")
 }
 
 /** Fecha corta para que quepa junto al nombre: «5 dic» o, de otro año, «5 dic 2025». */
+@Composable
 private fun shortDate(date: LocalDate): String =
-    date.format(DateTimeFormatter.ofPattern(if (date.year == LocalDate.now().year) "d MMM" else "d MMM uuuu"))
+    date.format(DateTimeFormatter.ofPattern(if (date.year == LocalDate.now().year) "d MMM" else "d MMM uuuu", textLocale()))
 
 /** Importe con su moneda. */
 private fun money(amount: CurrencyAmount): String = formatMoneyDisplay(amount.amountMinor, amount.currencyCode)

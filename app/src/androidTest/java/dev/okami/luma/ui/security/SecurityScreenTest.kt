@@ -11,9 +11,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import dev.okami.luma.R
 import dev.okami.luma.security.BackupDelivery
 import dev.okami.luma.security.BackupRepository
 import dev.okami.luma.security.BackupSummary
+import dev.okami.luma.ui.string
 import dev.okami.luma.ui.theme.LumaTheme
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -42,15 +44,15 @@ class SecurityScreenTest {
     /** La contraseña va antes que el destino: sin una válida no se abre el selector ni se crea nada. */
     fun destinationIsChosenOnlyAfterAValidPassword() {
         show()
-        composeRule.onNodeWithText("Crear copia cifrada").performScrollTo().performClick()
-        composeRule.onNodeWithText("Contraseña de la copia").performScrollTo().performTextInput("corta")
-        composeRule.onNodeWithText("Elegir dónde guardarla").performScrollTo().performClick()
-        composeRule.onNodeWithText("Las contraseñas deben coincidir y tener al menos 20 caracteres.").assertExists()
+        composeRule.onNodeWithText(string(R.string.security_export)).performScrollTo().performClick()
+        composeRule.onNodeWithText(string(R.string.security_password)).performScrollTo().performTextInput("corta")
+        composeRule.onNodeWithText(string(R.string.security_choose_destination)).performScrollTo().performClick()
+        composeRule.onNodeWithText(string(R.string.security_password_error)).assertExists()
         assertEquals(0, destinations)
 
-        composeRule.onNodeWithText("Contraseña de la copia").performScrollTo().performTextInput(" frase ficticia larga")
-        composeRule.onNodeWithText("Repite la contraseña").performScrollTo().performTextInput("corta frase ficticia larga")
-        composeRule.onNodeWithText("Elegir dónde guardarla").performScrollTo().performClick()
+        composeRule.onNodeWithText(string(R.string.security_password)).performScrollTo().performTextInput(" frase ficticia larga")
+        composeRule.onNodeWithText(string(R.string.security_confirm_password)).performScrollTo().performTextInput("corta frase ficticia larga")
+        composeRule.onNodeWithText(string(R.string.security_choose_destination)).performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(1, destinations)
     }
@@ -60,14 +62,14 @@ class SecurityScreenTest {
     fun deliveryResultIsShown() {
         show()
         composeRule.runOnIdle { delivery = BackupDelivery.SAVING }
-        composeRule.onNodeWithText("Guardando la copia…").assertExists()
-        composeRule.onNodeWithText("Crear copia cifrada").assertIsNotEnabled()
+        composeRule.onNodeWithText(string(R.string.security_saving)).assertExists()
+        composeRule.onNodeWithText(string(R.string.security_export)).assertIsNotEnabled()
 
         composeRule.runOnIdle { delivery = BackupDelivery.SAVED }
-        composeRule.onNodeWithText("Copia cifrada guardada.").assertExists()
+        composeRule.onNodeWithText(string(R.string.security_exported)).assertExists()
 
         composeRule.runOnIdle { delivery = BackupDelivery.CANCELLED }
-        composeRule.onNodeWithText("No has elegido dónde guardarla: no se ha creado ninguna copia.").assertExists()
+        composeRule.onNodeWithText(string(R.string.security_export_cancelled)).assertExists()
     }
 
     private class Backups : BackupRepository {

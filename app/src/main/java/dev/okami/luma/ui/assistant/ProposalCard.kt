@@ -48,17 +48,17 @@ import dev.okami.luma.domain.model.Transaction
 import dev.okami.luma.domain.model.TransactionType
 import dev.okami.luma.domain.validation.AmountParseResult
 import dev.okami.luma.domain.validation.MoneyInputParser
-import dev.okami.luma.domain.validation.TransactionDateCodec
 import dev.okami.luma.ui.common.CategoryAvatar
 import dev.okami.luma.ui.common.CategorySelector
 import dev.okami.luma.ui.common.LumaCard
 import dev.okami.luma.ui.common.PastDatePickerField
+import dev.okami.luma.ui.common.dateFormatter
 import dev.okami.luma.ui.common.formatDateDisplay
 import dev.okami.luma.ui.common.formatMoneyDisplay
 import dev.okami.luma.ui.common.formatSignedMoney
+import dev.okami.luma.ui.common.readableDate
 import dev.okami.luma.ui.theme.LumaThemeTokens
 import java.time.LocalDate
-import java.time.ZoneId
 
 /** Acciones de la tarjeta de confirmación; todas pasan por el ViewModel. */
 class ProposalActions(
@@ -230,7 +230,7 @@ private fun DraftSummary(draft: MovementDraft, categories: List<Category>, hasEr
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = if (hasErrors) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-            Text(listOfNotNull(draft.dateText.ifEmpty { null }, category?.name).joinToString(" · "),
+            Text(listOfNotNull(readableDate(draft.dateText).ifEmpty { null }, category?.name).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         when {
@@ -350,7 +350,7 @@ private fun MonthlyContent(
     Text(stringResource(R.string.assistant_monthly_every, proposal.dayOfMonth), style = MaterialTheme.typography.bodyMedium)
     Text(
         stringResource(if (isIncome) R.string.assistant_monthly_first_income else R.string.assistant_monthly_first,
-            TransactionDateCodec.format(AssistantViewModel.firstMonthlyDate(proposal.dayOfMonth, today))),
+            AssistantViewModel.firstMonthlyDate(proposal.dayOfMonth, today).format(dateFormatter())),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     OutlinedTextField(
@@ -477,7 +477,7 @@ private fun CandidateChecklist(candidates: List<Transaction>, selectedIds: Set<S
             Column(Modifier.weight(1f)) {
                 Text(transaction.description ?: category?.name ?: stringResource(if (isIncome) R.string.income_singular else R.string.expense),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(formatDateDisplay(transaction.occurredAt, ZoneId.systemDefault()), style = MaterialTheme.typography.bodySmall,
+                Text(formatDateDisplay(transaction.occurredAt, dateFormatter()), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(formatSignedMoney(if (isIncome) transaction.money.amountMinor else -transaction.money.amountMinor, transaction.money.currencyCode),
@@ -507,7 +507,7 @@ private fun CandidateList(candidates: List<Transaction>, selectedId: String?, ca
             Column(Modifier.weight(1f)) {
                 Text(transaction.description ?: category?.name ?: stringResource(if (isIncome) R.string.income_singular else R.string.expense),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(formatDateDisplay(transaction.occurredAt, ZoneId.systemDefault()), style = MaterialTheme.typography.bodySmall,
+                Text(formatDateDisplay(transaction.occurredAt, dateFormatter()), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(formatMoneyDisplay(transaction.money.amountMinor, transaction.money.currencyCode),

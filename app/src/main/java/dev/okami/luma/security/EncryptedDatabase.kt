@@ -41,7 +41,7 @@ object EncryptedDatabase {
         Room.databaseBuilder(context, LumaDatabase::class.java, name)
             .openHelperFactory(PreservingCipherFactory(key))
             .addMigrations(*LumaDatabase.MIGRATIONS)
-            .addCallback(LumaDatabase.SEED_CALLBACK)
+            .addCallback(LumaDatabase.seedCallback(context))
             .setJournalMode(androidx.room.RoomDatabase.JournalMode.TRUNCATE)
             .build()
 

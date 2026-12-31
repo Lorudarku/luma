@@ -18,8 +18,8 @@ import dev.okami.luma.R
 import dev.okami.luma.domain.model.MonthlySuggestion
 import dev.okami.luma.ui.common.LumaCard
 import dev.okami.luma.ui.common.formatMoneyDisplay
+import dev.okami.luma.ui.common.textLocale
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /** Respuestas posibles a una propuesta de gasto mensual. */
 class SuggestionActions(
@@ -37,7 +37,7 @@ class SuggestionActions(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SuggestionCard(suggestion: MonthlySuggestion, categoryLabel: String?, busy: Boolean, actions: SuggestionActions, modifier: Modifier = Modifier) {
-    val date = DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())
+    val date = DateTimeFormatter.ofPattern("d MMM", textLocale())
     LumaCard(modifier.fillMaxWidth()) {
         Text(stringResource(R.string.suggestion_title, suggestion.description.orEmpty()),
             style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })

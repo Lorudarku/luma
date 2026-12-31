@@ -1,6 +1,7 @@
 package dev.okami.luma.data
 
 import android.content.Context
+import android.content.res.Configuration
 import android.net.Uri
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -10,6 +11,7 @@ import dev.okami.luma.data.local.TransactionEntity
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
+import java.util.Locale
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -34,7 +36,7 @@ class CsvExportRepositoryTest {
         database.transactionDao().insert(TransactionEntity("b", "INCOME", 100000, "EUR", lateEvening + 1, null))
         database.transactionDao().insert(TransactionEntity("a", "EXPENSE", 1250, "EUR", lateEvening, "Café; pan", "test-cat"))
 
-        val count = CsvExportRepository(context, database, ZoneId.of("Europe/Madrid")).export(Uri.fromFile(file))
+        val count = CsvExportRepository(inLanguage("es-ES"), database, ZoneId.of("Europe/Madrid")).export(Uri.fromFile(file))
 
         assertEquals(2, count)
         assertEquals(
@@ -44,4 +46,21 @@ class CsvExportRepositoryTest {
             file.readText(),
         )
     }
+
+    /** En inglés cambian las palabras y los separadores, no los datos. */
+    @Test fun exportsInTheLanguageOfTheApp() = runBlocking {
+        val noon = Instant.parse("2026-12-05T12:00:00Z").toEpochMilli()
+        database.transactionDao().insert(TransactionEntity("a", "EXPENSE", 1250, "EUR", noon, "Café; pan"))
+
+        CsvExportRepository(inLanguage("en-GB"), database, ZoneId.of("UTC")).export(Uri.fromFile(file))
+
+        assertEquals(
+            "\uFEFFDate,Type,Amount,Currency,Category,Note,Monthly\r\n2026-12-05,Expense,-12.50,EUR,,Café; pan,No\r\n",
+            file.readText(),
+        )
+    }
+
+    /** Contexto con los textos de un idioma, sea cual sea el del móvil. */
+    private fun inLanguage(tag: String): Context =
+        context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(Locale.forLanguageTag(tag)) })
 }

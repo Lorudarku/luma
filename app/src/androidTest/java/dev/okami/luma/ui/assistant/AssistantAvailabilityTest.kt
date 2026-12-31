@@ -7,9 +7,11 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import dev.okami.luma.R
 import dev.okami.luma.assistant.isAssistantSupported
 import dev.okami.luma.ui.home.HomeTopBar
 import dev.okami.luma.ui.settings.SettingsMenu
+import dev.okami.luma.ui.string
 import dev.okami.luma.ui.theme.LumaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -31,10 +33,10 @@ class AssistantAvailabilityTest {
             }
         }
 
-        composeRule.onNodeWithContentDescription("Abrir el asistente").assertDoesNotExist()
-        composeRule.onNodeWithText("Asistente").assertDoesNotExist()
-        composeRule.onNodeWithContentDescription("Abrir ajustes").assertExists()
-        composeRule.onNodeWithText("Categorías").assertExists()
+        composeRule.onNodeWithContentDescription(string(R.string.assistant_open)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.settings_assistant)).assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(string(R.string.settings_open)).assertExists()
+        composeRule.onNodeWithText(string(R.string.categories_title)).assertExists()
     }
 
     @Test
@@ -50,8 +52,8 @@ class AssistantAvailabilityTest {
             }
         }
 
-        composeRule.onNodeWithContentDescription("Abrir el asistente").performClick()
-        composeRule.onNodeWithText("Asistente").assertExists()
+        composeRule.onNodeWithContentDescription(string(R.string.assistant_open)).performClick()
+        composeRule.onNodeWithText(string(R.string.settings_assistant)).assertExists()
         assertEquals(1, opened)
     }
 

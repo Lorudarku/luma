@@ -19,6 +19,7 @@ import dev.okami.luma.domain.model.TransactionType
 import dev.okami.luma.domain.repository.CategoryRepository
 import dev.okami.luma.domain.repository.RecurringExpenseRepository
 import dev.okami.luma.domain.repository.TransactionRepository
+import dev.okami.luma.ui.common.formatMinorForInput
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -263,7 +264,8 @@ class AssistantViewModelTest {
         val proposal = model.uiState.value.proposal as AssistantProposal.CreateMovements
         val draft = proposal.drafts.single()
         assertEquals(TransactionType.EXPENSE, draft.type)
-        assertEquals("177,00", draft.amountText)
+        assertEquals(formatMinorForInput(17_700, "EUR"), draft.amountText)
+        assertEquals("Ajuste de saldo", draft.description)
         assertEquals("default-other", draft.categoryId)
         assertEquals(212_700L, proposal.adjustment?.currentMinor)
         assertTrue(!draft.amountNeedsReview)
@@ -587,7 +589,7 @@ class AssistantViewModelTest {
         Transaction(id, TransactionType.EXPENSE, Money(minor, "EUR"), date.atTime(12, 0).toInstant(ZoneOffset.UTC), note)
 
     private fun ready(): AssistantViewModel = AssistantViewModel(
-        transactions, recurring, categories, FakeModel(engine), clock, idFactory = { "id-${nextId++}" },
+        transactions, recurring, categories, FakeModel(engine), "Ajuste de saldo", clock, idFactory = { "id-${nextId++}" },
         computeDispatcher = Dispatchers.Unconfined,
     ).also { it.open() }
 

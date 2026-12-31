@@ -34,9 +34,11 @@ import dev.okami.luma.domain.model.Category
 import dev.okami.luma.domain.model.Transaction
 import dev.okami.luma.domain.model.TransactionType
 import dev.okami.luma.ui.common.CategoryAvatar
+import dev.okami.luma.ui.common.dateFormatter
 import dev.okami.luma.ui.common.formatDateDisplay
 import dev.okami.luma.ui.common.formatDayHeader
 import dev.okami.luma.ui.common.formatSignedMoney
+import dev.okami.luma.ui.common.textLocale
 import dev.okami.luma.ui.theme.LumaThemeTokens
 import java.time.LocalDate
 
@@ -74,7 +76,7 @@ fun TransactionListItem(
     val title = transaction.description ?: category?.name ?: typeLabel
     val subtitle = listOfNotNull(
         if (transaction.description != null) category?.name ?: typeLabel else typeLabel.takeIf { category != null },
-        formatDateDisplay(transaction.occurredAt).takeIf { showDate },
+        formatDateDisplay(transaction.occurredAt, dateFormatter()).takeIf { showDate },
     ).joinToString(" · ")
     val amountDescription = "$typeLabel $amountText"
     Row(
@@ -114,7 +116,7 @@ fun TransactionListItem(
 @Composable
 fun DayHeader(date: LocalDate, today: LocalDate, modifier: Modifier = Modifier) {
     Text(
-        formatDayHeader(date, today, stringResource(R.string.today), stringResource(R.string.yesterday)),
+        formatDayHeader(date, today, stringResource(R.string.today), stringResource(R.string.yesterday), textLocale()),
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier.padding(start = 4.dp, top = 12.dp, bottom = 6.dp).semantics { heading() },
@@ -147,7 +149,7 @@ fun TransactionDetailSheet(
                 CategoryAvatar(category, isIncome, size = 48.dp)
                 Column(Modifier.weight(1f)) {
                     Text(transaction.description ?: category?.name ?: typeLabel, style = MaterialTheme.typography.titleLarge)
-                    Text(listOfNotNull(category?.let { "${it.emoji} ${it.name}" } ?: typeLabel, formatDateDisplay(transaction.occurredAt)).joinToString(" · "),
+                    Text(listOfNotNull(category?.let { "${it.emoji} ${it.name}" } ?: typeLabel, formatDateDisplay(transaction.occurredAt, dateFormatter())).joinToString(" · "),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
