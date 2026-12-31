@@ -107,23 +107,26 @@ fun AssistantScreen(
     }
     LaunchedEffect(viewModel, install.installedBytes, install.selected) { viewModel.open() }
     BackHandler(onBack = onBack)
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding().imePadding()) {
-        TopAppBar(
-            title = { Text(stringResource(R.string.assistant_title)) },
-            navigationIcon = {
-                IconButton(onClick = onBack) {
-                    Icon(painterResource(R.drawable.ic_chevron_left), contentDescription = stringResource(R.string.settings_back))
+    // La superficie da el fondo y el color de texto del tema a lo que va fuera de tarjetas y burbujas.
+    Surface(color = MaterialTheme.colorScheme.background) {
+        Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+            TopAppBar(
+                title = { Text(stringResource(R.string.assistant_title)) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(painterResource(R.drawable.ic_chevron_left), contentDescription = stringResource(R.string.settings_back))
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            )
+            when (state.modelStatus) {
+                // 2. Sin modelo no hay chat: se muestra la descarga.
+                ModelStatus.MISSING -> ModelDownloadGuide(install, guide.step, guide.onStep, guide.actions, Modifier.weight(1f))
+                // 3. Con modelo, el chat ocupa el espacio y la entrada queda abajo.
+                else -> {
+                    ChatList(state, viewModel, Modifier.weight(1f))
+                    InputBar(state, viewModel)
                 }
-            },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-        )
-        when (state.modelStatus) {
-            // 2. Sin modelo no hay chat: se muestra la descarga.
-            ModelStatus.MISSING -> ModelDownloadGuide(install, guide.step, guide.onStep, guide.actions, Modifier.weight(1f))
-            // 3. Con modelo, el chat ocupa el espacio y la entrada queda abajo.
-            else -> {
-                ChatList(state, viewModel, Modifier.weight(1f))
-                InputBar(state, viewModel)
             }
         }
     }
