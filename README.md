@@ -70,7 +70,7 @@ Room v4 añade un registro de meses recurrentes ya tratados. Eliminar o converti
 
 Consulta [PRIVACY.md](PRIVACY.md) y [SECURITY.md](SECURITY.md). Sin la clave local, la recuperación requiere una copia externa y su contraseña; Luma no puede recuperar una contraseña perdida. Las copias automáticas de Android están excluidas. Un proveedor de documentos elegido por ti puede almacenar el archivo cifrado en la nube.
 
-La identidad/contacto del titular y la URL pública de privacidad quedan pendientes por decisión del titular. Deben completarse antes de publicar en Play.
+La política de privacidad que se publica está en [docs/privacy](docs/privacy/index.html), y los textos, imágenes y respuestas de formularios para Google Play, en [store](store/README.md).
 
 ## Contribuir y licencia
 

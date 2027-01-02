@@ -523,6 +523,8 @@
     <string name="settings_export_hint">Your transactions in a spreadsheet</string>
     <string name="settings_welcome">How Luma works</string>
     <string name="settings_welcome_hint">See the welcome guide again</string>
+    <string name="settings_privacy">Privacy policy</string>
+    <string name="settings_privacy_hint">What Luma stores, why and how to delete it</string>
     <string name="settings_licenses">Licenses</string>
     <string name="settings_licenses_hint">The free software and model Luma uses</string>
 

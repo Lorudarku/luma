@@ -29,7 +29,7 @@ import dev.okami.luma.ui.common.LumaCard
 import dev.okami.luma.ui.reminder.reminderSummary
 
 /** Páginas de Ajustes: el menú y las pantallas que cuelgan de él. */
-enum class SettingsPage { MENU, RECURRING, CATEGORIES, ASSISTANT, REMINDER, EXPORT, WELCOME, LICENSES }
+enum class SettingsPage { MENU, RECURRING, CATEGORIES, ASSISTANT, REMINDER, EXPORT, WELCOME, PRIVACY, LICENSES }
 
 /**
  * Pantalla de una página de Ajustes con su barra superior y botón para volver.
@@ -63,7 +63,7 @@ fun SettingsFrame(title: String, onBack: () -> Unit, modifier: Modifier = Modifi
  * Entradas: tema aplicado y su alternancia, apertura de cada página y de seguridad (opcional), y si
  * el asistente puede funcionar en este móvil.
  * Salida: tarjeta con gastos mensuales, categorías, asistente (si puede funcionar), recordatorio, tema oscuro, seguridad y
- * copias (si existe), exportación a CSV, guía de inicio y licencias; se desplaza si no cabe entera.
+ * copias (si existe), exportación a CSV, guía de inicio, política de privacidad y licencias; se desplaza si no cabe entera.
  */
 @Composable
 fun SettingsMenu(darkTheme: Boolean, onToggleTheme: () -> Unit, onOpen: (SettingsPage) -> Unit, onOpenSecurity: (() -> Unit)?,
@@ -104,6 +104,9 @@ fun SettingsMenu(darkTheme: Boolean, onToggleTheme: () -> Unit, onOpen: (Setting
             supportingContent = { Text(stringResource(R.string.settings_welcome_hint)) },
             leadingContent = { Icon(painterResource(R.drawable.ic_nav_home), contentDescription = null) },
             colors = colors, modifier = Modifier.clickableRow { onOpen(SettingsPage.WELCOME) })
+        ListItem(headlineContent = { Text(stringResource(R.string.settings_privacy)) },
+            supportingContent = { Text(stringResource(R.string.settings_privacy_hint)) },
+            colors = colors, modifier = Modifier.clickableRow { onOpen(SettingsPage.PRIVACY) })
         ListItem(headlineContent = { Text(stringResource(R.string.settings_licenses)) },
             supportingContent = { Text(stringResource(R.string.settings_licenses_hint)) },
             colors = colors, modifier = Modifier.clickableRow { onOpen(SettingsPage.LICENSES) })

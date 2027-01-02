@@ -83,8 +83,9 @@ Las verificaciones previas de alineación nativa muestran segmentos ELF `0x4000`
 - [ ] TalkBack, foco, pantallas pequeñas y texto ampliado sobre los flujos actuales.
 - [ ] Medición de paginado/agregados sobre históricos grandes en hardware modesto.
 - [ ] Revisión independiente de seguridad y componentes nativos, y validación funcional con R8 en release.
-- [ ] Identidad/contacto/URL de privacidad pública y acceso desde la app; canal privado de seguridad.
-- [ ] Firma de producción fuera del repositorio, Data Safety, declaración financiera y requisitos de la cuenta de Play.
+- [x] Política de privacidad en español e inglés, la misma en la web y en la app (2 de enero de 2027).
+- [ ] Nombre de desarrollador y correo públicos en la política, y su URL pública; canal privado de seguridad.
+- [ ] Firma de producción fuera del repositorio y requisitos de la cuenta de Play. Las respuestas a los formularios están en `store/README.md`.
 - [ ] Comprobar el workflow remoto y auditar el índice real y elegir/revisar nombre y correo de autor antes del primer commit público.
 
 La identidad y los contactos se mantienen pendientes por decisión expresa del titular. No interpretar la compilación ni las pruebas parciales como garantías ya verificadas. Ver [seguridad](SECURITY.md), [privacidad](PRIVACY.md) y [correcciones](AUDIT_FOLLOWUP.md).

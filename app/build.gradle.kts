@@ -82,6 +82,8 @@ android {
         localeFilters += file("src/main/res").list().orEmpty().mapNotNull { Regex("values-([a-z]{2}(?:-r[A-Z]{2})?)").matchEntire(it)?.groupValues?.get(1) }
     }
     sourceSets {
+        // La política de privacidad que se publica en la web es la misma que enseña la app.
+        getByName("main").assets.directories.add("$rootDir/docs/privacy")
         getByName("androidTest").assets.directories.add("$projectDir/schemas")
         // Batería del asistente: se puntúa con tests JVM y se ejecuta en el teléfono; nunca entra en la app.
         getByName("test").kotlin.directories.add("src/assistantEval/java")

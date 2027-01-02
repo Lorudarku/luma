@@ -518,6 +518,8 @@
     <string name="settings_export_hint">Tus movimientos en una hoja de cálculo</string>
     <string name="settings_welcome">Cómo funciona Luma</string>
     <string name="settings_welcome_hint">Volver a ver la guía de inicio</string>
+    <string name="settings_privacy">Política de privacidad</string>
+    <string name="settings_privacy_hint">Qué guarda Luma, para qué y cómo borrarlo</string>
     <string name="settings_licenses">Licencias</string>
     <string name="settings_licenses_hint">Software libre y modelo que usa Luma</string>
 
