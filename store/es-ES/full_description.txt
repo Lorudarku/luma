@@ -1,0 +1,31 @@
+Luma te ayuda a saber cuánto dinero tienes y en qué se va, sin que tus cuentas salgan de tu móvil.
+
+APUNTAR LLEVA UNOS SEGUNDOS
+• Escribe la cantidad, elige una categoría y guarda.
+• Lo que se repite, como el alquiler o la nómina, se apunta solo cada mes.
+• Luma reconoce los gastos que se repiten y te propone hacerlos mensuales. Tú decides.
+
+ENTIENDE TUS CUENTAS
+• Mira cuánto tienes, cuánto llevas gastado este mes y si es más o menos de lo habitual.
+• Consulta el gasto por categorías y por meses, con cifras en dinero y frases claras.
+• Pon un límite mensual a una categoría y ve cuánto te queda.
+• Busca y filtra tus movimientos por fecha, tipo o categoría.
+
+UN ASISTENTE QUE FUNCIONA DENTRO DEL MÓVIL
+• Escribe o di «5 de café y 20 de gasolina» y el asistente prepara los movimientos.
+• Pregúntale «¿cuánto gasté en comida en noviembre?».
+• Siempre ves lo que ha entendido y lo confirmas antes de guardar. Puede equivocarse, así que revísalo.
+• Es opcional: su modelo se descarga una vez (entre 1,4 y 2,6 GB) y necesita un móvil de 64 bits. Con el modelo más pequeño solo se puede escribir.
+
+TUS DATOS SE QUEDAN CONTIGO
+• Sin cuentas, sin anuncios y sin analítica.
+• Tus movimientos se guardan cifrados y Luma se abre con tu huella o con el bloqueo de tu móvil.
+• Luma solo usa internet para descargar el asistente, si tú lo pides. Todo lo demás funciona sin conexión.
+• Puedes crear copias de seguridad cifradas y exportar tus movimientos a una hoja de cálculo.
+
+ANTES DE EMPEZAR
+• Tu móvil necesita un bloqueo de pantalla (PIN, patrón, contraseña o huella).
+• No hay copias automáticas: si pierdes el móvil y no tienes una copia con su contraseña, tus datos no se pueden recuperar.
+• Luma no se conecta a tu banco, no mueve dinero y no da consejos financieros.
+
+Luma es software libre, con licencia GPL-3.0. Está en español y en inglés.

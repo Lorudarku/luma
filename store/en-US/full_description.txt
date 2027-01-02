@@ -1,0 +1,31 @@
+Luma helps you know how much money you have and where it goes, without your finances leaving your phone.
+
+RECORDING TAKES A FEW SECONDS
+• Type the amount, choose a category and save.
+• Whatever repeats, like your rent or salary, is recorded for you every month.
+• Luma spots spending that repeats and suggests making it monthly. You decide.
+
+UNDERSTAND YOUR MONEY
+• See how much you have, how much you’ve spent this month and whether it’s more or less than usual.
+• Check your spending by category and by month, with amounts of money and plain sentences.
+• Set a monthly limit for a category and see how much is left.
+• Search and filter your transactions by date, type or category.
+
+AN ASSISTANT THAT RUNS ON YOUR PHONE
+• Type or say “5 on coffee and 20 on petrol” and the assistant prepares the transactions.
+• Ask it “how much did I spend on food in November?”.
+• You always see what it understood and confirm it before saving. It can make mistakes, so check it.
+• It’s optional: its model is downloaded once (between 1.4 and 2.6 GB) and needs a 64-bit phone. With the smaller model you can only type.
+
+YOUR DATA STAYS WITH YOU
+• No accounts, no ads and no analytics.
+• Your transactions are stored encrypted, and Luma opens with your fingerprint or your phone’s screen lock.
+• Luma only uses the internet to download the assistant, if you ask for it. Everything else works offline.
+• You can create encrypted backups and export your transactions to a spreadsheet.
+
+BEFORE YOU START
+• Your phone needs a screen lock (PIN, pattern, password or fingerprint).
+• There are no automatic backups: if you lose your phone and don’t have a backup and its password, your data can’t be recovered.
+• Luma doesn’t connect to your bank, doesn’t move money and doesn’t give financial advice.
+
+Luma is free software, licensed under GPL-3.0. It’s available in English and Spanish.
