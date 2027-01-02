@@ -339,6 +339,7 @@
     <string name="assistant_cancel">Detener</string>
     <string name="assistant_note_proposal">Esto es lo que he entendido. Revísalo y guárdalo si está bien.</string>
     <string name="assistant_note_not_understood">No lo he entendido. ¿Puedes decirlo de otra forma, con el importe?</string>
+    <string name="assistant_note_needs_detail">Dime qué quieres apuntar, con el importe, o qué quieres saber de tus cuentas.</string>
     <string name="assistant_note_not_heard">No te he oído bien. Acércate al micrófono o escríbelo.</string>
     <string name="assistant_note_missing_amount">¿De cuánto es? Dime el importe y lo preparo.</string>
     <string name="assistant_note_balance_matches">Luma ya cuenta ese dinero: no hace falta ajustar nada.</string>
@@ -517,6 +518,8 @@
     <string name="settings_export_hint">Tus movimientos en una hoja de cálculo</string>
     <string name="settings_welcome">Cómo funciona Luma</string>
     <string name="settings_welcome_hint">Volver a ver la guía de inicio</string>
+    <string name="settings_privacy">Política de privacidad</string>
+    <string name="settings_privacy_hint">Qué guarda Luma, para qué y cómo borrarlo</string>
     <string name="settings_licenses">Licencias</string>
     <string name="settings_licenses_hint">Software libre y modelo que usa Luma</string>
 

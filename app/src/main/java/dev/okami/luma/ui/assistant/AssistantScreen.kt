@@ -256,6 +256,7 @@ private fun ChatBubble(entry: ChatEntry, onUndo: (Long) -> Unit) {
 private fun noteText(entry: ChatEntry): String = when (entry.note) {
     AssistantNote.PROPOSAL -> stringResource(R.string.assistant_note_proposal)
     AssistantNote.NOT_UNDERSTOOD, null -> stringResource(R.string.assistant_note_not_understood)
+    AssistantNote.NEEDS_DETAIL -> stringResource(R.string.assistant_note_needs_detail)
     AssistantNote.NOT_FOUND -> stringResource(R.string.assistant_note_not_found)
     AssistantNote.BALANCE_MATCHES -> stringResource(R.string.assistant_note_balance_matches)
     AssistantNote.MONTHLY_DELETED -> stringResource(R.string.assistant_note_monthly_deleted)

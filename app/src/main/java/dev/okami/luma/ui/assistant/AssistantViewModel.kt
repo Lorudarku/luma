@@ -87,14 +87,14 @@ enum class ChatRole { USER, ASSISTANT }
 /** Frases fijas del asistente; la pantalla las traduce a texto. */
 enum class AssistantNote {
     PROPOSAL, NOT_UNDERSTOOD, NOT_HEARD, NOT_FOUND, CATEGORY_NOT_FOUND, BALANCE_MATCHES, MONTHLY_DELETED, SAVED, MONTHLY_SAVED,
-    MISSING_AMOUNT, LIMIT_SAVED, LIMIT_REMOVED, LIMIT_NOT_FOUND, EDITED, DELETED, CATEGORY_SAVED, CATEGORY_DELETED, DISCARDED, FAILED, UNDONE,
+    MISSING_AMOUNT, NEEDS_DETAIL, LIMIT_SAVED, LIMIT_REMOVED, LIMIT_NOT_FOUND, EDITED, DELETED, CATEGORY_SAVED, CATEGORY_DELETED, DISCARDED, FAILED, UNDONE,
 }
 
 /**
  * Entrada del chat.
  *
- * Una entrada del usuario lleva [text] o [voiceSeconds]; una del asistente lleva [text] (respuesta
- * libre del modelo), [note] (frase fija) o [answer] (cifras calculadas por Luma). [canUndo] marca los resultados que aún se pueden deshacer.
+ * Una entrada del usuario lleva [text] o [voiceSeconds]; una del asistente lleva [note] (frase fija) o
+ * [answer] (cifras calculadas por Luma): lo que redacta el modelo nunca se enseña. [canUndo] marca los resultados que aún se pueden deshacer.
  */
 data class ChatEntry(
     val id: Long,
@@ -316,7 +316,8 @@ class AssistantViewModel(
         when {
             understood.requests.isNotEmpty() -> propose(understood.requests, request, spoken)
             understood.missingAmount -> addNote(AssistantNote.MISSING_AMOUNT)
-            keepsTopic -> addAssistant(ChatEntry(newId(), ChatRole.ASSISTANT, text = (reply as? ModelReply.Text)?.text))
+            // El modelo pide algo más: Luma lo dice con su propia frase, nunca con un texto escrito por la IA.
+            keepsTopic -> addNote(AssistantNote.NEEDS_DETAIL)
             else -> addNote(AssistantNote.NOT_UNDERSTOOD)
         }
     }
