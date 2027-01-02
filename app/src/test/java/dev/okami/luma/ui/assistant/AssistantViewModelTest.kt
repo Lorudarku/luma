@@ -518,12 +518,13 @@ class AssistantViewModelTest {
         assertEquals(LocalDate.of(2027, 2, 28), AssistantViewModel.firstMonthlyDate(31, LocalDate.of(2027, 2, 1)))
     }
 
-    /** Una pregunta del modelo se muestra y mantiene el tema abierto. */
+    /** Una pregunta del modelo mantiene el tema abierto, pero se hace con una frase de Luma y no con la suya. */
     @Test fun `text reply keeps the topic`() = runTest {
         engine.reply = ModelReply.Text("¿Cuánto fue?")
         val model = ready()
         model.sendText("gasté en el cine")
-        assertEquals("¿Cuánto fue?", model.uiState.value.entries.last().text)
+        assertEquals(AssistantNote.NEEDS_DETAIL, model.uiState.value.entries.last().note)
+        assertNull(model.uiState.value.entries.last().text)
         assertEquals(0, engine.newTopics)
     }
 
@@ -576,15 +577,15 @@ class AssistantViewModelTest {
         }
     }
 
-    /** El modelo no ve los datos: una cifra suya en una respuesta libre es inventada y no se enseña. */
-    @Test fun `figures invented in free text are not shown`() = runTest {
+    /** El modelo no ve los datos: una cifra suya en una respuesta libre es inventada y no cuenta como pregunta. */
+    @Test fun `figures invented in free text are not a question`() = runTest {
         engine.reply = ModelReply.Text("Has gastado 350 € este mes.")
         val model = ready()
         model.sendText("Dame un resumen")
         assertEquals(AssistantNote.NOT_UNDERSTOOD, model.uiState.value.entries.last().note)
         engine.reply = ModelReply.Text("¿En qué gastaste los 12 €?")
         model.sendText("gasté 12")
-        assertEquals("¿En qué gastaste los 12 €?", model.uiState.value.entries.last().text)
+        assertEquals(AssistantNote.NEEDS_DETAIL, model.uiState.value.entries.last().note)
     }
 
     /** En inglés cambian las instrucciones, las reglas y el separador decimal; al cambiar de idioma se empieza otro tema. */

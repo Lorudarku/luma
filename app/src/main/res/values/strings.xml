@@ -342,6 +342,7 @@
     <string name="assistant_cancel">Stop</string>
     <string name="assistant_note_proposal">This is what I understood. Check it and save it if it’s right.</string>
     <string name="assistant_note_not_understood">I didn’t understand that. Could you say it another way, with the amount?</string>
+    <string name="assistant_note_needs_detail">Tell me what you want to record, with the amount, or what you’d like to know about your money.</string>
     <string name="assistant_note_not_heard">I didn’t hear you well. Get closer to the microphone or type it.</string>
     <string name="assistant_note_missing_amount">How much is it? Tell me the amount and I’ll get it ready.</string>
     <string name="assistant_note_balance_matches">Luma already counts that money: there’s nothing to adjust.</string>
